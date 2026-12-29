@@ -2204,6 +2204,14 @@ pub struct Parser {
 }
 
 impl Parser {
+    /// 7.4.3.1 and 7.4.3.2.1: 7 is not allowed, and the arrays hold 6.
+    fn parse_max_sub_layers_minus1(r: &mut BitReader) -> Result<u8, String> {
+        match r.read_bits(3)? {
+            7 => Err("too many sub-layers".into()),
+            value => Ok(value),
+        }
+    }
+
     /// Parse a VPS NALU.
     pub fn parse_vps(&mut self, nalu: &Nalu) -> Result<&Vps, String> {
         if !matches!(nalu.header.type_, NaluType::VpsNut) {
@@ -2218,14 +2226,14 @@ impl Parser {
         let header = &nalu.header;
         let hdr_len = header.len();
         // Skip the header
-        let mut r = BitReader::new(&data[hdr_len..], true);
+        let mut r = BitReader::new(data.get(hdr_len..).ok_or("truncated NAL unit")?, true);
 
         let mut vps = Vps {
             video_parameter_set_id: r.read_bits(4)?,
             base_layer_internal_flag: r.read_bit()?,
             base_layer_available_flag: r.read_bit()?,
             max_layers_minus1: r.read_bits(6)?,
-            max_sub_layers_minus1: r.read_bits(3)?,
+            max_sub_layers_minus1: Self::parse_max_sub_layers_minus1(&mut r)?,
             temporal_id_nesting_flag: r.read_bit()?,
             ..Default::default()
         };
@@ -2602,8 +2610,10 @@ impl Parser {
                     } else {
                         // Equation 7-42
                         let factor = if size_id == 3 { 3 } else { 1 };
-                        let ref_matrix_id =
-                            matrix_id as u32 - scaling_list_pred_matrix_id_delta * factor;
+                        let ref_matrix_id = scaling_list_pred_matrix_id_delta
+                            .checked_mul(factor)
+                            .and_then(|delta| (matrix_id as u32).checked_sub(delta))
+                            .ok_or("scaling_list_pred_matrix_id_delta out of range")?;
                         if size_id == 0 {
                             sl.scaling_list_4x4[matrix_id as usize] =
                                 sl.scaling_list_4x4[ref_matrix_id as usize];
@@ -3076,7 +3086,7 @@ impl Parser {
         let header = &nalu.header;
         let hdr_len = header.len();
         // Skip the header
-        let mut r = BitReader::new(&data[hdr_len..], true);
+        let mut r = BitReader::new(data.get(hdr_len..).ok_or("truncated NAL unit")?, true);
 
         let video_parameter_set_id = r.read_bits(4)?;
 
@@ -3085,7 +3095,7 @@ impl Parser {
 
         let mut sps = Sps {
             video_parameter_set_id,
-            max_sub_layers_minus1: r.read_bits(3)?,
+            max_sub_layers_minus1: Self::parse_max_sub_layers_minus1(&mut r)?,
             temporal_id_nesting_flag: r.read_bit()?,
             vps,
             ..Default::default()
@@ -3349,7 +3359,7 @@ impl Parser {
         }
 
         let bit_depth_y = sps.bit_depth_luma_minus8 + 8;
-        let max = u32::from(std::cmp::max(0, bit_depth_y - 10));
+        let max = u32::from(bit_depth_y.saturating_sub(10));
 
         rext.log2_sao_offset_scale_luma = r.read_ue_max(max)?;
         rext.log2_sao_offset_scale_chroma = r.read_ue_max(max)?;
@@ -3371,7 +3381,7 @@ impl Parser {
         let header = &nalu.header;
         let hdr_len = header.len();
         // Skip the header
-        let mut r = BitReader::new(&data[hdr_len..], true);
+        let mut r = BitReader::new(data.get(hdr_len..).ok_or("truncated NAL unit")?, true);
 
         let pic_parameter_set_id = r.read_ue_max(MAX_PPS_COUNT as u32 - 1)?;
         let seq_parameter_set_id = r.read_ue_max(MAX_SPS_COUNT as u32 - 1)?;
@@ -3747,7 +3757,7 @@ impl Parser {
         let nalu_header = &nalu.header;
         let hdr_len = nalu_header.len();
         // Skip the header
-        let mut r = BitReader::new(&data[hdr_len..], true);
+        let mut r = BitReader::new(data.get(hdr_len..).ok_or("truncated NAL unit")?, true);
 
         let mut hdr =
             SliceHeader { first_slice_segment_in_pic_flag: r.read_bit()?, ..Default::default() };

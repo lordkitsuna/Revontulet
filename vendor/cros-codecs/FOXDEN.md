@@ -43,3 +43,11 @@ the removed test data.
 - `src/codec/h264/dpb.rs`, `build_ref_pic_lists`: finds entries by comparing
   references instead of subtracting raw pointers. With that, `src/lib.rs`
   forbids unsafe code.
+- `src/codec/h265/parser.rs`: parse errors instead of panics for a NAL unit
+  shorter than its header, `max_sub_layers_minus1` of 7 and a scaling list that
+  refers to one before the first. The range extension's `log2_sao_offset_scale`
+  limit no longer underflows at 8 bits, which sound streams have too.
+- `src/codec/av1/parser.rs`: parse errors instead of panics for tiles that reach
+  past their tile group and for a frame OBU shorter than its header.
+  `setup_shear` computes in 64 bits, as 7.11.3.6 asks, and clamps `gamma0` at
+  -32768 (it was -32678).

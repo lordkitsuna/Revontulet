@@ -163,6 +163,14 @@ pub fn round2signed(x: i32, n: u32) -> Result<i32, String> {
     }
 }
 
+/// Round2Signed for products that do not fit 32 bits.
+pub fn round2signed_wide(x: i64, n: u32) -> i64 {
+    let rounded = (x.unsigned_abs() + (1 << n >> 1)) >> n;
+    // At most 2^63 >> 1 for any n above 0, and x itself for 0.
+    let rounded = i64::try_from(rounded).unwrap_or(i64::MAX);
+    if x < 0 { -rounded } else { rounded }
+}
+
 /// Implements 7.11.3.7. Resolve divisor process
 pub fn resolve_divisor(d: i32) -> Result<(u32, i32), String> {
     let abs_d = u32::try_from(d.abs()).unwrap(); // abs cannot return a negative

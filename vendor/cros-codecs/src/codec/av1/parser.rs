@@ -2901,17 +2901,17 @@ impl Parser {
 
         let (div_shift, div_factor) = helpers::resolve_divisor(warp_params[2])?;
 
-        let v = i64::from(warp_params[4] << WARPEDMODEL_PREC_BITS);
-        let v = (v * i64::from(div_factor)) as i32;
-        let gamma0 = helpers::clip3(-32678, 32767, helpers::round2signed(v, div_shift)?);
+        // 7.11.3.6 needs more than 32 bits for these products.
+        let clamp = |value: i64| value.clamp(-32768, 32767) as i32;
+        let v = i64::from(warp_params[4]) << WARPEDMODEL_PREC_BITS;
+        let v = v.saturating_mul(i64::from(div_factor));
+        let gamma0 = clamp(helpers::round2signed_wide(v, div_shift));
 
-        let w = warp_params[3] * warp_params[4];
-
-        let delta0 = helpers::clip3(
-            -32768,
-            32767,
-            warp_params[5]
-                - helpers::round2signed(w * div_factor, div_shift)?
+        let w = i64::from(warp_params[3]) * i64::from(warp_params[4]);
+        let w = w.saturating_mul(i64::from(div_factor));
+        let delta0 = clamp(
+            i64::from(warp_params[5])
+                - helpers::round2signed_wide(w, div_shift)
                 - (1 << WARPEDMODEL_PREC_BITS),
         );
 
@@ -3805,7 +3805,7 @@ impl Parser {
 
         let end_bit_pos = r.0.position();
         let header_bytes = (end_bit_pos - start_bit_pos) / 8;
-        sz -= header_bytes;
+        sz = sz.checked_sub(header_bytes).ok_or("truncated tile group")?;
 
         let mut tile_num = tg.tg_start;
         while tile_num <= tg.tg_end {
@@ -3817,8 +3817,14 @@ impl Parser {
             if last_tile {
                 tile_size = u32::try_from(sz).unwrap();
             } else {
-                tile_size = r.0.read_le::<u32>(self.tile_size_bytes.try_into().unwrap())? + 1;
-                sz -= u64::from(tile_size + self.tile_size_bytes);
+                tile_size = r
+                    .0
+                    .read_le::<u32>(self.tile_size_bytes.try_into().unwrap())?
+                    .checked_add(1)
+                    .ok_or("tile size too large")?;
+                sz = sz
+                    .checked_sub(u64::from(tile_size) + u64::from(self.tile_size_bytes))
+                    .ok_or("a tile reaches past its tile group")?;
             }
 
             let tile = Tile {
@@ -3862,6 +3868,9 @@ impl Parser {
         }
 
         let frame_header_obu = self.parse_frame_header_obu(&obu)?;
+        if frame_header_obu.header_bytes > obu.data.len() {
+            return Err("truncated frame OBU".into());
+        }
         let obu = Obu {
             header: obu.header,
             data: match obu.data {
