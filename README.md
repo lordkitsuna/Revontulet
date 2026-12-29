@@ -10,10 +10,9 @@ on all cores and writes Y4M. Built-in filters trim, splice, crop, resize, and
 convert bit depth and colours. `plugins/nl-means` is a denoiser,
 `plugins/smooth` has classic smoothing filters such as RemoveGrain,
 `plugins/sharpen` has CAS and aWarpSharp2, `plugins/grain` adds grain and removes
-banding, `plugins/edges` finds edges and removes those between blocks, and
-`plugins/descale` undoes an enlargement. All of them work on the GPU if there is
-one, and on the CPU otherwise. Only the last step of `canny` always runs on the
-CPU.
+banding, `plugins/edges` finds edges and removes those between blocks, `plugins/descale` undoes an enlargement, and `plugins/colour` changes colours, maps
+tones and has Retinex. All of them work on the GPU if there is one, and on the CPU
+otherwise. Only the last step of `canny` always runs on the CPU.
 
 ## Development
 

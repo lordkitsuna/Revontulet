@@ -379,6 +379,14 @@ name = "revontulet-api"
 version = "0.1.0"
 
 [[package]]
+name = "revontulet-colour"
+version = "0.1.0"
+dependencies = [
+ "revontulet-api",
+ "revontulet-testkit",
+]
+
+[[package]]
 name = "revontulet-demux"
 version = "0.1.0"
 dependencies = [

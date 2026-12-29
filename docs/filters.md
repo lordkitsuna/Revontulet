@@ -130,6 +130,36 @@ Differences from the original, on purpose:
 - There is no way to force a direction that keeps its size, and no kernel made by
   the script.
 
+## The colour plugin
+
+`plugins/colour` has `tweak`, after adjust (WTFPL), `tone_map`, after tonemap
+(GPL-2.0-or-later), and `retinex` and `retinex_rgb`, after MSRCP and MSRCR of
+Retinex (GPL-3.0-or-later).
+
+- `tweak` and `tone_map` follow the originals' formulas, apart from what is listed
+  below. Tests hold their numbers.
+- `retinex` and `retinex_rgb` were compared on 2026-12-29 with the original's plain
+  C++ code, on a pattern with noise of 320x180 in 8 bits. They are 0.4 to 2.3 steps
+  apart on average, and 33 at most. The original blurs with a fast approximation.
+  With an exact Gaussian in its place, that is 0.2 to 1.4 steps, and 18 at most.
+  What is left comes from the edges of the frame: this blurs a smaller picture, and
+  beyond its edges the mean of a block repeats, not one sample.
+
+Differences from the originals, on purpose:
+
+- Frames in integers have to state their colour range.
+- `tweak` measures contrast from the black of that range, and holds samples to it.
+  The original does so for limited range alone, and measures from 0 if `coring` is
+  off. `brightness` is in steps of 8-bit video in every format, floats too.
+- `tone_map` turns negative light into 0 and holds the result to 1. It also reads PQ,
+  since `convert` does not go from HDR to linear light (decision 0014). HLG is
+  missing.
+- `retinex` keeps frames of one colour as they are. The original turns black of
+  limited range into grey. It always looks for the ends in 4096 bins, and takes
+  floats too.
+- The tone mapping of vs-placebo, which follows each scene and the metadata, is
+  missing.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).
@@ -228,6 +258,18 @@ And with the descale plugin, on the luma alone, over 480 frames, the best of thr
 | no filter | 2.9 | 2.7 |
 | `descale` with bilinear | 3.1 | 3.0 |
 | `descale` with Lanczos and 3 taps | 3.1 | 3.1 |
+
+And with the colour plugin, converting included:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 3.2 | 2.9 |
+| `tweak` | 3.3 | 3.1 |
+| no filter, in 4:4:4 | 3.4 | 3.3 |
+| `retinex`, default settings | 17 | 4.4 |
+| no filter, in linear RGB floats | 5.4 | 3.4 |
+| `tone_map` with Hable's curve | 8.3 | 3.9 |
+| `retinex_rgb`, default settings | 44 | 9.9 |
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24

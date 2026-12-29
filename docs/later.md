@@ -43,3 +43,14 @@ picture, so the frames come without grain and without an error. This affects
 Vulkan and the CPU decoders, and only files with open groups of pictures. The
 index would have to note every such message, which means reading the start of
 every packet when a file is opened first.
+
+## Speed of Retinex on slow GPUs
+
+Its counting passes write little but read every sample 16 times. The engine splits
+long work by samples written, so it does not see that. At 8K that is about 2.7
+billion reads for one frame. Measure it on an integrated GPU.
+
+## Uneven speed on the GPU
+
+Some 1080p renders on the Radeon take 0.4 to 0.8 ms per frame longer than others,
+even without a filter. Sources going back is not the reason (decision 0019).
