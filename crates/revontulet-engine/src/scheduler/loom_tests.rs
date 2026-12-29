@@ -24,6 +24,44 @@ struct Count {
     panics: bool,
 }
 
+/// Hands on the same frame.
+struct Same {
+    output: ClipInfo,
+    /// What asking for frame 1 leads to.
+    asking: Asking,
+}
+
+#[derive(Clone, Copy)]
+enum Asking {
+    Works,
+    Fails,
+    Panics,
+}
+
+impl Filter for Same {
+    fn name(&self) -> &'static str {
+        "same"
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.output
+    }
+
+    fn request(&self, n: usize, requests: &mut Requests) {
+        match self.asking {
+            // There are three frames.
+            Asking::Fails if n == 1 => requests.frame(0, 3),
+            // Panics without printing a message each time.
+            Asking::Panics if n == 1 => std::panic::resume_unwind(Box::new("broken")),
+            _ => requests.frame(0, n),
+        }
+    }
+
+    fn render(&self, n: usize, inputs: &Inputs, _context: &RenderContext<'_>) -> Result<Frame> {
+        Ok(inputs.get(0, n)?.clone())
+    }
+}
+
 /// Adds the frame before, and asks for the first frame late.
 struct Add {
     output: ClipInfo,
@@ -61,9 +99,15 @@ impl Filter for Count {
 /// The same frames as `Count`, from a source.
 struct CountSource {
     output: ClipInfo,
+    only_rises: bool,
 }
 
-struct CountReader;
+struct CountReader {
+    /// The lowest frame that a decoder could go on with.
+    next: usize,
+    /// Fails if a frame comes after a later one.
+    only_rises: bool,
+}
 
 impl Source for CountSource {
     fn name(&self) -> &'static str {
@@ -75,12 +119,17 @@ impl Source for CountSource {
     }
 
     fn open(&self) -> Result<Box<dyn SourceReader>> {
-        Ok(Box::new(CountReader))
+        Ok(Box::new(CountReader {
+            next: 0,
+            only_rises: self.only_rises,
+        }))
     }
 }
 
 impl SourceReader for CountReader {
     fn read(&mut self, n: usize, context: &RenderContext<'_>) -> Result<Frame> {
+        assert!(!self.only_rises || n >= self.next, "it went back to {n}");
+        self.next = n + 1;
         let mut frame = context.new_frame();
         for row in frame.rows_mut::<u8>(0)? {
             row.fill(u8::try_from(n).expect("few frames"));
@@ -137,8 +186,19 @@ fn source_clip() -> Clip {
     let output = clip(false).info().clone();
     let source = CountSource {
         output: output.clone(),
+        only_rises: false,
     };
     Clip::from_filter(vec![Clip::from_source(source)], Add { output })
+}
+
+fn rising_source_clip(asking: Asking) -> Clip {
+    let output = clip(false).info().clone();
+    let source = CountSource {
+        output: output.clone(),
+        only_rises: true,
+    };
+    let inputs = vec![Clip::from_source(source)];
+    Clip::from_filter(inputs, Same { output, asking })
 }
 
 /// Runs `consume` beside `workers` workers, in every order loom finds with up
@@ -276,4 +336,62 @@ fn stopping_early_ends_a_source() {
             assert_eq!(value(&frame.expect("no filter fails")), 1);
         },
     );
+}
+
+#[test]
+fn a_source_never_goes_back_for_a_slow_request() {
+    explore(
+        || rising_source_clip(Asking::Works),
+        &[1, 2],
+        2,
+        RenderSettings::default(),
+        |scheduler| {
+            for expected in [1, 2] {
+                let frame = scheduler.next_frame().expect("two frames");
+                assert_eq!(value(&frame.expect("the source only rises")), expected);
+            }
+        },
+    );
+}
+
+#[test]
+fn stopping_ends_a_source_that_waits_for_a_request() {
+    explore(
+        || rising_source_clip(Asking::Works),
+        &[1, 2],
+        2,
+        RenderSettings::default(),
+        |_| {},
+    );
+}
+
+#[test]
+fn a_failed_request_does_not_hold_up_a_source() {
+    explore(
+        || rising_source_clip(Asking::Fails),
+        &[1, 2],
+        2,
+        RenderSettings::default(),
+        expect_one_error,
+    );
+}
+
+#[test]
+fn a_panic_in_a_request_does_not_hold_up_a_source() {
+    explore(
+        || rising_source_clip(Asking::Panics),
+        &[1, 2],
+        2,
+        RenderSettings::default(),
+        expect_one_error,
+    );
+}
+
+fn expect_one_error(scheduler: &Scheduler) {
+    let result = scheduler.next_frame().expect("an error comes first");
+    assert!(
+        matches!(&result, Err(Error::InFilter { frame: 1, .. })),
+        "{result:?}"
+    );
+    assert!(scheduler.next_frame().is_none(), "nothing follows an error");
 }

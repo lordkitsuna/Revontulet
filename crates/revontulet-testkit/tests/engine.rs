@@ -6,6 +6,7 @@
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -25,6 +26,8 @@ use revontulet_api::RenderSettings;
 use revontulet_api::Requests;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
+use revontulet_api::Source;
+use revontulet_api::SourceReader;
 use revontulet_engine::Output;
 use revontulet_testkit::first_difference;
 use revontulet_testkit::generated_clip;
@@ -397,4 +400,109 @@ fn a_frame_past_the_end_is_an_error() {
         matches!(output, Err(Error::OutOfRange { frame: 3, .. })),
         "{output:?}"
     );
+}
+
+/// Notes which frames are read, in order.
+#[derive(Clone)]
+struct Recorder {
+    output: ClipInfo,
+    reads: Arc<Mutex<Vec<usize>>>,
+}
+
+impl Source for Recorder {
+    fn name(&self) -> &'static str {
+        "test.recorder"
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.output
+    }
+
+    fn open(&self) -> Result<Box<dyn SourceReader>> {
+        Ok(Box::new(self.clone()))
+    }
+}
+
+impl SourceReader for Recorder {
+    fn read(&mut self, n: usize, context: &RenderContext<'_>) -> Result<Frame> {
+        self.reads.lock().expect("no test panics here").push(n);
+        Ok(context.new_frame().finish())
+    }
+}
+
+/// Ways to ask for frames, some of them slowly.
+#[derive(Clone, Copy)]
+enum Asking {
+    /// For every second frame.
+    Even,
+    /// Input 0 is a clip made by `Even`, for this frame and the one before. Input 1
+    /// is the source, for the odd frames.
+    Woven,
+}
+
+/// Hands on the first frame that it asks for.
+struct SlowToAsk {
+    output: ClipInfo,
+    asking: Asking,
+}
+
+impl Filter for SlowToAsk {
+    fn name(&self) -> &'static str {
+        "test.slow_to_ask"
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.output
+    }
+
+    fn request(&self, n: usize, requests: &mut Requests) {
+        if n.is_multiple_of(3) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        match self.asking {
+            Asking::Even => requests.frame(0, 2 * n),
+            Asking::Woven => {
+                requests.frame(0, n);
+                requests.frame_clamped(0, n, -1);
+                requests.frame(1, 2 * n + 1);
+            }
+        }
+    }
+
+    fn render(&self, n: usize, inputs: &Inputs, _context: &RenderContext<'_>) -> Result<Frame> {
+        let first = match self.asking {
+            Asking::Even => 2 * n,
+            Asking::Woven => n,
+        };
+        Ok(inputs.get(0, first)?.clone())
+    }
+}
+
+/// Going back can cost a decoder hundreds of frames.
+#[test]
+fn a_source_is_read_in_order_although_filters_ask_out_of_order() {
+    let ask = |asking, inputs: &[&Clip]| {
+        let output = info(FRAMES);
+        let inputs = inputs.iter().map(|&input| input.clone()).collect();
+        Clip::from_filter(inputs, SlowToAsk { output, asking })
+    };
+    for asking in [Asking::Even, Asking::Woven] {
+        let reads = Arc::default();
+        let source = Clip::from_source(Recorder {
+            output: info(2 * FRAMES),
+            reads: Arc::clone(&reads),
+        });
+        let even = ask(Asking::Even, &[&source]);
+        let (clip, step) = match asking {
+            Asking::Even => (even, 2),
+            Asking::Woven => (ask(Asking::Woven, &[&even, &source]), 1),
+        };
+        let settings = settings(8, usize::MAX, CacheMode::On);
+        let frames = Output::start(&clip, (0..FRAMES).collect(), &settings);
+        for frame in frames.expect("a valid graph") {
+            frame.expect("no filter fails");
+        }
+        let expected: Vec<usize> = (0..2 * FRAMES).step_by(step).collect();
+        assert_eq!(*reads.lock().expect("no test panics here"), expected);
+    }
 }

@@ -6,7 +6,9 @@
 //! runs while it is held.
 //!
 //! Sources are different: a decoder keeps state, so each source has a thread of
-//! its own that reads the wanted frames, in rising order where it can.
+//! its own that reads the wanted frames, in rising order where it can. Before it
+//! leaves frames out or goes back, it waits for calls of `Filter::request` for
+//! outputs that are not later (docs/decisions/0019).
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -70,14 +72,14 @@ pub(crate) struct Scheduler {
 #[derive(Debug)]
 struct SourceNode {
     node: usize,
-    /// Signalled when a frame is wanted, and on stopping.
+    /// Signalled when frames are wanted and a job got further, and on stopping.
     wanted: Condvar,
 }
 
 #[derive(Debug)]
 struct State {
     jobs: HashMap<JobKey, Job>,
-    /// Jobs that can run, those for the earliest output frame first.
+    /// Jobs that can run, in the order of their turns.
     ready: BTreeMap<Turn, JobKey>,
     /// Numbers the jobs in `ready`.
     arrivals: u64,
@@ -104,13 +106,17 @@ struct State {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Turn {
+    /// Filters that still have to name their inputs go first: that takes little
+    /// time, and sources wait for it.
+    knows_inputs: bool,
+    /// Then those for the earliest output frame.
     position: usize,
     arrival: u64,
 }
 
 #[derive(Debug)]
 struct Job {
-    /// The first output position that needed this job.
+    /// The earliest output position that needs this job.
     position: usize,
     stage: Stage,
     /// The inputs that are ready. `None` while a worker uses them.
@@ -291,6 +297,12 @@ impl Scheduler {
                 state = wanted.wait(state).expect(LOCK);
                 continue;
             };
+            if frame != next && state.may_ask_for_earlier(JobKey { node: *node, frame }) {
+                // Whoever finishes that request announces it.
+                state = wanted.wait(state).expect(LOCK);
+                continue;
+            }
+            let frames = state.wanted.get_mut(node).expect("every source has a list");
             frames.remove(&frame);
             next = frame + 1;
             drop(state);
@@ -546,6 +558,8 @@ impl State {
     fn join(&mut self, key: JobKey, waiter: Waiter, position: usize) {
         if let Some(job) = self.jobs.get_mut(&key) {
             job.waiters.push(waiter);
+            // Its turn stays: a place in `ready` is only ever taken out.
+            job.position = job.position.min(position);
             return;
         }
         let job = Job {
@@ -565,8 +579,25 @@ impl State {
         }
     }
 
+    /// Whether a filter call that is still to name its inputs may lead to an
+    /// earlier frame than the wanted one in `key`. Several workers ask at the
+    /// same time, so frame 7 can be wanted before frame 6 is, and going back for
+    /// that can cost a decoder hundreds of frames.
+    ///
+    /// Such calls need no other job, so a source can wait for them. It cannot
+    /// wait for `request_more`: that may need a frame of the same source.
+    fn may_ask_for_earlier(&self, key: JobKey) -> bool {
+        let position = self.jobs[&key].position;
+        self.jobs.iter().any(|(other, job)| {
+            matches!(job.stage, Stage::Request)
+                && job.position <= position
+                && !self.wanted.contains_key(&other.node)
+        })
+    }
+
     fn enqueue(&mut self, key: JobKey, position: usize) {
         let turn = Turn {
+            knows_inputs: !matches!(self.jobs[&key].stage, Stage::Request),
             position,
             arrival: self.arrivals,
         };
