@@ -13,3 +13,5 @@ workspace = true
 
 [dependencies]
 revontulet-api.workspace = true
+revontulet-demux.workspace = true
+revontulet-vulkan.workspace = true

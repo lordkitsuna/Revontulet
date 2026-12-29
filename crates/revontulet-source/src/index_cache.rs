@@ -1,4 +1,4 @@
-//! Keeps frame indexes in a folder, so that a file is read only once.
+//! Keeps indexes in a folder, so that a file is read only once.
 
 use std::env;
 use std::fmt::Write as _;
@@ -10,16 +10,12 @@ use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process;
-use std::process::Command;
 use std::time::UNIX_EPOCH;
 
-use super::frame_index::FrameIndex;
-use super::frame_index::Frames;
-use super::indexer::IndexError;
-use super::process as program;
-use super::process::ProcessError;
 use crate::IndexCache;
 use crate::SourceSettings;
+use crate::frame_index::FrameIndex;
+use crate::frame_index::Frames;
 
 /// Change this when the format or the meaning of an index changes.
 const FORMAT: &str = "revontulet-index-1";
@@ -33,24 +29,31 @@ const MAX_FILE_BYTES: u64 = 4_294_967_296;
 /// The oldest indexes beyond this number are deleted.
 const MAX_FILES: usize = 1000;
 
-/// Returns the kept index of a file, or builds and keeps a new one.
+/// Something that can be kept as lines of names and numbers.
+pub(crate) trait Kept: Sized {
+    /// Adds whole lines to `text`.
+    fn write(&self, text: &mut String);
+
+    /// Reads those lines again. `None` if they make no sense.
+    fn read<'text>(lines: &mut impl Iterator<Item = &'text str>) -> Option<Self>;
+}
+
+/// Returns the kept index of a file, or builds and keeps a new one. `version`
+/// names the program or code that builds it.
 ///
 /// The cache only saves time: whatever goes wrong with it, building still
 /// works, so its errors are not reported.
-pub(crate) fn load_or_build(
+pub(crate) fn load_or_build<T: Kept, E>(
     file: &Path,
     metadata: &Metadata,
     settings: &SourceSettings,
-    build: impl FnOnce() -> Result<FrameIndex, IndexError>,
-) -> Result<FrameIndex, IndexError> {
+    version: impl FnOnce() -> Result<String, E>,
+    build: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
     let Some(folder) = folder(&settings.index_cache) else {
         return build();
     };
-    let version = ffprobe_version(settings).map_err(|error| IndexError {
-        program: "ffprobe",
-        error,
-    })?;
-    let Ok(key) = key(file, metadata, settings, &version) else {
+    let Ok(key) = key(file, metadata, settings, &version()?) else {
         return build();
     };
     let path = folder.join(format!("{:016x}.index", hash(key.as_bytes())));
@@ -75,19 +78,6 @@ fn folder(cache: &IndexCache) -> Option<PathBuf> {
             Some(base.join("revontulet/index"))
         }
     }
-}
-
-/// The first line that ffprobe prints about itself.
-fn ffprobe_version(settings: &SourceSettings) -> Result<String, ProcessError> {
-    let mut version = String::new();
-    let mut command = Command::new(&settings.ffprobe);
-    program::run(command.arg("-version"), |line| {
-        if version.is_empty() {
-            line.clone_into(&mut version);
-        }
-        Ok(())
-    })?;
-    Ok(version)
 }
 
 /// Everything the index depends on, on one line.
@@ -115,7 +105,7 @@ fn key(
     ))
 }
 
-fn load(path: &Path, key: &str) -> Option<FrameIndex> {
+fn load<T: Kept>(path: &Path, key: &str) -> Option<T> {
     let file = File::open(path).ok()?;
     if file.metadata().ok()?.len() > MAX_FILE_BYTES {
         return None;
@@ -156,35 +146,15 @@ fn remove_oldest(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn to_text(key: &str, index: &FrameIndex) -> String {
+fn to_text(key: &str, index: &impl Kept) -> String {
     let mut text = format!("{FORMAT}\n{key}\n");
-    let last = index.last_duration.unwrap_or(0);
-    let mut add = |name: &str, numbers: &mut dyn Iterator<Item = i64>| {
-        text.push_str(name);
-        for number in numbers {
-            write!(text, " {number}").expect("writing to a string cannot fail");
-        }
-        text.push('\n');
-    };
-    add("last", &mut [last].into_iter());
-    let keyframes = index.keyframes.iter();
-    add(
-        "keyframes",
-        &mut keyframes.map(|&frame| i64::try_from(frame).expect("far fewer frames")),
-    );
-    match &index.frames {
-        Frames::Timed(times) => add("timed", &mut times.iter().copied()),
-        Frames::Counted(count) => add(
-            "counted",
-            &mut [i64::try_from(*count).expect("far fewer frames")].into_iter(),
-        ),
-    }
+    index.write(&mut text);
     let check = hash(text.as_bytes());
     format!("{text}{check:016x}\n")
 }
 
 /// `None` if the text is damaged or belongs to another key.
-fn from_text(key: &str, text: &str) -> Option<FrameIndex> {
+fn from_text<T: Kept>(key: &str, text: &str) -> Option<T> {
     let (content, check) = text.strip_suffix('\n')?.rsplit_once('\n')?;
     let content_with_end = text.get(..=content.len())?;
     if u64::from_str_radix(check, 16).ok()? != hash(content_with_end.as_bytes()) {
@@ -194,27 +164,54 @@ fn from_text(key: &str, text: &str) -> Option<FrameIndex> {
     if lines.next()? != FORMAT || lines.next()? != key {
         return None;
     }
-    let last = *numbers(lines.next()?, "last")?.first()?;
-    let mut keyframes = Vec::new();
-    for frame in numbers(lines.next()?, "keyframes")? {
-        keyframes.push(usize::try_from(frame).ok()?);
-    }
-    let line = lines.next()?;
-    let frames = if let Some(times) = numbers(line, "timed") {
-        Frames::Timed(times)
-    } else {
-        Frames::Counted(usize::try_from(*numbers(line, "counted")?.first()?).ok()?)
-    };
-    Some(FrameIndex {
-        frames,
-        keyframes,
-        last_duration: (last > 0).then_some(last),
-    })
+    T::read(&mut lines)
 }
 
-fn numbers(line: &str, name: &str) -> Option<Vec<i64>> {
+/// Adds one line: a name, then numbers.
+pub(crate) fn write_line(text: &mut String, name: &str, numbers: impl Iterator<Item = i64>) {
+    text.push_str(name);
+    for number in numbers {
+        write!(text, " {number}").expect("writing to a string cannot fail");
+    }
+    text.push('\n');
+}
+
+/// The numbers of the line with this name.
+pub(crate) fn read_line(line: &str, name: &str) -> Option<Vec<i64>> {
     let fields = line.strip_prefix(name)?.split_whitespace();
     fields.map(|field| field.parse().ok()).collect()
+}
+
+impl Kept for FrameIndex {
+    fn write(&self, text: &mut String) {
+        let number = |frame: usize| i64::try_from(frame).expect("far fewer frames");
+        write_line(text, "last", [self.last_duration.unwrap_or(0)].into_iter());
+        let keyframes = self.keyframes.iter();
+        write_line(text, "keyframes", keyframes.map(|&frame| number(frame)));
+        match &self.frames {
+            Frames::Timed(times) => write_line(text, "timed", times.iter().copied()),
+            Frames::Counted(count) => write_line(text, "counted", [number(*count)].into_iter()),
+        }
+    }
+
+    fn read<'text>(lines: &mut impl Iterator<Item = &'text str>) -> Option<Self> {
+        let last = *read_line(lines.next()?, "last")?.first()?;
+        let mut keyframes = Vec::new();
+        for frame in read_line(lines.next()?, "keyframes")? {
+            keyframes.push(usize::try_from(frame).ok()?);
+        }
+        let line = lines.next()?;
+        let frames = if let Some(times) = read_line(line, "timed") {
+            Frames::Timed(times)
+        } else {
+            Frames::Counted(usize::try_from(*read_line(line, "counted")?.first()?).ok()?)
+        };
+        Some(Self {
+            frames,
+            keyframes,
+            last_duration: (last > 0).then_some(last),
+        })
+    }
 }
 
 /// 64-bit FNV-1a. Finds accidents, not attacks: whoever can write to the
@@ -251,7 +248,11 @@ mod tests {
         for index in indexes() {
             let text = to_text("key", &index);
             assert_eq!(from_text("key", &text), Some(index), "{text}");
-            assert_eq!(from_text("other", &text), None, "another file's index");
+            assert_eq!(
+                from_text::<FrameIndex>("other", &text),
+                None,
+                "another file's index"
+            );
         }
     }
 
@@ -260,14 +261,18 @@ mod tests {
         for index in indexes() {
             let text = to_text("key", &index);
             for length in 0..text.len() {
-                assert_eq!(from_text("key", &text[..length]), None, "cut at {length}");
+                assert_eq!(
+                    from_text::<FrameIndex>("key", &text[..length]),
+                    None,
+                    "cut at {length}"
+                );
             }
             for position in 0..text.len() {
                 for bit in 0..7 {
                     let mut bytes = text.clone().into_bytes();
                     bytes[position] ^= 1 << bit;
                     let damaged = String::from_utf8(bytes).expect("still ASCII");
-                    let loaded = from_text("key", &damaged);
+                    let loaded: Option<FrameIndex> = from_text("key", &damaged);
                     // A hexadecimal digit of the check may change its case.
                     assert!(
                         loaded.is_none() || loaded.as_ref() == Some(&index),

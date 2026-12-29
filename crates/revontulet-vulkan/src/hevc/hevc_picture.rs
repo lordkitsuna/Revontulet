@@ -32,6 +32,9 @@ pub struct HevcPicture {
     pub timestamp: u64,
     /// The slot the decoded picture is written to.
     pub slot: DpbSlot,
+    /// How many DPB slots its sequence needs. The stream's own count may
+    /// already be that of the sequence after it.
+    pub slot_count: usize,
     /// `PicOrderCntVal`.
     pub order: i32,
     /// An IRAP picture (IDR, CRA or BLA).
@@ -56,6 +59,8 @@ pub struct HevcPicture {
     pub slice_offsets: Vec<u32>,
     /// The HDR10 metadata the stream's SEI messages last gave.
     pub hdr: HdrMetadata,
+    /// SEI messages ask for film grain on it.
+    pub wants_film_grain: bool,
     /// The first slice segment's header.
     pub(crate) header: Box<SliceHeader>,
     pub(crate) sps: Rc<Sps>,

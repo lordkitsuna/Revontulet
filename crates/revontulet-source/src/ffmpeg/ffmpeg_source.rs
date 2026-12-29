@@ -19,16 +19,16 @@ use revontulet_api::SourceReader;
 use super::arguments;
 use super::arguments::FrameOutput;
 use super::description::Description;
-use super::frame_index::FrameIndex;
-use super::frame_index::Frames;
-use super::frame_index::Start;
 use super::frame_stream::FrameStream;
 use super::frame_stream::RawFrame;
-use super::index_cache;
 use super::indexer;
 use super::process;
 use super::process::ProcessError;
 use crate::SourceSettings;
+use crate::frame_index::FrameIndex;
+use crate::frame_index::Frames;
+use crate::frame_index::Start;
+use crate::index_cache;
 
 const DECODER: &str = "FFmpeg";
 
@@ -70,10 +70,10 @@ impl FfmpegSource {
         // Later would be too late: scripts should fail before they render.
         process::run(&mut arguments::version(settings), |_| Ok(()))
             .map_err(|error| process_error("ffmpeg", &description.codec, error))?;
-        let index = index_cache::load_or_build(file, &metadata, settings, || {
-            indexer::build(file, settings, &description)
-        })
-        .map_err(|failed| process_error(failed.program, &description.codec, failed.error))?;
+        let version = || indexer::version(settings);
+        let build = || indexer::build(file, settings, &description);
+        let index = index_cache::load_or_build(file, &metadata, settings, version, build)
+            .map_err(|failed| process_error(failed.program, &description.codec, failed.error))?;
 
         let shape = FrameShape::new(
             description.format.sample,

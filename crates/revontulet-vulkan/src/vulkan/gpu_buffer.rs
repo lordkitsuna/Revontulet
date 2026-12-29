@@ -1,6 +1,8 @@
 //! `GpuBuffer`: a buffer with its own memory, mapped when the host
 //! reads or writes it.
 
+use std::rc::Rc;
+
 use vulkanalia::vk;
 use vulkanalia::vk::Handle;
 
@@ -9,19 +11,19 @@ use crate::vulkan::gpu_memory;
 use crate::vulkan::video_device::VideoDevice;
 
 /// A host-visible, coherent buffer, mapped for its whole life.
-pub(crate) struct GpuBuffer<'device> {
-    device: &'device VideoDevice,
+pub(crate) struct GpuBuffer {
+    device: Rc<VideoDevice>,
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
     mapped: *mut u8,
     size: usize,
 }
 
-impl<'device> GpuBuffer<'device> {
+impl GpuBuffer {
     /// A mapped buffer of `size` bytes for `usage`; video buffers name
     /// their profiles.
     pub(crate) fn new_mapped(
-        device: &'device VideoDevice,
+        device: &Rc<VideoDevice>,
         size: usize,
         usage: vk::BufferUsageFlags,
         profiles: Option<&vk::VideoProfileListInfoKHR>,
@@ -41,7 +43,7 @@ impl<'device> GpuBuffer<'device> {
         let buffer = unsafe { raw.create_buffer(&info, None) }
             .map_err(|code| GpuError::vulkan("vkCreateBuffer", code))?;
         let mut this = Self {
-            device,
+            device: Rc::clone(device),
             buffer,
             memory: vk::DeviceMemory::null(),
             mapped: std::ptr::null_mut(),
@@ -101,7 +103,7 @@ impl<'device> GpuBuffer<'device> {
     }
 }
 
-impl Drop for GpuBuffer<'_> {
+impl Drop for GpuBuffer {
     fn drop(&mut self) {
         use vulkanalia::vk::DeviceV1_0;
 

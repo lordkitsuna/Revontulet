@@ -68,3 +68,13 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
 - **Truncated or crafted files.** Every element must lie inside its parent, and
   samples must fit in the file. Otherwise a few bytes can claim millions of
   packets, or make the reader visit the same bytes again and again.
+- **Durations in Matroska.** FFmpeg 9 rounds the default duration to the file's
+  time unit, older versions cut it off. We round.
+- **Colour from the container.** FFmpeg lets it fill in what the video leaves
+  out, but not alike: H.264 takes everything except the chroma location, AV1 all
+  but the range, VP9 only primaries, transfer and chroma location, and HEVC
+  nothing. An explicit "unspecified" in the video counts as said.
+- **Left crops in ffprobe.** Without `-flags unaligned` it reports a wider frame
+  than ffmpeg writes.
+- **Visible size in cros-codecs.** `visible_rectangle().max` is the size, not the
+  lower right corner. Only clips cropped on the left or top show the difference.

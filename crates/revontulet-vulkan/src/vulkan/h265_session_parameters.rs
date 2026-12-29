@@ -1,6 +1,8 @@
 //! `H265SessionParameters`: a video session parameters object holding
 //! the HEVC parameter sets in use.
 
+use std::rc::Rc;
+
 use vulkanalia::vk;
 use vulkanalia::vk::video;
 
@@ -19,15 +21,15 @@ pub(crate) struct H265ParameterSets<'sets> {
 }
 
 /// A video session parameters object holding VPSs, SPSs and PPSs.
-pub(crate) struct H265SessionParameters<'device> {
-    device: &'device VideoDevice,
+pub(crate) struct H265SessionParameters {
+    device: Rc<VideoDevice>,
     parameters: vk::VideoSessionParametersKHR,
 }
 
-impl<'device> H265SessionParameters<'device> {
+impl H265SessionParameters {
     pub(crate) fn new(
-        device: &'device VideoDevice,
-        session: &VideoSession<'_>,
+        device: &Rc<VideoDevice>,
+        session: &VideoSession,
         sets: &H265ParameterSets<'_>,
     ) -> Result<Self, GpuError> {
         use vulkanalia::vk::KhrVideoQueueExtensionDeviceCommands;
@@ -67,7 +69,10 @@ impl<'device> H265SessionParameters<'device> {
                 .create_video_session_parameters_khr(&info, None)
         }
         .map_err(|code| GpuError::vulkan("vkCreateVideoSessionParametersKHR", code))?;
-        Ok(Self { device, parameters })
+        Ok(Self {
+            device: Rc::clone(device),
+            parameters,
+        })
     }
 
     pub(crate) fn handle(&self) -> vk::VideoSessionParametersKHR {
@@ -75,7 +80,7 @@ impl<'device> H265SessionParameters<'device> {
     }
 }
 
-impl Drop for H265SessionParameters<'_> {
+impl Drop for H265SessionParameters {
     fn drop(&mut self) {
         use vulkanalia::vk::KhrVideoQueueExtensionDeviceCommands;
 

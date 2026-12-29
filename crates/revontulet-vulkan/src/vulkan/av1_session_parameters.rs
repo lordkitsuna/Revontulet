@@ -1,6 +1,8 @@
 //! `Av1SessionParameters`: a video session parameters object holding an
 //! AV1 sequence header.
 
+use std::rc::Rc;
+
 use vulkanalia::vk;
 
 use crate::gpu_error::GpuError;
@@ -10,15 +12,15 @@ use crate::vulkan::video_session::VideoSession;
 
 /// A video session parameters object holding one sequence header (AV1
 /// parameters objects hold exactly one).
-pub(crate) struct Av1SessionParameters<'device> {
-    device: &'device VideoDevice,
+pub(crate) struct Av1SessionParameters {
+    device: Rc<VideoDevice>,
     parameters: vk::VideoSessionParametersKHR,
 }
 
-impl<'device> Av1SessionParameters<'device> {
+impl Av1SessionParameters {
     pub(crate) fn new(
-        device: &'device VideoDevice,
-        session: &VideoSession<'_>,
+        device: &Rc<VideoDevice>,
+        session: &VideoSession,
         sequence: &StdAv1Sequence,
     ) -> Result<Self, GpuError> {
         use vulkanalia::vk::KhrVideoQueueExtensionDeviceCommands;
@@ -41,7 +43,10 @@ impl<'device> Av1SessionParameters<'device> {
                 .create_video_session_parameters_khr(&info, None)
         }
         .map_err(|code| GpuError::vulkan("vkCreateVideoSessionParametersKHR", code))?;
-        Ok(Self { device, parameters })
+        Ok(Self {
+            device: Rc::clone(device),
+            parameters,
+        })
     }
 
     pub(crate) fn handle(&self) -> vk::VideoSessionParametersKHR {
@@ -49,7 +54,7 @@ impl<'device> Av1SessionParameters<'device> {
     }
 }
 
-impl Drop for Av1SessionParameters<'_> {
+impl Drop for Av1SessionParameters {
     fn drop(&mut self) {
         use vulkanalia::vk::KhrVideoQueueExtensionDeviceCommands;
 

@@ -49,11 +49,7 @@ pub(crate) struct Av1DecodeInfo {
 }
 
 impl Av1DecodeInfo {
-    pub(crate) fn new(
-        picture: &Av1Picture,
-        images: &DecodeImages<'_>,
-        extent: vk::Extent2D,
-    ) -> Self {
+    pub(crate) fn new(picture: &Av1Picture, images: &DecodeImages, extent: vk::Extent2D) -> Self {
         let slots = ReferenceSlots::new(picture, images, extent);
         let header = picture.header();
         let mut parts = Box::new(picture_parts(header));
@@ -136,7 +132,7 @@ struct ReferenceSlots {
 }
 
 impl ReferenceSlots {
-    fn new(picture: &Av1Picture, images: &DecodeImages<'_>, extent: vk::Extent2D) -> Self {
+    fn new(picture: &Av1Picture, images: &DecodeImages, extent: vk::Extent2D) -> Self {
         let resource = |view| picture_resource(extent, view);
         let own = picture.as_reference();
         let count = picture.references.len() + 1;

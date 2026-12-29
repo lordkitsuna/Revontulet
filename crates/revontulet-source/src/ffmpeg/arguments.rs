@@ -81,6 +81,9 @@ pub(crate) fn version(settings: &SourceSettings) -> Command {
 pub(crate) fn probe(file: &Path, settings: &SourceSettings, arguments: &[&str]) -> Command {
     let mut command = Command::new(&settings.ffprobe);
     command.args(["-hide_banner", "-loglevel", "repeat+error"]);
+    // Without it, ffprobe moves a left crop to a multiple of 32 or so columns
+    // and gives a wider frame than ffmpeg writes.
+    command.args(["-flags", "unaligned"]);
     command.args(["-select_streams", "V:0"]).args(arguments);
     input(&mut command, file);
     command

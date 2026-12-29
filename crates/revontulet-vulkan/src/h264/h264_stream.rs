@@ -29,9 +29,12 @@ use crate::h264::h264_picture::StreamEvent;
 use crate::h264::picture_order::PictureOrder;
 use crate::h264::reference_marking;
 use crate::picture_id::PictureId;
+use crate::sei_messages;
+use crate::sei_messages::SeiMessages;
 
 /// The three-byte Annex B start code each slice is copied with.
 const START_CODE: [u8; 3] = [0, 0, 1];
+const NAL_HEADER_LENGTH: usize = 1;
 
 /// Whether `nal_unit_type` is reserved (17, 18, 22, 23) or unspecified
 /// (24..=31): the decoding process ignores those (7.4.1), and
@@ -51,6 +54,7 @@ pub struct H264Stream {
     /// What the decoded picture buffer is sized for.
     format: Option<SequenceFormat>,
     current: Option<CurrentPicture>,
+    sei: SeiMessages,
     next_id: u64,
     events: VecDeque<StreamEvent>,
 }
@@ -173,9 +177,13 @@ impl H264Stream {
                     .map_err(DecodeError::InvalidStream)?;
                 Ok(())
             }
-            NaluType::AuDelimiter | NaluType::Sei | NaluType::SeqEnd | NaluType::StreamEnd => {
-                self.finish_picture()
+            NaluType::Sei => {
+                self.finish_picture()?;
+                let unit = nalu.as_ref().get(NAL_HEADER_LENGTH..);
+                sei_messages::read(unit.unwrap_or_default(), &mut self.sei);
+                Ok(())
             }
+            NaluType::AuDelimiter | NaluType::SeqEnd | NaluType::StreamEnd => self.finish_picture(),
             // Filler, extensions of other layers (SVC, MVC) and the rest:
             // the base layer decodes without them.
             _ => Ok(()),
@@ -257,6 +265,7 @@ impl H264Stream {
             id: PictureId(self.next_id),
             timestamp,
             slot: self.free_slot()?,
+            slot_count: self.slot_count().unwrap_or(1),
             frame_num,
             idr_pic_id: match data.is_idr {
                 IsIdr::Yes { idr_pic_id } => Some(idr_pic_id),
@@ -271,6 +280,8 @@ impl H264Stream {
             references: self.references(),
             bitstream: Vec::new(),
             slice_offsets: Vec::new(),
+            hdr: self.sei.hdr,
+            wants_film_grain: self.sei.start_picture(is_idr),
             sps,
             pps,
         };

@@ -1,21 +1,23 @@
 //! `VideoSession`: a Vulkan video session with its bound memory.
 
+use std::rc::Rc;
+
 use vulkanalia::vk;
 
 use crate::gpu_error::GpuError;
 use crate::vulkan::gpu_memory;
 use crate::vulkan::video_device::VideoDevice;
 
-pub(crate) struct VideoSession<'device> {
-    device: &'device VideoDevice,
+pub(crate) struct VideoSession {
+    device: Rc<VideoDevice>,
     session: vk::VideoSessionKHR,
     memory: Vec<vk::DeviceMemory>,
 }
 
-impl<'device> VideoSession<'device> {
+impl VideoSession {
     /// Creates the session and binds the memory it asks for.
     pub(crate) fn new(
-        device: &'device VideoDevice,
+        device: &Rc<VideoDevice>,
         info: &vk::VideoSessionCreateInfoKHR,
     ) -> Result<Self, GpuError> {
         use vulkanalia::vk::KhrVideoQueueExtensionDeviceCommands;
@@ -26,7 +28,7 @@ impl<'device> VideoSession<'device> {
         let session = unsafe { raw.create_video_session_khr(info, None) }
             .map_err(|code| GpuError::vulkan("vkCreateVideoSessionKHR", code))?;
         let mut this = Self {
-            device,
+            device: Rc::clone(device),
             session,
             memory: Vec::new(),
         };
@@ -91,7 +93,7 @@ fn memory_requirements(
     Ok(requirements)
 }
 
-impl Drop for VideoSession<'_> {
+impl Drop for VideoSession {
     fn drop(&mut self) {
         use vulkanalia::vk::DeviceV1_0;
         use vulkanalia::vk::KhrVideoQueueExtensionDeviceCommands;

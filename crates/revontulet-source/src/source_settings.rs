@@ -14,6 +14,8 @@ pub struct SourceSettings {
     pub indexing: Indexing,
     /// Where to keep the list of frames.
     pub index_cache: IndexCache,
+    /// Where to say which decoder was chosen, and why.
+    pub messages: Messages,
     /// The `ffmpeg` program. A bare name is looked up in `PATH`.
     pub ffmpeg: PathBuf,
     /// The `ffprobe` program. A bare name is looked up in `PATH`.
@@ -27,6 +29,7 @@ impl Default for SourceSettings {
             film_grain: FilmGrain::default(),
             indexing: Indexing::default(),
             index_cache: IndexCache::default(),
+            messages: Messages::default(),
             ffmpeg: "ffmpeg".into(),
             ffprobe: "ffprobe".into(),
         }
@@ -37,9 +40,12 @@ impl Default for SourceSettings {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Decoder {
-    /// The first one that supports the file.
+    /// The first one that supports the file: Vulkan, then FFmpeg.
     #[default]
     Auto,
+    /// The GPU, through Vulkan Video: progressive 4:2:0 H.264, HEVC, AV1 and
+    /// VP9 in Matroska, WebM and MP4 files.
+    Vulkan,
     /// The user's FFmpeg.
     Ffmpeg,
 }
@@ -65,8 +71,19 @@ pub enum Indexing {
     #[default]
     Auto,
     /// Always decode the whole file once. Slow, but right even for files whose
-    /// packets are misleading.
+    /// packets are misleading. Only FFmpeg does this.
     Decode,
+}
+
+/// Where messages go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Messages {
+    /// To standard error, one line for each opened file.
+    #[default]
+    Stderr,
+    /// Nowhere.
+    Off,
 }
 
 /// Where to keep the list of a file's frames.

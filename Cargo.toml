@@ -16,9 +16,11 @@ publish = false
 cros-codecs = { version = "0.0.6", default-features = false }
 loom = "0.7.3"
 revontulet-api = { path = "crates/revontulet-api" }
+revontulet-demux = { path = "crates/revontulet-demux" }
 revontulet-engine = { path = "crates/revontulet-engine" }
 revontulet-source = { path = "crates/revontulet-source" }
 revontulet-testkit = { path = "crates/revontulet-testkit" }
+revontulet-vulkan = { path = "crates/revontulet-vulkan" }
 vulkanalia = { version = "0.35.0", default-features = false, features = ["std", "libloading"] }
 
 [patch.crates-io]

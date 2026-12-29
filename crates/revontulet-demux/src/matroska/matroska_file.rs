@@ -75,7 +75,7 @@ impl MatroskaFile {
         let default_duration = self
             .track
             .frame_nanoseconds
-            .and_then(|time| i64::try_from(time / unit).ok())
+            .and_then(|time| i64::try_from(time.saturating_add(unit / 2) / unit).ok())
             .filter(|duration| *duration > 0);
         let ebml = EbmlReader::new(reader, file_size);
         let walk = PacketWalk::new(ebml, self.track_number, default_duration);

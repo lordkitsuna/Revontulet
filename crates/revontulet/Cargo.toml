@@ -18,3 +18,4 @@ revontulet-source.workspace = true
 
 [dev-dependencies]
 revontulet-testkit.workspace = true
+revontulet-vulkan.workspace = true

@@ -23,16 +23,17 @@ use cros_codecs::codec::h265::picture::Reference;
 
 use crate::decode_error::DecodeError;
 use crate::dpb_slot::DpbSlot;
-use crate::hdr_metadata::HdrMetadata;
-use crate::hevc::hdr_messages;
 use crate::hevc::hevc_picture::HevcPicture;
 use crate::hevc::hevc_picture::HevcReference;
 use crate::hevc::hevc_picture::StreamEvent;
 use crate::hevc::reference_picture_set;
 use crate::picture_id::PictureId;
+use crate::sei_messages;
+use crate::sei_messages::SeiMessages;
 
 /// The three-byte Annex B start code each slice segment is copied with.
 const START_CODE: [u8; 3] = [0, 0, 1];
+const NAL_HEADER_LENGTH: usize = 2;
 /// The first `nal_unit_type` H.265 leaves unspecified (48..=63; Dolby
 /// Vision RPUs are 62, profile 7's enhancement layer in one track 63):
 /// the decoding process ignores them (7.4.2.2), and cros-codecs' parser
@@ -52,8 +53,7 @@ pub struct HevcStream {
     skipping: bool,
     /// The independent slice segment header dependent segments copy.
     last_independent: Option<SliceHeader>,
-    /// The HDR10 metadata of the SEI messages so far.
-    hdr: HdrMetadata,
+    sei: SeiMessages,
     /// `prevTid0Pic` (8.3.1).
     previous_tid0: Option<PictureData>,
     start: DecodingStart,
@@ -72,7 +72,7 @@ impl Default for HevcStream {
             current: None,
             skipping: false,
             last_independent: None,
-            hdr: HdrMetadata::default(),
+            sei: SeiMessages::default(),
             previous_tid0: None,
             start: DecodingStart {
                 first_in_bitstream: true,
@@ -215,7 +215,8 @@ impl HevcStream {
             NaluType::AudNut => self.finish_picture(),
             NaluType::PrefixSeiNut => {
                 self.finish_picture()?;
-                hdr_messages::read(nalu.as_ref(), &mut self.hdr);
+                let unit = nalu.as_ref().get(NAL_HEADER_LENGTH..);
+                sei_messages::read(unit.unwrap_or_default(), &mut self.sei);
                 Ok(())
             }
             NaluType::EosNut => {
@@ -337,6 +338,8 @@ impl HevcStream {
             return Ok(());
         }
 
+        let starts_sequence = nalu_type.is_irap() && data.no_rasl_output_flag;
+        let wants_film_grain = self.sei.start_picture(starts_sequence);
         let set = reference_picture_set::derive(&mut self.dpb, header, &sps, &data)?;
         self.output_before_decoding(&data, &sps, first_in_bitstream);
 
@@ -347,6 +350,7 @@ impl HevcStream {
             id: PictureId(self.next_id),
             timestamp,
             slot: self.free_slot()?,
+            slot_count: self.slot_count().unwrap_or(1),
             order: data.pic_order_cnt_val,
             is_irap: nalu_type.is_irap(),
             is_idr: nalu_type.is_idr(),
@@ -356,7 +360,8 @@ impl HevcStream {
             lt_curr: slots(&set.lt_curr),
             bitstream: Vec::new(),
             slice_offsets: Vec::new(),
-            hdr: self.hdr,
+            hdr: self.sei.hdr,
+            wants_film_grain,
             header: Box::new(header.clone()),
             sps,
             pps,

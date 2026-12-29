@@ -1,18 +1,19 @@
 //! Lists the frames of a file with ffprobe or ffmpeg.
 
 use std::path::Path;
+use std::process::Command;
 
 use super::arguments;
 use super::arguments::FRAME_MARK;
 use super::arguments::FrameOutput;
 use super::description;
 use super::description::Description;
-use super::frame_index::FrameIndex;
-use super::frame_index::Packet;
 use super::process;
 use super::process::ProcessError;
 use crate::Indexing;
 use crate::SourceSettings;
+use crate::frame_index::FrameIndex;
+use crate::frame_index::Packet;
 
 /// More than a week at 120 frames per second.
 const MAX_FRAMES: usize = 100_000_000;
@@ -30,6 +31,23 @@ pub(crate) struct FrameMark {
 pub(crate) struct IndexError {
     pub(crate) program: &'static str,
     pub(crate) error: ProcessError,
+}
+
+/// The first line that ffprobe prints about itself.
+pub(crate) fn version(settings: &SourceSettings) -> Result<String, IndexError> {
+    let mut version = String::new();
+    let mut command = Command::new(&settings.ffprobe);
+    process::run(command.arg("-version"), |line| {
+        if version.is_empty() {
+            line.clone_into(&mut version);
+        }
+        Ok(())
+    })
+    .map_err(|error| IndexError {
+        program: "ffprobe",
+        error,
+    })?;
+    Ok(version)
 }
 
 /// Lists the frames of the first video track.

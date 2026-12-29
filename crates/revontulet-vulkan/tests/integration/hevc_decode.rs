@@ -1,6 +1,8 @@
 //! The HEVC fixture streams decoded on the GPU, every output
 //! frame bit for bit equal to FFmpeg's decode.
 
+use std::rc::Rc;
+
 use revontulet_vulkan::DecodedFrame;
 use revontulet_vulkan::HevcDecoder;
 use revontulet_vulkan::VideoDevice;
@@ -19,8 +21,9 @@ fn visible_rect(picture: &HevcPicture) -> VisibleRect {
     VisibleRect {
         left: rectangle.min.x,
         top: rectangle.min.y,
-        width: rectangle.max.x - rectangle.min.x,
-        height: rectangle.max.y - rectangle.min.y,
+        // `max` holds the size.
+        width: rectangle.max.x,
+        height: rectangle.max.y,
     }
 }
 
@@ -52,13 +55,13 @@ fn check_decode(name: &str) -> Option<DecodedFrame> {
     decoded.last
 }
 
-fn decode(device: &VideoDevice, data: &[u8]) -> Decoded {
+fn decode(device: &Rc<VideoDevice>, data: &[u8]) -> Decoded {
     let mut stream = HevcStream::new();
     stream.push(0, data).expect("the stream parses");
     stream.finish().expect("the stream ends");
     let slot_count = stream.slot_count().expect("a sequence");
 
-    let mut decoder: Option<HevcDecoder<'_>> = None;
+    let mut decoder: Option<HevcDecoder> = None;
     let mut visible = None;
     let mut actual = Vec::new();
     let mut last = None;

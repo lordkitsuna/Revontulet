@@ -34,11 +34,7 @@ pub(crate) struct Vp9DecodeInfo {
 }
 
 impl Vp9DecodeInfo {
-    pub(crate) fn new(
-        picture: &Vp9Picture,
-        images: &DecodeImages<'_>,
-        extent: vk::Extent2D,
-    ) -> Self {
+    pub(crate) fn new(picture: &Vp9Picture, images: &DecodeImages, extent: vk::Extent2D) -> Self {
         let mut resources = Vec::with_capacity(picture.references.len() + 1);
         let mut slot_indices = Vec::with_capacity(picture.references.len() + 1);
         for slot in picture.references.iter().chain([&picture.slot]) {

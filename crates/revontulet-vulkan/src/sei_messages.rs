@@ -1,4 +1,5 @@
-//! Reads HDR10 static metadata from HEVC prefix SEI NAL units.
+//! `SeiMessages`: what the SEI messages of H.264 and HEVC say about the
+//! pictures after them.
 
 use crate::hdr_metadata::Chromaticity;
 use crate::hdr_metadata::ContentLight;
@@ -9,13 +10,35 @@ use crate::hdr_metadata::MasteringDisplay;
 const MASTERING_DISPLAY: u32 = 137;
 /// `payloadType` of a content light level message.
 const CONTENT_LIGHT: u32 = 144;
-/// The NAL unit header's length.
-const HEADER_LENGTH: usize = 2;
+/// `payloadType` of a film grain characteristics message.
+const FILM_GRAIN: u32 = 19;
 
-/// Updates `metadata` with the messages of the SEI NAL unit `nal` (its
-/// header included); other messages and malformed ones are skipped.
-pub(crate) fn read(nal: &[u8], metadata: &mut HdrMetadata) {
-    let payload = without_emulation_prevention(nal.get(HEADER_LENGTH..).unwrap_or_default());
+/// What the SEI messages so far say.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct SeiMessages {
+    pub(crate) hdr: HdrMetadata,
+    wants_film_grain: bool,
+    /// The film grain message came after the last picture started.
+    is_grain_new: bool,
+}
+
+impl SeiMessages {
+    /// Whether the picture that starts now wants film grain. The messages
+    /// before it are its own; older ones end with their sequence, or when they
+    /// are cancelled. Some hold for one picture only; that is not looked at.
+    pub(crate) fn start_picture(&mut self, starts_sequence: bool) -> bool {
+        if starts_sequence && !self.is_grain_new {
+            self.wants_film_grain = false;
+        }
+        self.is_grain_new = false;
+        self.wants_film_grain
+    }
+}
+
+/// Updates `messages` with an SEI NAL unit, given without its header. Other
+/// messages and malformed ones are skipped.
+pub(crate) fn read(unit: &[u8], messages: &mut SeiMessages) {
+    let payload = without_emulation_prevention(unit);
     let mut rest = payload.as_slice();
     // A message needs at least a type and a size byte; the last byte is
     // the trailing bits.
@@ -32,12 +55,19 @@ pub(crate) fn read(nal: &[u8], metadata: &mut HdrMetadata) {
         match kind {
             MASTERING_DISPLAY => {
                 if let Some(display) = mastering_display(message) {
-                    metadata.mastering_display = Some(display);
+                    messages.hdr.mastering_display = Some(display);
                 }
             }
             CONTENT_LIGHT => {
                 if let Some(light) = content_light(message) {
-                    metadata.content_light = Some(light);
+                    messages.hdr.content_light = Some(light);
+                }
+            }
+            FILM_GRAIN => {
+                // The first bit cancels earlier messages.
+                if let Some(first) = message.first() {
+                    messages.wants_film_grain = first & 0x80 == 0;
+                    messages.is_grain_new = true;
                 }
             }
             _ => {}
@@ -111,22 +141,23 @@ fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::HdrMetadata;
+    use super::SeiMessages;
     use super::read;
 
     #[test]
     fn hdr10_messages_are_read() {
-        // Prefix SEI header, then mastering display (137, 24 bytes) and
-        // content light (144, 4 bytes), then trailing bits.
-        let mut nal = vec![39 << 1, 1, 137, 24];
+        // Mastering display (137, 24 bytes) and content light (144, 4 bytes),
+        // then trailing bits.
+        let mut nal = vec![137, 24];
         for word in [13250_u16, 34500, 7500, 3000, 34000, 16000, 15635, 16450] {
             nal.extend(word.to_be_bytes());
         }
         nal.extend(10_000_000_u32.to_be_bytes());
         nal.extend(1_u32.to_be_bytes());
         nal.extend([144, 4, 0x03, 0xE8, 0x01, 0x90, 0x80]);
-        let mut metadata = HdrMetadata::default();
-        read(&nal, &mut metadata);
+        let mut messages = SeiMessages::default();
+        read(&nal, &mut messages);
+        let metadata = messages.hdr;
         let display = metadata.mastering_display.expect("a mastering display");
         assert_eq!(
             (display.green.x, display.green.y),
@@ -155,14 +186,29 @@ mod tests {
     #[test]
     fn emulation_prevention_bytes_are_removed() {
         // MaxCLL 0x0000, MaxFALL 0x0300 coded with a prevention byte.
-        let nal = [39 << 1, 1, 144, 4, 0, 0, 3, 3, 0, 0x80];
-        let mut metadata = HdrMetadata::default();
-        read(&nal, &mut metadata);
+        let nal = [144, 4, 0, 0, 3, 3, 0, 0x80];
+        let mut messages = SeiMessages::default();
+        read(&nal, &mut messages);
+        let metadata = messages.hdr;
         let light = metadata.content_light.expect("content light levels");
         assert_eq!(
             (light.max_content, light.max_frame_average),
             (0, 0x0300),
             "the prevention byte after 00 00 is dropped"
         );
+    }
+
+    #[test]
+    fn film_grain_lasts_until_cancelled_or_a_new_sequence() {
+        let mut messages = SeiMessages::default();
+        read(&[19, 1, 0x08, 0x80], &mut messages);
+        assert!(messages.start_picture(true), "asked for");
+        read(&[144, 4, 0, 1, 0, 1, 0x80], &mut messages);
+        assert!(messages.start_picture(false), "another message");
+        read(&[19, 1, 0x80, 0x80], &mut messages);
+        assert!(!messages.start_picture(false), "cancelled");
+        read(&[19, 1, 0x08, 0x80], &mut messages);
+        assert!(messages.start_picture(false), "asked for again");
+        assert!(!messages.start_picture(true), "another sequence");
     }
 }

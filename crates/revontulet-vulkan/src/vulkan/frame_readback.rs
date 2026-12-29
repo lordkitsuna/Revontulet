@@ -1,78 +1,184 @@
-//! `FrameReadback`: copies a decoded two-plane 4:2:0 image (NV12 or
-//! P010) to the host on the general queue.
+//! `FrameReadback`: copies decoded two-plane 4:2:0 images (NV12 or P010) to
+//! host memory on the general queue, into buffers it uses again.
+
+use std::rc::Rc;
 
 use vulkanalia::vk;
 
+use crate::decoded_frame::DecodedFrame;
 use crate::gpu_error::GpuError;
+use crate::nv12_frame::Nv12Frame;
+use crate::p010_frame::P010Frame;
 use crate::vulkan::gpu_buffer::GpuBuffer;
-use crate::vulkan::one_time_commands::OneTimeCommands;
 use crate::vulkan::picture_format::PictureFormat;
+use crate::vulkan::submission_ring::SubmissionRing;
+use crate::vulkan::submission_ring::WaitFor;
+use crate::vulkan::timeline_semaphore::TimelineSemaphore;
 use crate::vulkan::video_device::VideoDevice;
 use crate::vulkan::vulkan_barrier;
 use crate::vulkan::vulkan_barrier::LayoutChange;
 use crate::vulkan::vulkan_barrier::Scope;
 
-/// The two planes of a picture as bytes, rows without padding.
-pub(crate) struct FramePlanes {
+/// A decoded picture on its way to host memory. Dropping it lets its buffer be
+/// used again.
+pub struct PendingFrame {
+    /// Shared with the pool, which writes it again only once this is dropped.
+    buffer: Rc<GpuBuffer>,
+    extent: vk::Extent2D,
+    format: PictureFormat,
+    copies: Rc<TimelineSemaphore>,
+    /// What `copies` reaches when the picture has arrived.
+    arrived: u64,
+}
+
+/// A picture in host memory: a luma plane, and a chroma plane in which Cb and
+/// Cr alternate. Rows have no padding.
+#[derive(Clone, Copy, Debug)]
+pub struct FrameView<'frame> {
+    /// The coded width in samples. More than what is shown, if it was cropped.
+    pub width: usize,
+    /// The coded height in samples.
+    pub height: usize,
+    /// 1, or 2 for 10-bit samples: little-endian, in the upper bits.
+    pub sample_bytes: usize,
     /// `width * height` samples.
-    pub(crate) luma: Vec<u8>,
-    /// `width * height / 2` samples: Cb and Cr alternate.
-    pub(crate) chroma: Vec<u8>,
+    pub luma: &'frame [u8],
+    /// Half as many.
+    pub chroma: &'frame [u8],
 }
 
-pub(crate) struct FrameReadback<'device> {
-    device: &'device VideoDevice,
-    commands: OneTimeCommands<'device>,
-    /// Grown to the largest frame read.
-    buffer: Option<GpuBuffer<'device>>,
-}
-
-impl<'device> FrameReadback<'device> {
-    pub(crate) fn new(device: &'device VideoDevice) -> Result<Self, GpuError> {
-        Ok(Self {
-            device,
-            commands: OneTimeCommands::new(device, device.general_queue())?,
-            buffer: None,
+impl PendingFrame {
+    /// Waits until the picture has arrived.
+    ///
+    /// # Errors
+    /// The GPU was lost.
+    pub fn wait(&self) -> Result<FrameView<'_>, GpuError> {
+        self.copies.wait(self.arrived)?;
+        let sample_bytes = self.format.sample_bytes();
+        let (width, height) = (self.extent.width as usize, self.extent.height as usize);
+        let luma_size = width * height * sample_bytes;
+        // SAFETY: the copy into the buffer was waited for, and the pool
+        // starts no other one into it while `self` holds it.
+        let bytes = unsafe { self.buffer.bytes() };
+        let (luma, rest) = bytes.split_at(luma_size);
+        Ok(FrameView {
+            width,
+            height,
+            sample_bytes,
+            luma,
+            chroma: &rest[..luma_size / 2],
         })
     }
 
-    /// Reads `image` (of `extent` in `format`, in `layout`, which it is
-    /// left in) and waits.
-    pub(crate) fn read_planes(
-        &mut self,
-        image: vk::Image,
-        layout: vk::ImageLayout,
-        extent: vk::Extent2D,
-        format: PictureFormat,
-    ) -> Result<FramePlanes, GpuError> {
-        let luma_size = extent.width as usize * extent.height as usize * format.sample_bytes();
-        let size = luma_size + luma_size / 2;
-        let buffer = match self.buffer.take() {
-            Some(buffer) if buffer.size() >= size => buffer,
-            _ => {
-                GpuBuffer::new_mapped(self.device, size, vk::BufferUsageFlags::TRANSFER_DST, None)?
+    /// Waits for the picture and copies it.
+    ///
+    /// # Errors
+    /// The same as for [`wait`](Self::wait).
+    pub(crate) fn to_decoded(&self) -> Result<DecodedFrame, GpuError> {
+        let view = self.wait()?;
+        let (width, height) = (self.extent.width, self.extent.height);
+        Ok(match self.format {
+            PictureFormat::Nv12 => DecodedFrame::Nv12(Nv12Frame {
+                width,
+                height,
+                luma: view.luma.to_vec(),
+                chroma: view.chroma.to_vec(),
+            }),
+            PictureFormat::P010 => {
+                DecodedFrame::P010(P010Frame::from_bytes(width, height, view.luma, view.chroma))
             }
-        };
-        let command_buffer = self.commands.begin()?;
+        })
+    }
+}
+
+/// The picture to copy.
+pub(crate) struct PictureSource {
+    pub(crate) image: vk::Image,
+    /// The layout it is in, and left in.
+    pub(crate) layout: vk::ImageLayout,
+    pub(crate) extent: vk::Extent2D,
+    pub(crate) format: PictureFormat,
+}
+
+pub(crate) struct FrameReadback {
+    device: Rc<VideoDevice>,
+    /// Before `buffers`: dropping it waits for the copies into them.
+    copies: SubmissionRing,
+    buffers: Vec<PooledBuffer>,
+}
+
+struct PooledBuffer {
+    buffer: Rc<GpuBuffer>,
+    /// The last copy into it, as `copies` counts them.
+    written: u64,
+}
+
+impl FrameReadback {
+    pub(crate) fn new(device: &Rc<VideoDevice>) -> Result<Self, GpuError> {
+        Ok(Self {
+            device: Rc::clone(device),
+            copies: SubmissionRing::new(device, device.general_queue())?,
+            buffers: Vec::new(),
+        })
+    }
+
+    /// Signalled by every copy.
+    pub(crate) fn done(&self) -> &TimelineSemaphore {
+        self.copies.done()
+    }
+
+    /// Waits until every copy is finished.
+    pub(crate) fn wait_for_all(&self) -> Result<(), GpuError> {
+        self.copies.wait_for_all()
+    }
+
+    /// Starts copying `source` once `decoded` is done.
+    pub(crate) fn start(
+        &mut self,
+        source: &PictureSource,
+        decoded: WaitFor<'_>,
+    ) -> Result<PendingFrame, GpuError> {
+        let extent = source.extent;
+        let samples = extent.width as usize * extent.height as usize;
+        let luma_size = samples * source.format.sample_bytes();
+        let index = self.free_buffer(luma_size + luma_size / 2)?;
+        let command_buffer = self.copies.begin()?;
+        let buffer = Rc::clone(&self.buffers[index].buffer);
         record_copy(
-            self.device,
+            &self.device,
             command_buffer,
-            image,
-            layout,
-            extent,
+            source,
             luma_size as vk::DeviceSize,
             buffer.buffer(),
         );
-        let submitted = self.commands.submit_and_wait();
-        let buffer = self.buffer.insert(buffer);
-        submitted?;
-        // SAFETY: the copy into the buffer was waited for and nothing else
-        // uses it.
-        let bytes = unsafe { buffer.bytes() };
-        Ok(FramePlanes {
-            luma: bytes[..luma_size].to_vec(),
-            chroma: bytes[luma_size..size].to_vec(),
+        let arrived = self.copies.submit(decoded)?;
+        self.buffers[index].written = arrived;
+        Ok(PendingFrame {
+            buffer,
+            extent,
+            format: source.format,
+            copies: Rc::clone(self.copies.done()),
+            arrived,
         })
+    }
+
+    /// The number of a buffer of at least `size` bytes that nobody holds and
+    /// no copy writes.
+    fn free_buffer(&mut self, size: usize) -> Result<usize, GpuError> {
+        let free = self.buffers.iter().position(|pooled| {
+            Rc::strong_count(&pooled.buffer) == 1 && pooled.buffer.size() >= size
+        });
+        if let Some(index) = free {
+            // Whoever held it may not have waited for it.
+            self.copies.done().wait(self.buffers[index].written)?;
+            return Ok(index);
+        }
+        let usage = vk::BufferUsageFlags::TRANSFER_DST;
+        self.buffers.push(PooledBuffer {
+            buffer: Rc::new(GpuBuffer::new_mapped(&self.device, size, usage, None)?),
+            written: 0,
+        });
+        Ok(self.buffers.len() - 1)
     }
 }
 
@@ -82,9 +188,7 @@ impl<'device> FrameReadback<'device> {
 fn record_copy(
     device: &VideoDevice,
     command_buffer: vk::CommandBuffer,
-    image: vk::Image,
-    layout: vk::ImageLayout,
-    extent: vk::Extent2D,
+    source: &PictureSource,
     luma_size: vk::DeviceSize,
     buffer: vk::Buffer,
 ) {
@@ -92,6 +196,12 @@ fn record_copy(
     use vulkanalia::vk::DeviceV1_3;
     use vulkanalia::vk::HasBuilder;
 
+    let PictureSource {
+        image,
+        layout,
+        extent,
+        ..
+    } = *source;
     let copy_read = Scope {
         stage: vk::PipelineStageFlags2::COPY,
         access: vk::AccessFlags2::TRANSFER_READ,
@@ -132,8 +242,8 @@ fn record_copy(
     ];
     let raw = device.device();
     // SAFETY: the buffer is recording on the general queue, which shares
-    // the image; the work that wrote the image was waited for; the
-    // regions lie inside image and buffer.
+    // the image; the submission waits for the work that wrote the image;
+    // the regions lie inside image and buffer.
     unsafe {
         raw.cmd_pipeline_barrier2(
             command_buffer,

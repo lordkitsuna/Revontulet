@@ -16,15 +16,15 @@ use crate::vulkan::video_device::VideoDevice;
 use crate::vulkan::video_session::VideoSession;
 
 /// A video session parameters object holding a set of SPSs and PPSs.
-pub(crate) struct SessionParameters<'device> {
-    device: &'device VideoDevice,
+pub(crate) struct SessionParameters {
+    device: Rc<VideoDevice>,
     parameters: vk::VideoSessionParametersKHR,
 }
 
-impl<'device> SessionParameters<'device> {
+impl SessionParameters {
     pub(crate) fn new(
-        device: &'device VideoDevice,
-        session: &VideoSession<'_>,
+        device: &Rc<VideoDevice>,
+        session: &VideoSession,
         sequence_sets: &BTreeMap<u8, Rc<Sps>>,
         picture_sets: &BTreeMap<u8, Rc<Pps>>,
     ) -> Result<Self, GpuError> {
@@ -64,7 +64,10 @@ impl<'device> SessionParameters<'device> {
                 .create_video_session_parameters_khr(&info, None)
         }
         .map_err(|code| GpuError::vulkan("vkCreateVideoSessionParametersKHR", code))?;
-        Ok(Self { device, parameters })
+        Ok(Self {
+            device: Rc::clone(device),
+            parameters,
+        })
     }
 
     pub(crate) fn handle(&self) -> vk::VideoSessionParametersKHR {
@@ -72,7 +75,7 @@ impl<'device> SessionParameters<'device> {
     }
 }
 
-impl Drop for SessionParameters<'_> {
+impl Drop for SessionParameters {
     fn drop(&mut self) {
         use vulkanalia::vk::KhrVideoQueueExtensionDeviceCommands;
 

@@ -1,4 +1,4 @@
-//! `HdrMetadata`: HDR10 static metadata, as HEVC's SEI messages carry it.
+//! `HdrMetadata`: HDR10 static metadata, as SEI messages carry it.
 
 /// A CIE 1931 chromaticity in the SEI message's 0.00002 steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -10,16 +10,17 @@ use vulkanalia::vk;
 use vulkanalia::vk::video;
 
 use crate::codec_profile::CodecProfile;
+use crate::decoded_frame::DecodedFrame;
 use crate::dpb_slot::DpbSlot;
 use crate::gpu_error::GpuError;
 use crate::h264::H264Picture;
-use crate::nv12_frame::Nv12Frame;
 use crate::vulkan::decode_limits::DecodeLimits;
 use crate::vulkan::decode_session;
 use crate::vulkan::decode_session::DecodeCommand;
 use crate::vulkan::decode_session::DecodeSession;
 use crate::vulkan::decode_session::SessionShape;
 use crate::vulkan::driver_quirks;
+use crate::vulkan::frame_readback::PendingFrame;
 use crate::vulkan::h264_decode_info::H264DecodeInfo;
 use crate::vulkan::picture_format::PictureFormat;
 use crate::vulkan::session_parameters::SessionParameters;
@@ -27,17 +28,18 @@ use crate::vulkan::video_device::VideoDevice;
 use crate::vulkan::video_profile::VideoProfile;
 
 /// One H.264 sequence (a coded size and DPB size) decoding on a
-/// `VideoDevice`. Each call records, submits and waits.
-pub struct H264Decoder<'device> {
+/// `VideoDevice`. Decoding runs on the GPU while the host
+/// goes on.
+pub struct H264Decoder {
     profile_idc: video::StdVideoH264ProfileIdc,
     /// Before `session`: parameters are destroyed first.
-    parameters: Option<SessionParameters<'device>>,
-    session: DecodeSession<'device, vk::VideoDecodeH264ProfileInfoKHR>,
+    parameters: Option<SessionParameters>,
+    session: DecodeSession<vk::VideoDecodeH264ProfileInfoKHR>,
     sequence_sets: BTreeMap<u8, Rc<Sps>>,
     picture_sets: BTreeMap<u8, Rc<Pps>>,
 }
 
-impl<'device> H264Decoder<'device> {
+impl H264Decoder {
     /// A decoder for the sequence `picture` starts, with `slot_count` DPB
     /// slots (`H264Stream::slot_count`).
     ///
@@ -45,7 +47,7 @@ impl<'device> H264Decoder<'device> {
     /// The device cannot decode this profile, size or DPB, or a Vulkan
     /// call fails.
     pub fn new(
-        device: &'device VideoDevice,
+        device: &Rc<VideoDevice>,
         picture: &H264Picture,
         slot_count: usize,
     ) -> Result<Self, GpuError> {
@@ -81,7 +83,7 @@ impl<'device> H264Decoder<'device> {
             && profile_idc(sps.profile_idc).ok() == Some(self.profile_idc)
     }
 
-    /// Decodes `picture` into its DPB slot (and output image) and waits.
+    /// Starts decoding `picture` into its DPB slot (and output image).
     ///
     /// # Errors
     /// The picture does not fit this decoder (slots, references, slice
@@ -105,19 +107,22 @@ impl<'device> H264Decoder<'device> {
         self.session.decode(&command, range)
     }
 
-    /// Copies the picture decoded into `slot` to the host.
+    /// Starts copying the picture decoded into `slot` to the host. The slot may
+    /// be decoded into again at once.
     ///
     /// # Errors
     /// The slot does not exist, or a Vulkan call fails.
-    pub fn read_output(&mut self, slot: DpbSlot) -> Result<Nv12Frame, GpuError> {
-        let planes = self.session.read_planes(slot)?;
-        let extent = self.session.shape().extent;
-        Ok(Nv12Frame {
-            width: extent.width,
-            height: extent.height,
-            luma: planes.luma,
-            chroma: planes.chroma,
-        })
+    pub fn start_readback(&mut self, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
+        self.session.start_readback(slot)
+    }
+
+    /// Copies the picture decoded into `slot` to the host and waits: NV12 for
+    /// an 8-bit stream, P010 for a 10-bit one.
+    ///
+    /// # Errors
+    /// The same as for [`start_readback`](Self::start_readback).
+    pub fn read_output(&mut self, slot: DpbSlot) -> Result<DecodedFrame, GpuError> {
+        self.start_readback(slot)?.to_decoded()
     }
 
     /// What `H264Stream` guarantees, checked because a picture's fields
@@ -183,7 +188,8 @@ impl<'device> H264Decoder<'device> {
                 .get(&pps.seq_parameter_set_id)
                 .is_some_and(|sps| **sps == *pps.sps)
         });
-        // The old object goes first; no decode is pending.
+        // The old object goes first, once no decode uses it.
+        self.session.wait_for_decodes()?;
         self.parameters = None;
         self.parameters = Some(SessionParameters::new(
             self.session.device(),
@@ -192,6 +198,14 @@ impl<'device> H264Decoder<'device> {
             &self.picture_sets,
         )?);
         Ok(())
+    }
+}
+
+impl Drop for H264Decoder {
+    fn drop(&mut self) {
+        // Running decodes use `parameters`, which goes before the session. If
+        // the wait fails the device is lost and runs nothing.
+        let _ = self.session.wait_for_decodes();
     }
 }
 

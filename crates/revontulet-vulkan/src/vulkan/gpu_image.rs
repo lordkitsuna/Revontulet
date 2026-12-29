@@ -1,6 +1,8 @@
 //! `GpuImage`: a 2D multi-planar image (or array of them) with its own
 //! memory and a view.
 
+use std::rc::Rc;
+
 use vulkanalia::vk;
 use vulkanalia::vk::Handle;
 
@@ -27,18 +29,15 @@ pub(crate) struct ImageSpec<'a> {
 }
 
 /// An image in device-local memory, with a view of all of it.
-pub(crate) struct GpuImage<'device> {
-    device: &'device VideoDevice,
+pub(crate) struct GpuImage {
+    device: Rc<VideoDevice>,
     image: vk::Image,
     memory: vk::DeviceMemory,
     view: vk::ImageView,
 }
 
-impl<'device> GpuImage<'device> {
-    pub(crate) fn new(
-        device: &'device VideoDevice,
-        spec: &ImageSpec<'_>,
-    ) -> Result<Self, GpuError> {
+impl GpuImage {
+    pub(crate) fn new(device: &Rc<VideoDevice>, spec: &ImageSpec<'_>) -> Result<Self, GpuError> {
         use vulkanalia::vk::DeviceV1_0;
 
         let concurrent = spec.families.len() > 1;
@@ -78,7 +77,7 @@ impl<'device> GpuImage<'device> {
         let image = unsafe { raw.create_image(&info, None) }
             .map_err(|code| GpuError::vulkan("vkCreateImage", code))?;
         let mut this = Self {
-            device,
+            device: Rc::clone(device),
             image,
             memory: vk::DeviceMemory::null(),
             view: vk::ImageView::null(),
@@ -149,7 +148,7 @@ pub(crate) fn color_range() -> vk::ImageSubresourceRange {
     }
 }
 
-impl Drop for GpuImage<'_> {
+impl Drop for GpuImage {
     fn drop(&mut self) {
         use vulkanalia::vk::DeviceV1_0;
 

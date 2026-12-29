@@ -1,13 +1,20 @@
 //! Video sources: decoder choice, CPU decoders and FFmpeg.
 //!
-//! [`open`] makes a clip from a video file. So far every file is decoded by the
-//! user's FFmpeg.
+//! [`open`] makes a clip from a video file. Files that Vulkan can decode are
+//! decoded on the GPU, the others by the user's FFmpeg.
 
 #![forbid(unsafe_code)]
 
+mod colour_codes;
 mod ffmpeg;
+mod frame_index;
+mod index_cache;
+mod message;
 mod open;
+mod packet_format;
 mod source_settings;
+mod video_index;
+mod vulkan;
 
 pub use open::open;
 pub use open::open_with;
@@ -15,4 +22,5 @@ pub use source_settings::Decoder;
 pub use source_settings::FilmGrain;
 pub use source_settings::IndexCache;
 pub use source_settings::Indexing;
+pub use source_settings::Messages;
 pub use source_settings::SourceSettings;

@@ -89,7 +89,19 @@ fn packets_are_the_ones_ffprobe_finds() {
                 checksum: crc_32(&data),
             });
         }
-        assert_eq!(found, expected(&file), "{name}");
+        let mut expected = expected(&file);
+        assert_eq!(found.len(), expected.len(), "{name}");
+        for (found, expected) in found.iter().zip(&mut expected) {
+            // FFmpeg 9 rounds durations in Matroska files, older ones cut them
+            // off. We round.
+            if !name.ends_with(".mp4")
+                && let (Some(ours), Some(theirs)) = (found.duration, &mut expected.duration)
+                && ours - *theirs == 1
+            {
+                *theirs = ours;
+            }
+        }
+        assert_eq!(found, expected, "{name}");
         read.push(name);
     }
     read.sort();

@@ -1,6 +1,8 @@
 //! `DecodeImages`: a decoder's DPB images and, unless outputs live in
 //! the DPB, one output image per slot.
 
+use std::rc::Rc;
+
 use vulkanalia::vk;
 
 use crate::dpb_slot::DpbSlot;
@@ -11,17 +13,17 @@ use crate::vulkan::gpu_image::ImageSpec;
 use crate::vulkan::picture_format::PictureFormat;
 use crate::vulkan::video_device::VideoDevice;
 
-pub(crate) struct DecodeImages<'device> {
-    dpb: Vec<GpuImage<'device>>,
+pub(crate) struct DecodeImages {
+    dpb: Vec<GpuImage>,
     /// Empty when outputs are written to the DPB slot itself.
-    outputs: Vec<GpuImage<'device>>,
+    outputs: Vec<GpuImage>,
 }
 
-impl<'device> DecodeImages<'device> {
+impl DecodeImages {
     /// `slot_count` images of `extent` in `format` for the profile list
     /// `profiles`.
     pub(crate) fn new(
-        device: &'device VideoDevice,
+        device: &Rc<VideoDevice>,
         format: PictureFormat,
         extent: vk::Extent2D,
         slot_count: usize,
@@ -85,17 +87,17 @@ impl<'device> DecodeImages<'device> {
         Ok(Self { dpb, outputs })
     }
 
-    pub(crate) fn dpb(&self, slot: DpbSlot) -> &GpuImage<'device> {
+    pub(crate) fn dpb(&self, slot: DpbSlot) -> &GpuImage {
         &self.dpb[usize::from(slot.0)]
     }
 
-    pub(crate) fn all_dpb(&self) -> &[GpuImage<'device>] {
+    pub(crate) fn all_dpb(&self) -> &[GpuImage] {
         &self.dpb
     }
 
     /// Where the picture decoded into `slot` is written, and that image's
     /// layout between calls.
-    pub(crate) fn output(&self, slot: DpbSlot) -> (&GpuImage<'device>, vk::ImageLayout) {
+    pub(crate) fn output(&self, slot: DpbSlot) -> (&GpuImage, vk::ImageLayout) {
         match self.outputs.get(usize::from(slot.0)) {
             Some(output) => (output, vk::ImageLayout::VIDEO_DECODE_DST_KHR),
             None => (self.dpb(slot), vk::ImageLayout::VIDEO_DECODE_DPB_KHR),

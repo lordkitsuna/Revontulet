@@ -35,7 +35,7 @@ pub(crate) struct H265DecodeInfo<'picture> {
 impl<'picture> H265DecodeInfo<'picture> {
     pub(crate) fn new(
         picture: &'picture HevcPicture,
-        images: &DecodeImages<'_>,
+        images: &DecodeImages,
         extent: vk::Extent2D,
     ) -> Self {
         let resource = |view| vk::VideoPictureResourceInfoKHR {

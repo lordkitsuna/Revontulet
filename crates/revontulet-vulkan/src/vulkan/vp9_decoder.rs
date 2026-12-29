@@ -1,14 +1,14 @@
 //! `Vp9Decoder`: decodes the frames `Vp9Stream` hands out on the GPU's
 //! video decode queue and reads output frames back.
 
+use std::rc::Rc;
+
 use vulkanalia::vk;
 
 use crate::codec_profile::CodecProfile;
 use crate::decoded_frame::DecodedFrame;
 use crate::dpb_slot::DpbSlot;
 use crate::gpu_error::GpuError;
-use crate::nv12_frame::Nv12Frame;
-use crate::p010_frame::P010Frame;
 use crate::vp9::FrameHeader;
 use crate::vp9::FrameKind;
 use crate::vp9::Vp9Picture;
@@ -18,20 +18,22 @@ use crate::vulkan::decode_session::DecodeCommand;
 use crate::vulkan::decode_session::DecodeSession;
 use crate::vulkan::decode_session::SessionShape;
 use crate::vulkan::driver_quirks;
+use crate::vulkan::frame_readback::PendingFrame;
 use crate::vulkan::picture_format::PictureFormat;
 use crate::vulkan::video_device::VideoDevice;
 use crate::vulkan::video_profile::VideoProfile;
 use crate::vulkan::vp9_decode_info::Vp9DecodeInfo;
 
 /// VP9 frames of one size and bit depth (from a key frame on) decoding
-/// on a `VideoDevice`. Each call records, submits and waits. The session
+/// on a `VideoDevice`. Decoding runs on the GPU while the host
+/// goes on. The session
 /// keeps the probability contexts, segment map and motion vectors frames
 /// pass on, so frames go through one decoder in decode order.
-pub struct Vp9Decoder<'device> {
-    session: DecodeSession<'device, vk::VideoDecodeVP9ProfileInfoKHR>,
+pub struct Vp9Decoder {
+    session: DecodeSession<vk::VideoDecodeVP9ProfileInfoKHR>,
 }
 
-impl<'device> Vp9Decoder<'device> {
+impl Vp9Decoder {
     /// A decoder for frames of the key frame `picture`'s size and depth, with
     /// `slot_count` DPB slots (`Vp9Stream::slot_count`).
     ///
@@ -39,7 +41,7 @@ impl<'device> Vp9Decoder<'device> {
     /// The device cannot decode this profile, size, depth or DPB (or its
     /// driver is known to decode it wrong), or a Vulkan call fails.
     pub fn new(
-        device: &'device VideoDevice,
+        device: &Rc<VideoDevice>,
         picture: &Vp9Picture,
         slot_count: usize,
     ) -> Result<Self, GpuError> {
@@ -80,7 +82,7 @@ impl<'device> Vp9Decoder<'device> {
             && format(&picture.header).is_ok_and(|format| format == shape.format)
     }
 
-    /// Decodes `picture` into its DPB slot (and output image) and waits.
+    /// Starts decoding `picture` into its DPB slot (and output image).
     ///
     /// # Errors
     /// The frame does not fit this decoder (slots, references, headers,
@@ -101,29 +103,22 @@ impl<'device> Vp9Decoder<'device> {
         self.session.decode(&command, range)
     }
 
-    /// Copies the frame decoded into `slot` to the host: NV12 for 8-bit
-    /// frames, P010 for 10-bit ones.
+    /// Starts copying the picture decoded into `slot` to the host. The slot may
+    /// be decoded into again at once.
     ///
     /// # Errors
     /// The slot does not exist, or a Vulkan call fails.
+    pub fn start_readback(&mut self, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
+        self.session.start_readback(slot)
+    }
+
+    /// Copies the picture decoded into `slot` to the host and waits: NV12 for
+    /// an 8-bit stream, P010 for a 10-bit one.
+    ///
+    /// # Errors
+    /// The same as for [`start_readback`](Self::start_readback).
     pub fn read_output(&mut self, slot: DpbSlot) -> Result<DecodedFrame, GpuError> {
-        let planes = self.session.read_planes(slot)?;
-        let shape = self.session.shape();
-        let (width, height) = (shape.extent.width, shape.extent.height);
-        Ok(match shape.format {
-            PictureFormat::Nv12 => DecodedFrame::Nv12(Nv12Frame {
-                width,
-                height,
-                luma: planes.luma,
-                chroma: planes.chroma,
-            }),
-            PictureFormat::P010 => DecodedFrame::P010(P010Frame::from_bytes(
-                width,
-                height,
-                &planes.luma,
-                &planes.chroma,
-            )),
-        })
+        self.start_readback(slot)?.to_decoded()
     }
 
     /// What `Vp9Stream` guarantees, checked because a frame's fields are

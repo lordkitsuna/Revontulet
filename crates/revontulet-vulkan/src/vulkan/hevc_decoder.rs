@@ -14,14 +14,13 @@ use crate::decoded_frame::DecodedFrame;
 use crate::dpb_slot::DpbSlot;
 use crate::gpu_error::GpuError;
 use crate::hevc::HevcPicture;
-use crate::nv12_frame::Nv12Frame;
-use crate::p010_frame::P010Frame;
 use crate::vulkan::decode_limits::DecodeLimits;
 use crate::vulkan::decode_session;
 use crate::vulkan::decode_session::DecodeCommand;
 use crate::vulkan::decode_session::DecodeSession;
 use crate::vulkan::decode_session::SessionShape;
 use crate::vulkan::driver_quirks;
+use crate::vulkan::frame_readback::PendingFrame;
 use crate::vulkan::h265_decode_info::H265DecodeInfo;
 use crate::vulkan::h265_session_parameters::H265ParameterSets;
 use crate::vulkan::h265_session_parameters::H265SessionParameters;
@@ -33,16 +32,17 @@ use crate::vulkan::video_device::VideoDevice;
 use crate::vulkan::video_profile::VideoProfile;
 
 /// One HEVC sequence (a coded size, bit depth and DPB size) decoding on
-/// a `VideoDevice`. Each call records, submits and waits.
-pub struct HevcDecoder<'device> {
+/// a `VideoDevice`. Decoding runs on the GPU while the host
+/// goes on.
+pub struct HevcDecoder {
     /// Before `session`: parameters are destroyed first.
-    parameters: Option<H265SessionParameters<'device>>,
-    session: DecodeSession<'device, vk::VideoDecodeH265ProfileInfoKHR>,
+    parameters: Option<H265SessionParameters>,
+    session: DecodeSession<vk::VideoDecodeH265ProfileInfoKHR>,
     sequence_sets: BTreeMap<u8, Rc<Sps>>,
     picture_sets: BTreeMap<u8, Rc<Pps>>,
 }
 
-impl<'device> HevcDecoder<'device> {
+impl HevcDecoder {
     /// A decoder for the sequence `picture` starts, with `slot_count` DPB
     /// slots (`HevcStream::slot_count`).
     ///
@@ -50,7 +50,7 @@ impl<'device> HevcDecoder<'device> {
     /// The device cannot decode this profile, size, depth or DPB, or a
     /// Vulkan call fails.
     pub fn new(
-        device: &'device VideoDevice,
+        device: &Rc<VideoDevice>,
         picture: &HevcPicture,
         slot_count: usize,
     ) -> Result<Self, GpuError> {
@@ -92,7 +92,7 @@ impl<'device> HevcDecoder<'device> {
             && profile(sps).is_ok_and(|profile| profile.format == shape.format)
     }
 
-    /// Decodes `picture` into its DPB slot (and output image) and waits.
+    /// Starts decoding `picture` into its DPB slot (and output image).
     ///
     /// # Errors
     /// The picture does not fit this decoder (slots, references, slice
@@ -111,29 +111,22 @@ impl<'device> HevcDecoder<'device> {
         self.session.decode(&command, range)
     }
 
-    /// Copies the picture decoded into `slot` to the host: NV12 for an
-    /// 8-bit stream, P010 for a 10-bit one.
+    /// Starts copying the picture decoded into `slot` to the host. The slot may
+    /// be decoded into again at once.
     ///
     /// # Errors
     /// The slot does not exist, or a Vulkan call fails.
+    pub fn start_readback(&mut self, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
+        self.session.start_readback(slot)
+    }
+
+    /// Copies the picture decoded into `slot` to the host and waits: NV12 for
+    /// an 8-bit stream, P010 for a 10-bit one.
+    ///
+    /// # Errors
+    /// The same as for [`start_readback`](Self::start_readback).
     pub fn read_output(&mut self, slot: DpbSlot) -> Result<DecodedFrame, GpuError> {
-        let planes = self.session.read_planes(slot)?;
-        let shape = self.session.shape();
-        let (width, height) = (shape.extent.width, shape.extent.height);
-        Ok(match shape.format {
-            PictureFormat::Nv12 => DecodedFrame::Nv12(Nv12Frame {
-                width,
-                height,
-                luma: planes.luma,
-                chroma: planes.chroma,
-            }),
-            PictureFormat::P010 => DecodedFrame::P010(P010Frame::from_bytes(
-                width,
-                height,
-                &planes.luma,
-                &planes.chroma,
-            )),
-        })
+        self.start_readback(slot)?.to_decoded()
     }
 
     /// What `HevcStream` guarantees, checked because a picture's fields
@@ -243,7 +236,8 @@ impl<'device> HevcDecoder<'device> {
             .values()
             .map(|pps| StdH265Pps::new(pps))
             .collect();
-        // The old object goes first; no decode is pending.
+        // The old object goes first, once no decode uses it.
+        self.session.wait_for_decodes()?;
         self.parameters = None;
         let parameters = H265SessionParameters::new(
             self.session.device(),
@@ -255,6 +249,14 @@ impl<'device> HevcDecoder<'device> {
             },
         )?;
         Ok(self.parameters.insert(parameters).handle())
+    }
+}
+
+impl Drop for HevcDecoder {
+    fn drop(&mut self) {
+        // Running decodes use `parameters`, which goes before the session. If
+        // the wait fails the device is lost and runs nothing.
+        let _ = self.session.wait_for_decodes();
     }
 }
 

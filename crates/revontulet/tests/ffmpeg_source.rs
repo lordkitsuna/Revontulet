@@ -24,6 +24,7 @@ use revontulet::RenderSettings;
 use revontulet::TransferFunction;
 use revontulet::WriteY4mExt;
 use revontulet::source;
+use revontulet::source::Decoder;
 use revontulet::source::FilmGrain;
 use revontulet::source::IndexCache;
 use revontulet::source::Indexing;
@@ -38,9 +39,10 @@ fn folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/video")
 }
 
-/// Settings that leave the user's cache folder alone.
+/// FFmpeg, whatever else could decode, and the user's cache folder left alone.
 fn settings() -> SourceSettings {
     let mut settings = SourceSettings::default();
+    settings.decoder = Decoder::Ffmpeg;
     settings.index_cache = IndexCache::Off;
     settings
 }

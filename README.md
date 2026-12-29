@@ -3,7 +3,8 @@
 A Rust framework for scripted video processing, meant to replace VapourSynth.
 Scripts and plugins are small Rust crates built against one public API.
 
-**Status:** early. It opens video files with your FFmpeg (version 6 or newer),
+**Status:** early. It decodes 4:2:0 H.264, HEVC, AV1 and VP9 on the GPU with
+Vulkan Video, and everything else with your FFmpeg (version 6 or newer). It
 renders filter graphs on all cores and writes Y4M. There are no built-in filters
 yet.
 

@@ -1,6 +1,7 @@
 //! Helpers shared by the revontulet-vulkan integration tests.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use revontulet_vulkan::GpuError;
 use revontulet_vulkan::VideoDevice;
@@ -21,9 +22,9 @@ pub fn fixture(name: &str, extension: &str) -> PathBuf {
 
 /// The device, or `None` (after saying why) when this machine has no
 /// Vulkan Video device and `REVONTULET_REQUIRE_GPU` is not set.
-pub fn video_device() -> Option<VideoDevice> {
+pub fn video_device() -> Option<Rc<VideoDevice>> {
     match VideoDevice::open() {
-        Ok(device) => Some(device),
+        Ok(device) => Some(Rc::new(device)),
         Err(
             error @ (GpuError::NoLoader(_)
             | GpuError::NoVideoDevice
@@ -46,8 +47,9 @@ pub fn visible_rect(picture: &H264Picture) -> VisibleRect {
     VisibleRect {
         left: rectangle.min.x,
         top: rectangle.min.y,
-        width: rectangle.max.x - rectangle.min.x,
-        height: rectangle.max.y - rectangle.min.y,
+        // `max` holds the size.
+        width: rectangle.max.x,
+        height: rectangle.max.y,
     }
 }
 

@@ -11,8 +11,6 @@ use crate::codec_profile::CodecProfile;
 use crate::decoded_frame::DecodedFrame;
 use crate::dpb_slot::DpbSlot;
 use crate::gpu_error::GpuError;
-use crate::nv12_frame::Nv12Frame;
-use crate::p010_frame::P010Frame;
 use crate::vulkan::av1_decode_info::Av1DecodeInfo;
 use crate::vulkan::av1_session_parameters::Av1SessionParameters;
 use crate::vulkan::decode_limits::DecodeLimits;
@@ -21,6 +19,7 @@ use crate::vulkan::decode_session::DecodeCommand;
 use crate::vulkan::decode_session::DecodeSession;
 use crate::vulkan::decode_session::SessionShape;
 use crate::vulkan::driver_quirks;
+use crate::vulkan::frame_readback::PendingFrame;
 use crate::vulkan::picture_format::PictureFormat;
 use crate::vulkan::std_av1_sequence;
 use crate::vulkan::std_av1_sequence::StdAv1Sequence;
@@ -28,16 +27,17 @@ use crate::vulkan::video_device::VideoDevice;
 use crate::vulkan::video_profile::VideoProfile;
 
 /// One AV1 sequence (a maximum frame size and bit depth) decoding on a
-/// `VideoDevice`. Each call records, submits and waits.
-pub struct Av1Decoder<'device> {
+/// `VideoDevice`. Decoding runs on the GPU while the host
+/// goes on.
+pub struct Av1Decoder {
     /// Before `session`: parameters are destroyed first.
-    parameters: Option<Av1SessionParameters<'device>>,
-    session: DecodeSession<'device, vk::VideoDecodeAV1ProfileInfoKHR>,
+    parameters: Option<Av1SessionParameters>,
+    session: DecodeSession<vk::VideoDecodeAV1ProfileInfoKHR>,
     /// The sequence header `parameters` holds.
     sequence: Option<Rc<SequenceHeaderObu>>,
 }
 
-impl<'device> Av1Decoder<'device> {
+impl Av1Decoder {
     /// A decoder for the sequence of `picture`, with `slot_count` DPB
     /// slots (`Av1Stream::slot_count`).
     ///
@@ -45,7 +45,7 @@ impl<'device> Av1Decoder<'device> {
     /// The device cannot decode this size, depth or DPB, or a Vulkan call
     /// fails.
     pub fn new(
-        device: &'device VideoDevice,
+        device: &Rc<VideoDevice>,
         picture: &Av1Picture,
         slot_count: usize,
     ) -> Result<Self, GpuError> {
@@ -83,7 +83,7 @@ impl<'device> Av1Decoder<'device> {
             && format(sequence).is_ok_and(|format| format == shape.format)
     }
 
-    /// Decodes `picture` into its DPB slot (and output image) and waits.
+    /// Starts decoding `picture` into its DPB slot (and output image).
     ///
     /// # Errors
     /// The frame does not fit this decoder (slots, references, tiles,
@@ -102,29 +102,22 @@ impl<'device> Av1Decoder<'device> {
         self.session.decode(&command, range)
     }
 
-    /// Copies the frame decoded into `slot` to the host: NV12 for an
-    /// 8-bit stream, P010 for a 10-bit one.
+    /// Starts copying the picture decoded into `slot` to the host. The slot may
+    /// be decoded into again at once.
     ///
     /// # Errors
     /// The slot does not exist, or a Vulkan call fails.
+    pub fn start_readback(&mut self, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
+        self.session.start_readback(slot)
+    }
+
+    /// Copies the picture decoded into `slot` to the host and waits: NV12 for
+    /// an 8-bit stream, P010 for a 10-bit one.
+    ///
+    /// # Errors
+    /// The same as for [`start_readback`](Self::start_readback).
     pub fn read_output(&mut self, slot: DpbSlot) -> Result<DecodedFrame, GpuError> {
-        let planes = self.session.read_planes(slot)?;
-        let shape = self.session.shape();
-        let (width, height) = (shape.extent.width, shape.extent.height);
-        Ok(match shape.format {
-            PictureFormat::Nv12 => DecodedFrame::Nv12(Nv12Frame {
-                width,
-                height,
-                luma: planes.luma,
-                chroma: planes.chroma,
-            }),
-            PictureFormat::P010 => DecodedFrame::P010(P010Frame::from_bytes(
-                width,
-                height,
-                &planes.luma,
-                &planes.chroma,
-            )),
-        })
+        self.start_readback(slot)?.to_decoded()
     }
 
     /// What `Av1Stream` guarantees, checked because a frame's fields are
@@ -195,7 +188,8 @@ impl<'device> Av1Decoder<'device> {
         if known && let Some(parameters) = &self.parameters {
             return Ok(parameters.handle());
         }
-        // The old object goes first; no decode is pending.
+        // The old object goes first, once no decode uses it.
+        self.session.wait_for_decodes()?;
         self.parameters = None;
         let parameters = Av1SessionParameters::new(
             self.session.device(),
@@ -204,6 +198,14 @@ impl<'device> Av1Decoder<'device> {
         )?;
         self.sequence = Some(Rc::clone(&picture.sequence));
         Ok(self.parameters.insert(parameters).handle())
+    }
+}
+
+impl Drop for Av1Decoder {
+    fn drop(&mut self) {
+        // Running decodes use `parameters`, which goes before the session. If
+        // the wait fails the device is lost and runs nothing.
+        let _ = self.session.wait_for_decodes();
     }
 }
 

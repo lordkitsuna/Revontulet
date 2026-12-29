@@ -2,17 +2,22 @@
 //! session, the DPB and output images, the bitstream buffer, submission
 //! and readback.
 
+use std::rc::Rc;
+
 use vulkanalia::vk;
 
 use crate::dpb_slot::DpbSlot;
 use crate::gpu_error::GpuError;
 use crate::vulkan::decode_images::DecodeImages;
 use crate::vulkan::decode_limits::DecodeLimits;
-use crate::vulkan::frame_readback::FramePlanes;
 use crate::vulkan::frame_readback::FrameReadback;
+use crate::vulkan::frame_readback::PendingFrame;
+use crate::vulkan::frame_readback::PictureSource;
 use crate::vulkan::gpu_buffer::GpuBuffer;
-use crate::vulkan::one_time_commands::OneTimeCommands;
 use crate::vulkan::picture_format::PictureFormat;
+use crate::vulkan::submission_ring::RING_SIZE;
+use crate::vulkan::submission_ring::SubmissionRing;
+use crate::vulkan::submission_ring::WaitFor;
 use crate::vulkan::video_device::VideoDevice;
 use crate::vulkan::video_profile::VideoProfile;
 use crate::vulkan::video_session::VideoSession;
@@ -20,8 +25,17 @@ use crate::vulkan::vulkan_barrier;
 use crate::vulkan::vulkan_barrier::LayoutChange;
 use crate::vulkan::vulkan_barrier::Scope;
 
-/// The first bitstream buffer; it grows to the largest picture.
+/// The first size of a bitstream buffer; it grows to the largest picture.
 const FIRST_BITSTREAM_SIZE: usize = 1 << 20;
+
+/// What a decode does to its images.
+const DECODING: Scope = Scope {
+    stage: vk::PipelineStageFlags2::VIDEO_DECODE_KHR,
+    access: vk::AccessFlags2::from_bits_truncate(
+        vk::AccessFlags2::VIDEO_DECODE_WRITE_KHR.bits()
+            | vk::AccessFlags2::VIDEO_DECODE_READ_KHR.bits(),
+    ),
+};
 
 /// What a decode session is made for.
 pub(crate) struct SessionShape {
@@ -45,28 +59,31 @@ pub(crate) struct DecodeCommand<'info> {
 }
 
 /// A video decode session with its images and buffers, for the profile
-/// chain `C`. Each decode records, submits and waits.
-pub(crate) struct DecodeSession<'device, C> {
-    device: &'device VideoDevice,
+/// chain `C`. Decodes and copies run on the GPU while the host goes on.
+pub(crate) struct DecodeSession<C> {
+    device: Rc<VideoDevice>,
     shape: SessionShape,
     limits: DecodeLimits,
-    session: VideoSession<'device>,
-    images: DecodeImages<'device>,
-    bitstream: GpuBuffer<'device>,
-    commands: OneTimeCommands<'device>,
-    /// Made on the first readback: the transcode path never reads frames
-    /// back.
-    readback: Option<FrameReadback<'device>>,
+    decodes: SubmissionRing,
+    copies: FrameReadback,
+    /// The last copy out of each slot, as `copies` counts them.
+    copied_from: Vec<u64>,
+    session: VideoSession,
+    images: DecodeImages,
+    /// One for each decode that may be running, by its entry in `decodes`.
+    bitstreams: Vec<GpuBuffer>,
+    /// Which of `bitstreams` was filled last.
+    uploaded: usize,
     /// The session was reset and the DPB images laid out.
     started: bool,
     /// Last: images and buffers were created pointing into it.
     profile: VideoProfile<C>,
 }
 
-impl<'device, C> DecodeSession<'device, C> {
+impl<C> DecodeSession<C> {
     /// A session of `shape` for `profile`, whose limits are `limits`.
     pub(crate) fn new(
-        device: &'device VideoDevice,
+        device: &Rc<VideoDevice>,
         profile: VideoProfile<C>,
         limits: DecodeLimits,
         shape: SessionShape,
@@ -81,31 +98,36 @@ impl<'device, C> DecodeSession<'device, C> {
             limits.output,
             profile.list(),
         )?;
-        let bitstream = GpuBuffer::new_mapped(
-            device,
-            FIRST_BITSTREAM_SIZE,
-            vk::BufferUsageFlags::VIDEO_DECODE_SRC_KHR,
-            Some(profile.list()),
-        )?;
+        let mut bitstreams = Vec::with_capacity(RING_SIZE);
+        for _ in 0..RING_SIZE {
+            bitstreams.push(GpuBuffer::new_mapped(
+                device,
+                FIRST_BITSTREAM_SIZE,
+                vk::BufferUsageFlags::VIDEO_DECODE_SRC_KHR,
+                Some(profile.list()),
+            )?);
+        }
         Ok(Self {
-            device,
+            device: Rc::clone(device),
+            copied_from: vec![0; shape.slot_count],
             shape,
             limits,
             session,
             images,
-            bitstream,
-            commands: OneTimeCommands::new(device, device.decode_queue())?,
-            readback: None,
+            bitstreams,
+            uploaded: 0,
+            decodes: SubmissionRing::new(device, device.decode_queue())?,
+            copies: FrameReadback::new(device)?,
             started: false,
             profile,
         })
     }
 
-    pub(crate) fn device(&self) -> &'device VideoDevice {
-        self.device
+    pub(crate) fn device(&self) -> &Rc<VideoDevice> {
+        &self.device
     }
 
-    pub(crate) fn session(&self) -> &VideoSession<'device> {
+    pub(crate) fn session(&self) -> &VideoSession {
         &self.session
     }
 
@@ -113,7 +135,7 @@ impl<'device, C> DecodeSession<'device, C> {
         &self.shape
     }
 
-    pub(crate) fn images(&self) -> &DecodeImages<'device> {
+    pub(crate) fn images(&self) -> &DecodeImages {
         &self.images
     }
 
@@ -133,53 +155,90 @@ impl<'device, C> DecodeSession<'device, C> {
         }
     }
 
-    /// Copies the slices into the bitstream buffer (growing it when
-    /// needed) and returns the range to decode, padded to the device's
+    /// Copies the slices into a bitstream buffer that no decode uses
+    /// (growing it when needed) and returns the range to decode, padded to the device's
     /// size alignment.
     pub(crate) fn upload(&mut self, data: &[u8]) -> Result<vk::DeviceSize, GpuError> {
         let alignment = self.limits.capabilities.min_bitstream_buffer_size_alignment;
         let alignment = usize::try_from(alignment).unwrap_or(1).max(1);
         let range = data.len().div_ceil(alignment) * alignment;
-        if range > self.bitstream.size() {
-            self.bitstream = GpuBuffer::new_mapped(
-                self.device,
+        self.uploaded = self.decodes.wait_for_entry()?;
+        let bitstream = &mut self.bitstreams[self.uploaded];
+        if range > bitstream.size() {
+            *bitstream = GpuBuffer::new_mapped(
+                &self.device,
                 range.next_power_of_two(),
                 vk::BufferUsageFlags::VIDEO_DECODE_SRC_KHR,
                 Some(self.profile.list()),
             )?;
         }
-        // SAFETY: every decode was waited for (`OneTimeCommands` returns
-        // only when nothing it submitted runs), so the GPU does not read
-        // the buffer now.
-        let bytes = unsafe { self.bitstream.bytes_mut() };
+        // SAFETY: only decodes of this ring entry read the buffer, and the
+        // last one was waited for above.
+        let bytes = unsafe { bitstream.bytes_mut() };
         bytes[..data.len()].copy_from_slice(data);
         bytes[data.len()..range].fill(0);
         Ok(range as vk::DeviceSize)
     }
 
-    /// Decodes the uploaded bitstream (`range` bytes) as `command` says
-    /// and waits.
+    /// Starts decoding the uploaded bitstream (`range` bytes) as `command`
+    /// says.
     pub(crate) fn decode(
         &mut self,
         command: &DecodeCommand<'_>,
         range: vk::DeviceSize,
     ) -> Result<(), GpuError> {
-        let command_buffer = self.commands.begin()?;
+        let command_buffer = self.decodes.begin()?;
         self.record_decode(command_buffer, command, range);
-        self.commands.submit_and_wait()?;
+        let copies = WaitFor {
+            semaphore: self.copies.done(),
+            value: self.copies_to_wait_for(command),
+        };
+        self.decodes.submit(copies)?;
         self.started = true;
         Ok(())
     }
 
-    /// Copies the picture decoded into `slot` to the host.
-    pub(crate) fn read_planes(&mut self, slot: DpbSlot) -> Result<FramePlanes, GpuError> {
+    /// The last copy that has to be done before `command` may run: those out
+    /// of the slot it writes, and out of its references when they are the
+    /// output pictures, because a copy changes their layout for a while.
+    fn copies_to_wait_for(&self, command: &DecodeCommand<'_>) -> u64 {
+        let mut last = self.copied_from[usize::from(command.slot.0)];
+        if !self.images.has_separate_outputs() {
+            for slot in command.begin_slots {
+                // The picture's own slot is listed as -1.
+                if let Ok(index) = usize::try_from(slot.slot_index) {
+                    last = last.max(self.copied_from[index]);
+                }
+            }
+        }
+        last
+    }
+
+    /// Waits until no decode is running, so that what they use can be
+    /// destroyed.
+    pub(crate) fn wait_for_decodes(&self) -> Result<(), GpuError> {
+        self.decodes.wait_for_all()
+    }
+
+    /// Starts copying the picture decoded into `slot` to the host.
+    pub(crate) fn start_readback(&mut self, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
         self.check_slot(slot)?;
         let (image, layout) = self.images.output(slot);
-        let readback = match &mut self.readback {
-            Some(readback) => readback,
-            None => self.readback.insert(FrameReadback::new(self.device)?),
+        let source = PictureSource {
+            image: image.image(),
+            layout,
+            extent: self.shape.extent,
+            format: self.shape.format,
         };
-        readback.read_planes(image.image(), layout, self.shape.extent, self.shape.format)
+        // All decodes so far, not only the picture's own: a later one may use
+        // it as a reference, and the copy changes its layout.
+        let decodes = WaitFor {
+            semaphore: self.decodes.done(),
+            value: self.decodes.done().promised(),
+        };
+        let frame = self.copies.start(&source, decodes)?;
+        self.copied_from[usize::from(slot.0)] = self.copies.done().promised();
+        Ok(frame)
     }
 
     fn record_decode(
@@ -194,6 +253,13 @@ impl<'device, C> DecodeSession<'device, C> {
         use vulkanalia::vk::KhrVideoQueueExtensionDeviceCommands;
 
         let barriers = self.decode_barriers(command.slot);
+        let earlier_decodes = [vk::MemoryBarrier2 {
+            src_stage_mask: DECODING.stage,
+            src_access_mask: DECODING.access,
+            dst_stage_mask: DECODING.stage,
+            dst_access_mask: DECODING.access,
+            ..Default::default()
+        }];
         let begin = vk::VideoBeginCodingInfoKHR {
             video_session: self.session.session(),
             video_session_parameters: command.parameters,
@@ -205,7 +271,7 @@ impl<'device, C> DecodeSession<'device, C> {
         let reset =
             vk::VideoCodingControlInfoKHR::builder().flags(vk::VideoCodingControlFlagsKHR::RESET);
         let decode = vk::VideoDecodeInfoKHR {
-            src_buffer: self.bitstream.buffer(),
+            src_buffer: self.bitstreams[self.uploaded].buffer(),
             src_buffer_offset: 0,
             src_buffer_range: range,
             ..command.decode
@@ -214,14 +280,14 @@ impl<'device, C> DecodeSession<'device, C> {
         // SAFETY: the buffer is recording on the decode queue; the
         // structures `command` points to outlive these calls; slot indexes
         // are below the session's slot count; the barriers lay the images
-        // out for video decode.
+        // out for video decode and finish writing the references first.
         unsafe {
-            if !barriers.is_empty() {
-                raw.cmd_pipeline_barrier2(
-                    command_buffer,
-                    &vk::DependencyInfo::builder().image_memory_barriers(&barriers),
-                );
-            }
+            raw.cmd_pipeline_barrier2(
+                command_buffer,
+                &vk::DependencyInfo::builder()
+                    .memory_barriers(&earlier_decodes)
+                    .image_memory_barriers(&barriers),
+            );
             raw.cmd_begin_video_coding_khr(command_buffer, &begin);
             if !self.started {
                 raw.cmd_control_video_coding_khr(command_buffer, &reset);
@@ -232,13 +298,8 @@ impl<'device, C> DecodeSession<'device, C> {
     }
 
     /// The DPB images laid out on first use, and the output image of
-    /// `slot` (whose old contents were read back or are not wanted).
+    /// `slot` (whose old contents were copied or are not wanted).
     fn decode_barriers(&self, slot: DpbSlot) -> Vec<vk::ImageMemoryBarrier2> {
-        let decode = Scope {
-            stage: vk::PipelineStageFlags2::VIDEO_DECODE_KHR,
-            access: vk::AccessFlags2::VIDEO_DECODE_WRITE_KHR
-                | vk::AccessFlags2::VIDEO_DECODE_READ_KHR,
-        };
         let mut barriers = Vec::new();
         if !self.started {
             let change = LayoutChange {
@@ -250,7 +311,7 @@ impl<'device, C> DecodeSession<'device, C> {
                     image.image(),
                     change,
                     Scope::NONE,
-                    decode,
+                    DECODING,
                 ));
             }
         }
@@ -263,11 +324,23 @@ impl<'device, C> DecodeSession<'device, C> {
             barriers.push(vulkan_barrier::layout(
                 output.image(),
                 change,
-                Scope::NONE,
-                decode,
+                // After the decode that last wrote it. The submission waits
+                // for the copy out of it.
+                DECODING,
+                DECODING,
             ));
         }
         barriers
+    }
+}
+
+impl<C> Drop for DecodeSession<C> {
+    fn drop(&mut self) {
+        // Decodes and copies wait for each other's semaphores, so both have to
+        // finish before either goes. If a wait fails the device is lost and
+        // runs nothing.
+        let _ = self.decodes.wait_for_all();
+        let _ = self.copies.wait_for_all();
     }
 }
 
@@ -302,12 +375,12 @@ pub(crate) fn check_slices(bitstream: &[u8], offsets: &[u32]) -> Result<(), GpuE
 }
 
 /// A session of `shape`, if the profile allows.
-fn new_session<'device, C>(
-    device: &'device VideoDevice,
+fn new_session<C>(
+    device: &Rc<VideoDevice>,
     profile: &VideoProfile<C>,
     limits: &DecodeLimits,
     shape: &SessionShape,
-) -> Result<VideoSession<'device>, GpuError> {
+) -> Result<VideoSession, GpuError> {
     use vulkanalia::vk::HasBuilder;
 
     let capabilities = &limits.capabilities;

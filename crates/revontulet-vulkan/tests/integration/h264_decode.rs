@@ -27,7 +27,7 @@ fn check_stream(name: &str, data: &[u8]) {
     let slot_count = stream.slot_count().expect("a sequence");
 
     let expected = common::frame_checksums(name, "h264");
-    let mut decoder: Option<H264Decoder<'_>> = None;
+    let mut decoder: Option<H264Decoder> = None;
     let mut visible = None;
     let mut actual = Vec::new();
     while let Some(event) = stream.next_event() {

@@ -40,7 +40,7 @@ fn check_decode(name: &str) -> Option<DecodedFrame> {
     stream.finish().expect("the stream ends");
     let slot_count = stream.slot_count().expect("a key frame");
 
-    let mut decoder: Option<Vp9Decoder<'_>> = None;
+    let mut decoder: Option<Vp9Decoder> = None;
     let mut visible: HashMap<DpbSlot, VisibleRect> = HashMap::new();
     let mut actual = Vec::new();
     let mut last = None;

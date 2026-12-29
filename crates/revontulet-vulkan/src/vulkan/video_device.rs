@@ -176,6 +176,12 @@ impl VideoDevice {
         &self.name
     }
 
+    /// Whether this project's test clips have passed with the device's driver.
+    #[must_use]
+    pub fn is_tested(&self) -> bool {
+        self.driver_id == vk::DriverId::MESA_RADV
+    }
+
     /// The driver's name and version.
     #[must_use]
     pub fn driver(&self) -> &str {

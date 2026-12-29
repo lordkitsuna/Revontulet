@@ -29,6 +29,10 @@ CLIPS = {
     "h264_intra_refresh.mkv": ("yuv420p", ["-c:v", "libx264", "-x264-params", X264 + ":intra-refresh=1"]),
     "h264_interlaced.mkv": ("yuv420p", ["-vf", "setfield=tff", "-c:v", "libx264", "-flags:v", "+bitexact+ildct+ilme", "-x264-params", X264]),
     "h264_cropped.mp4": ("yuv420p", ["-c:v", "libx264", "-bf", "2", "-x264-params", X264], "98x58"),
+    "h264_hdr10.mkv": ("yuv420p", ["-c:v", "libx264", "-x264-params", X264 + ":mastering-display="
+                                    "G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):cll=1000,400"]),
+    # Close to a common frame rate, but not equal.
+    "h264_odd_rate.mp4": ("yuv420p", ["-vf", "settb=1/2398,setpts=N*100", "-r", "2398/100", "-c:v", "libx264", "-x264-params", X264]),
     "h264_high10.mkv": ("yuv420p10le", ["-c:v", "libx264", "-bf", "2", "-x264-params", X264]),
     "h264_422.mkv": ("yuv422p", ["-c:v", "libx264", "-x264-params", X264]),
     "h264_444.mkv": ("yuv444p", ["-c:v", "libx264", "-x264-params", X264]),
@@ -40,10 +44,27 @@ CLIPS = {
     "vp9_altref.webm": ("yuv420p", ["-c:v", "libvpx-vp9", "-g", "12", "-auto-alt-ref", "1", "-lag-in-frames", "10", "-b:v", "200k", "-threads", "1"]),
     "vp9_10bit.webm": ("yuv420p10le", ["-c:v", "libvpx-vp9", "-profile:v", "2", "-g", "12", "-b:v", "200k", "-threads", "1"]),
     "av1_grain.mkv": ("yuv420p", ["-c:v", "libsvtav1", "-g", "12", "-preset", "8", "-svtav1-params", "film-grain=20:lp=1"]),
+    "av1_plain.mkv": ("yuv420p", ["-c:v", "libsvtav1", "-g", "12", "-preset", "8", "-svtav1-params", "lp=1"]),
     "ffv1_10bit.mkv": ("yuv422p10le", ["-c:v", "ffv1", "-level", "3", "-g", "1"]),
     "mpeg2.ts": ("yuv420p", ["-c:v", "mpeg2video", "-g", "12", "-bf", "2", "-b:v", "500k"]),
     # B-frames in AVI have no presentation times.
     "mpeg4_bframes.avi": ("yuv420p", ["-c:v", "mpeg4", "-g", "12", "-bf", "2", "-b:v", "500k"]),
+}
+
+
+# Copies of those above, with other parameters or another container.
+CONTAINER_COLOUR = ["-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+                    "-color_range", "pc", "-chroma_sample_location", "topleft"]
+LEFT_CROP = "crop_left=2:crop_right=6:crop_top=4"
+UNSPECIFIED = "colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2"
+COPIES = {
+    "h264_left_crop.mkv": ("h264_bframes.mkv", ["-bsf:v", "h264_metadata=" + LEFT_CROP]),
+    "hevc_left_crop.mkv": ("hevc_open_gop.mkv", ["-bsf:v", "hevc_metadata=" + LEFT_CROP]),
+    "h264_container_colour.mkv": ("h264_bframes.mkv", CONTAINER_COLOUR),
+    "h264_unspecified_colour.mkv": ("h264_bframes.mkv", ["-bsf:v", "h264_metadata=" + UNSPECIFIED, *CONTAINER_COLOUR]),
+    "hevc_container_colour.mkv": ("hevc_open_gop.mkv", CONTAINER_COLOUR),
+    "vp9_container_colour.webm": ("vp9_altref.webm", CONTAINER_COLOUR),
+    "av1_container_colour.mkv": ("av1_plain.mkv", CONTAINER_COLOUR),
 }
 
 
@@ -111,8 +132,8 @@ def grain_message(codec):
     return bits.bytes()
 
 
-def add_grain(stream, codec):
-    """Puts the message before the first slice of every picture."""
+def add_grain(stream, codec, frames):
+    """Puts the message before the first slice of every picture in `frames`."""
     payload = grain_message(codec)
     message = bytes([19, len(payload)]) + payload + b"\x80"
     escaped, zeros = bytearray(), 0
@@ -124,23 +145,24 @@ def add_grain(stream, codec):
         zeros = zeros + 1 if byte == 0 else 0
     header = b"\x06" if codec == "h264" else struct.pack(">H", 39 << 9 | 1)
     unit = b"\x00\x00\x01" + header + bytes(escaped)
-    output = bytearray()
+    output, picture = bytearray(), -1
     for part in stream.split(b"\x00\x00\x01")[1:]:
         if codec == "h264":
             first_slice = part[0] & 31 in (1, 5) and part[1] & 0x80
         else:
             first_slice = part[0] >> 1 & 63 < 32 and part[2] & 0x80
-        output += (unit if first_slice else b"") + b"\x00\x00\x01" + part.rstrip(b"\x00")
+        picture += bool(first_slice)
+        output += (unit if first_slice and picture in frames else b"") + b"\x00\x00\x01" + part.rstrip(b"\x00")
     return bytes(output)
 
 
-def grain_clip(codec, clip):
+def grain_clip(codec, clip, frames=range(48)):
     encoder = {"h264": ["-c:v", "libx264", "-bf", "0", "-x264-params", X264],
                "hevc": ["-c:v", "libx265", "-x265-params", X265 + ":bframes=0"]}[codec]
     with tempfile.TemporaryDirectory() as folder:
         stream = Path(folder) / f"clip.{codec}"
         ffmpeg(*source(), "-pix_fmt", "yuv420p", *encoder, *EXACT, "-f", codec, stream)
-        stream.write_bytes(add_grain(stream.read_bytes(), codec))
+        stream.write_bytes(add_grain(stream.read_bytes(), codec, frames))
         ffmpeg("-framerate", "24000/1001", "-i", stream, "-c", "copy", *EXACT, clip)
 
 
@@ -156,6 +178,16 @@ def main():
         clip = OUT / f"{codec}_grain.mkv"
         if not clip.exists():
             grain_clip(codec, clip)
+            made.append(clip)
+    late = OUT / "h264_late_grain.mkv"
+    if not late.exists():
+        # None of these is a keyframe.
+        grain_clip("h264", late, range(18, 24))
+        made.append(late)
+    for name, (original, arguments) in COPIES.items():
+        clip = OUT / name
+        if not clip.exists():
+            ffmpeg("-i", OUT / original, "-c", "copy", *EXACT, *arguments, clip)
             made.append(clip)
     # Frames 10 to 19 are shown twice as long.
     variable = OUT / "variable_rate.mkv"

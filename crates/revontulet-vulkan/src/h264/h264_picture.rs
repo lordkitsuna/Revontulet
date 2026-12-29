@@ -7,6 +7,7 @@ use cros_codecs::codec::h264::parser::Pps;
 use cros_codecs::codec::h264::parser::Sps;
 
 use crate::dpb_slot::DpbSlot;
+use crate::hdr_metadata::HdrMetadata;
 use crate::picture_id::PictureId;
 
 /// A picture's picture order counts.
@@ -46,6 +47,9 @@ pub struct H264Picture {
     pub timestamp: u64,
     /// The slot the decoded picture is written to.
     pub slot: DpbSlot,
+    /// How many DPB slots its sequence needs. The stream's own count may
+    /// already be that of the sequence after it.
+    pub slot_count: usize,
     /// `frame_num` from the slice headers.
     pub frame_num: u32,
     /// `idr_pic_id` for an IDR picture.
@@ -62,6 +66,10 @@ pub struct H264Picture {
     pub bitstream: Vec<u8>,
     /// Where each slice starts in `bitstream`.
     pub slice_offsets: Vec<u32>,
+    /// The HDR10 metadata the stream's SEI messages last gave.
+    pub hdr: HdrMetadata,
+    /// SEI messages ask for film grain on it.
+    pub wants_film_grain: bool,
     pub(crate) sps: Rc<Sps>,
     pub(crate) pps: Rc<Pps>,
 }
