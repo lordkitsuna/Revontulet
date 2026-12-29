@@ -64,6 +64,30 @@ Differences from the originals, on purpose:
   plugin once.
 - A second clip with an edge mask, and a picture four times as large, are missing.
 
+## The grain plugin
+
+`plugins/grain` has `add_grain`, with the settings of AddGrain; `deband`, after
+neo_f3kdb (GPL-2.0-or-later); and `grain_mask`, after adaptivegrain (MIT).
+
+On 2026-12-29:
+
+- `deband`, with the random distances it uses given to neo_f3kdb's plain C++ code:
+  equal in sample modes 1 to 4, with both kinds of comparison, in 8 and 10 bits,
+  on a pattern with noise.
+- `grain_mask`: its curve matches numbers from the original's own test.
+
+Differences from the originals, on purpose:
+
+- Random numbers come from another generator, which gives the same on the CPU and
+  the GPU. Nothing is stored, and every frame gets new grain.
+- `add_grain` takes the strength, not its square. Correlation leaves the strength
+  as it is, and stops at 0.9.
+- `add_grain` can make grain depend on brightness itself, so `grain_mask` is only
+  for looking at.
+- `deband` adds no grain, keeps the bit depth, and always dithers with the ordered
+  pattern. Sample modes 5 to 7 and `keep_tv_range` are missing.
+- `grain_mask` measures the mean of the frame itself.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).
@@ -136,6 +160,15 @@ And with the sharpening plugin:
 | `contrast_adaptive_sharpen(0.5)` | 4.3 | 3.3 |
 | `warp_sharp`, chroma with its own edges | 55 | 3.4 |
 | the same with three narrow blurs | 39 | 3.4 |
+
+And with the grain plugin:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 2.9 | 3.0 |
+| `add_grain`, on all planes | 3.1 | 2.8 |
+| the same with correlations of 0.5 and `luma_scaling` | 9.4 | 2.9 |
+| `deband`, default settings | 4.1 | 2.8 |
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24
