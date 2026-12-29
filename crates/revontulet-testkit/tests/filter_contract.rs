@@ -10,7 +10,6 @@ use revontulet_api::ClipInfo;
 use revontulet_api::Error;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
-use revontulet_api::FrameMut;
 use revontulet_api::FrameShape;
 use revontulet_api::Inputs;
 use revontulet_api::PlaneLayout;
@@ -19,58 +18,10 @@ use revontulet_api::Requests;
 use revontulet_api::Result;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
+use revontulet_testkit::BlendPrevious;
+use revontulet_testkit::blend_previous;
 use revontulet_testkit::generated_clip;
 use revontulet_testkit::render_frame;
-
-/// Averages each frame with the one before it: the example of the plugin
-/// guide, for every sample type.
-struct BlendPrevious {
-    output: ClipInfo,
-}
-
-impl Filter for BlendPrevious {
-    fn name(&self) -> &'static str {
-        "blend.previous"
-    }
-
-    fn output(&self) -> &ClipInfo {
-        &self.output
-    }
-
-    fn request(&self, n: usize, requests: &mut Requests) {
-        requests.frame_clamped(0, n, -1);
-        requests.frame(0, n);
-    }
-
-    fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
-        let previous = inputs.get_clamped(0, n, -1)?;
-        let current = inputs.get(0, n)?;
-        let mut output = context.new_frame_like(current);
-        match self.output.sample {
-            SampleFormat::U8 => blend(&mut output, previous, current, u8::midpoint)?,
-            SampleFormat::F32 => blend(&mut output, previous, current, f32::midpoint)?,
-            _ => blend(&mut output, previous, current, u16::midpoint)?,
-        }
-        Ok(output.finish())
-    }
-}
-
-fn blend<T: Sample>(
-    output: &mut FrameMut,
-    previous: &Frame,
-    current: &Frame,
-    midpoint: fn(T, T) -> T,
-) -> Result<()> {
-    for plane in 0..output.shape().layout.plane_count() {
-        let sources = previous.rows::<T>(plane)?.zip(current.rows::<T>(plane)?);
-        for (row, (a, b)) in output.rows_mut::<T>(plane)?.zip(sources) {
-            for ((out, a), b) in row.iter_mut().zip(a).zip(b) {
-                *out = midpoint(*a, *b);
-            }
-        }
-    }
-    Ok(())
-}
 
 /// What a filter does wrong, or unusually.
 #[derive(Clone, Copy)]
@@ -154,10 +105,7 @@ fn check_blend<T: Sample + PartialEq + std::fmt::Debug>(
     midpoint: fn(T, T) -> T,
 ) {
     let source = generated_clip(info(sample));
-    let filter = BlendPrevious {
-        output: source.info().clone(),
-    };
-    let blended = Clip::from_filter(vec![source.clone()], filter);
+    let blended = blend_previous(source.clone());
     for n in 0..FRAMES {
         let previous = render_frame(&source, n.saturating_sub(1)).expect("the source renders");
         let current = render_frame(&source, n).expect("the source renders");

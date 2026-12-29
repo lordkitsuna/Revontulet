@@ -2,11 +2,14 @@
 
 #![forbid(unsafe_code)]
 
+mod blend_previous;
 mod checksum;
 mod difference;
 mod generated;
 mod reference;
 
+pub use blend_previous::BlendPrevious;
+pub use blend_previous::blend_previous;
 pub use checksum::checksum;
 pub use checksum::crc_32;
 pub use difference::first_difference;
