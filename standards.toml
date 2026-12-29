@@ -2,7 +2,10 @@
 # explicit yes, and says so in the commit message.
 
 [dependencies]
-approved = []
+approved = [
+    # Test only, for the engine (approved 2026-12-29).
+    "loom",
+]
 
 # Uses of unsafe code per file.
 [unsafe.approved]

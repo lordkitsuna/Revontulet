@@ -1,0 +1,521 @@
+//! Decides which filter runs next.
+//!
+//! Every frame of every clip that is being made is a job. A job never waits on
+//! a thread: it counts its missing inputs, and joins the ready queue when the
+//! count reaches zero. All decisions happen under one lock, and no filter ever
+//! runs while it is held.
+
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+
+use revontulet_api::Clip;
+use revontulet_api::Error;
+use revontulet_api::Frame;
+use revontulet_api::Inputs;
+use revontulet_api::RenderSettings;
+use revontulet_api::Result;
+use revontulet_api::internals;
+use revontulet_api::internals::FrameRequest;
+use revontulet_api::internals::MemoryUse;
+
+use crate::cache::Cache;
+use crate::filter_call;
+use crate::graph::Graph;
+use crate::sync::Condvar;
+use crate::sync::Mutex;
+use crate::sync::MutexGuard;
+
+const LOCK: &str = "no engine code panics while it holds the lock";
+const LISTED: &str = "a job stays listed until it is finished";
+
+/// One frame of one clip in the graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct JobKey {
+    pub(crate) node: usize,
+    pub(crate) frame: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct Scheduler {
+    graph: Graph,
+    /// The output frames to make, in order. "Position" means a place in it.
+    order: Vec<usize>,
+    /// Shared with every frame, because frames may outlive the render.
+    memory: std::sync::Arc<MemoryUse>,
+    memory_budget: usize,
+    /// How many output frames may be started but not handed out yet.
+    max_in_flight: usize,
+    state: Mutex<State>,
+    /// Signalled when jobs become ready, and on stopping.
+    work_ready: Condvar,
+    /// Signalled when an output frame is finished, and on stopping.
+    output_ready: Condvar,
+}
+
+#[derive(Debug)]
+struct State {
+    jobs: HashMap<JobKey, Job>,
+    /// Jobs that can run, those for the earliest output frame first.
+    ready: BTreeMap<Turn, JobKey>,
+    /// Numbers the jobs in `ready`.
+    arrivals: u64,
+    /// Jobs added to `ready` that no worker has been woken for.
+    unannounced: usize,
+    cache: Cache,
+    /// Output positions below this one are started.
+    started: usize,
+    /// Output positions below this one are handed out.
+    delivered: usize,
+    /// Finished output frames, by position.
+    finished: HashMap<usize, Result<Frame>>,
+    /// Nothing may start any more, and all lists are empty.
+    stopped: bool,
+    /// The last frame or an error has been handed out.
+    ended: bool,
+    /// A worker died from a bug in the engine.
+    worker_lost: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Turn {
+    position: usize,
+    arrival: u64,
+}
+
+#[derive(Debug)]
+struct Job {
+    /// The first output position that needed this job.
+    position: usize,
+    stage: Stage,
+    /// The inputs that are ready. `None` while a worker uses them.
+    inputs: Option<Inputs>,
+    /// How many requested inputs are not ready.
+    missing: usize,
+    /// The failed input that was requested first, if any failed.
+    failure: Option<Failure>,
+    waiters: Vec<Waiter>,
+}
+
+#[derive(Debug)]
+struct Failure {
+    /// Place in the filter's requests.
+    place: usize,
+    error: Error,
+}
+
+/// What a job does when it runs next.
+#[derive(Clone, Copy, Debug)]
+enum Stage {
+    Request,
+    RequestMore,
+    Render,
+}
+
+/// Who wants the result of a job.
+#[derive(Clone, Copy, Debug)]
+enum Waiter {
+    Output {
+        position: usize,
+    },
+    Job {
+        key: JobKey,
+        request: FrameRequest,
+        /// Place in that filter's requests.
+        place: usize,
+    },
+}
+
+/// What running a job led to.
+enum Outcome {
+    /// It needs these frames before its next stage.
+    Wants {
+        requests: Vec<FrameRequest>,
+        inputs: Inputs,
+        next: Stage,
+    },
+    Finished(Result<Frame>),
+}
+
+impl Scheduler {
+    pub(crate) fn try_new(
+        clip: &Clip,
+        order: Vec<usize>,
+        threads: usize,
+        settings: &RenderSettings,
+    ) -> Result<Self> {
+        let graph = Graph::try_new(clip)?;
+        let frame_count = clip.info().frame_count;
+        if let Some(&frame) = order.iter().find(|&&frame| frame >= frame_count) {
+            // The caller stands where a filter would, with `clip` as input 0.
+            return Err(Error::OutOfRange {
+                input: 0,
+                frame,
+                frame_count,
+            });
+        }
+        let scheduler = Self {
+            graph,
+            order,
+            memory: std::sync::Arc::default(),
+            memory_budget: settings.memory_budget,
+            // Twice the threads, so that one slow frame leaves others to do.
+            max_in_flight: threads.saturating_mul(2),
+            state: Mutex::new(State::new(Cache::new(settings.cache))),
+            work_ready: Condvar::new(),
+            output_ready: Condvar::new(),
+        };
+        scheduler.start_output_frames(&mut scheduler.lock());
+        Ok(scheduler)
+    }
+
+    pub(crate) fn memory(&self) -> &std::sync::Arc<MemoryUse> {
+        &self.memory
+    }
+
+    /// Runs jobs until the render stops. Every worker thread calls this once.
+    pub(crate) fn work(&self) {
+        let _notice = LossNotice { scheduler: self };
+        let mut state = self.lock();
+        while !state.stopped {
+            let Some((_, key)) = state.ready.pop_first() else {
+                state = self.work_ready.wait(state).expect(LOCK);
+                continue;
+            };
+            let job = state.jobs.get_mut(&key).expect(LISTED);
+            let stage = job.stage;
+            let inputs = job.inputs.take();
+            drop(state);
+
+            let outcome = self.run(key, stage, inputs);
+
+            state = self.lock();
+            if state.stopped {
+                break;
+            }
+            if internals::recorded_panic(self.graph.clip(key.node)).is_some() {
+                // Everything this filter makes from now on is suspect.
+                self.stop_locked(&mut state);
+                break;
+            }
+            match outcome {
+                Outcome::Wants {
+                    requests,
+                    inputs,
+                    next,
+                } => state.gather(&self.graph, key, &requests, inputs, next),
+                Outcome::Finished(result) => state.finish(key, result),
+            }
+            self.start_output_frames(&mut state);
+            self.announce(&mut state);
+        }
+    }
+
+    /// Calls the filter. Must not hold the lock.
+    fn run(&self, key: JobKey, stage: Stage, inputs: Option<Inputs>) -> Outcome {
+        let clip = self.graph.clip(key.node);
+        let inputs = inputs.unwrap_or_else(|| internals::new_inputs(clip));
+        let (requested, next) = match stage {
+            Stage::Request => (filter_call::request(clip, key.frame), Stage::RequestMore),
+            Stage::RequestMore => (
+                filter_call::request_more(clip, key.frame, &inputs),
+                Stage::Render,
+            ),
+            Stage::Render => {
+                let result = filter_call::render(clip, key.frame, &inputs, &self.memory);
+                return Outcome::Finished(result);
+            }
+        };
+        match requested {
+            Ok(requests) if requests.is_empty() && matches!(next, Stage::Render) => {
+                self.run(key, next, Some(inputs))
+            }
+            Ok(requests) => Outcome::Wants {
+                requests,
+                inputs,
+                next,
+            },
+            Err(error) => Outcome::Finished(Err(error)),
+        }
+    }
+
+    /// Waits for the next output frame. `None` after the last frame or an
+    /// error.
+    pub(crate) fn next_frame(&self) -> Option<Result<Frame>> {
+        let mut state = self.lock();
+        loop {
+            if state.ended {
+                return None;
+            }
+            if let Some(error) = self.graph.recorded_panic() {
+                state.ended = true;
+                self.stop_locked(&mut state);
+                return Some(Err(error.clone()));
+            }
+            if state.delivered == self.order.len() || state.stopped {
+                state.ended = true;
+                return None;
+            }
+            let position = state.delivered;
+            if let Some(result) = state.finished.remove(&position) {
+                state.delivered += 1;
+                if result.is_err() {
+                    state.ended = true;
+                    self.stop_locked(&mut state);
+                } else {
+                    self.start_output_frames(&mut state);
+                    self.announce(&mut state);
+                }
+                return Some(result);
+            }
+            assert!(!state.worker_lost, "a render thread died: engine bug");
+            // The caller may have dropped frames since the last look.
+            self.start_output_frames(&mut state);
+            self.announce(&mut state);
+            state = self.output_ready.wait(state).expect(LOCK);
+        }
+    }
+
+    /// Starts nothing new and lets go of all frames. Running filter calls
+    /// finish, and their results are dropped.
+    pub(crate) fn stop(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            self.stop_locked(&mut state);
+        } else {
+            // An engine bug broke the lock. Waiting threads must still wake up
+            // to notice, or joining them would hang.
+            self.work_ready.notify_all();
+        }
+    }
+
+    fn stop_locked(&self, state: &mut State) {
+        state.stopped = true;
+        state.jobs.clear();
+        state.ready.clear();
+        state.cache.clear();
+        state.finished.clear();
+        self.work_ready.notify_all();
+        self.output_ready.notify_all();
+    }
+
+    /// Starts output frames while the limits allow. Frames in the cache make
+    /// room for new ones. One output frame is always allowed, so that the
+    /// render cannot get stuck.
+    fn start_output_frames(&self, state: &mut State) {
+        while self.memory.live() > self.memory_budget && state.cache.remove_oldest() {}
+        let output = self.graph.clip(Graph::OUTPUT).info();
+        let frame_bytes = output.shape().byte_count().unwrap_or(usize::MAX);
+        while state.started < self.order.len() {
+            let in_flight = state.started - state.delivered;
+            if in_flight >= self.max_in_flight {
+                return;
+            }
+            // Frames that are started but not finished have not taken all
+            // their memory yet: count at least the output frame of each.
+            let unfinished = in_flight - state.finished.len();
+            let expected = frame_bytes.saturating_mul(unfinished + 1);
+            while self.memory.live().saturating_add(expected) > self.memory_budget {
+                if !state.cache.remove_oldest() {
+                    if in_flight > 0 {
+                        return;
+                    }
+                    break;
+                }
+            }
+            let position = state.started;
+            state.started += 1;
+            let key = JobKey {
+                node: Graph::OUTPUT,
+                frame: self.order[position],
+            };
+            state.join(key, Waiter::Output { position }, position);
+        }
+    }
+
+    /// Wakes one worker for each new ready job, and whoever waits for output.
+    fn announce(&self, state: &mut State) {
+        for _ in 0..std::mem::take(&mut state.unannounced) {
+            self.work_ready.notify_one();
+        }
+        if state.finished.contains_key(&state.delivered) {
+            self.output_ready.notify_one();
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().expect(LOCK)
+    }
+}
+
+impl State {
+    fn new(cache: Cache) -> Self {
+        Self {
+            jobs: HashMap::new(),
+            ready: BTreeMap::new(),
+            arrivals: 0,
+            unannounced: 0,
+            cache,
+            started: 0,
+            delivered: 0,
+            finished: HashMap::new(),
+            stopped: false,
+            ended: false,
+            worker_lost: false,
+        }
+    }
+
+    /// Adds `waiter` to the job for `key`. Creates the job if there is none,
+    /// so that no frame is ever made twice at the same time.
+    fn join(&mut self, key: JobKey, waiter: Waiter, position: usize) {
+        if let Some(job) = self.jobs.get_mut(&key) {
+            job.waiters.push(waiter);
+            return;
+        }
+        let job = Job {
+            position,
+            stage: Stage::Request,
+            inputs: None,
+            missing: 0,
+            failure: None,
+            waiters: vec![waiter],
+        };
+        self.jobs.insert(key, job);
+        self.enqueue(key, position);
+    }
+
+    fn enqueue(&mut self, key: JobKey, position: usize) {
+        let turn = Turn {
+            position,
+            arrival: self.arrivals,
+        };
+        self.arrivals += 1;
+        self.ready.insert(turn, key);
+        self.unannounced += 1;
+    }
+
+    /// Collects the requested frames for a job, from the cache or from other
+    /// jobs.
+    fn gather(
+        &mut self,
+        graph: &Graph,
+        key: JobKey,
+        requests: &[FrameRequest],
+        mut inputs: Inputs,
+        next: Stage,
+    ) {
+        let position = self.jobs[&key].position;
+        let mut missing = 0;
+        for (place, &request) in requests.iter().enumerate() {
+            let needed = JobKey {
+                node: graph.input(key.node, request.input),
+                frame: request.frame,
+            };
+            if let Some(frame) = self.cache.get(needed) {
+                internals::insert(&mut inputs, request, frame);
+            } else {
+                missing += 1;
+                let waiter = Waiter::Job {
+                    key,
+                    request,
+                    place,
+                };
+                self.join(needed, waiter, position);
+            }
+        }
+        let job = self.jobs.get_mut(&key).expect(LISTED);
+        job.stage = next;
+        job.inputs = Some(inputs);
+        job.missing = missing;
+        if missing == 0 {
+            self.enqueue(key, position);
+        }
+    }
+
+    /// Hands a result to everyone who waits for it.
+    fn finish(&mut self, key: JobKey, result: Result<Frame>) {
+        // A failure passes from job to job; a list avoids deep recursion.
+        let mut results = vec![(key, result)];
+        while let Some((key, result)) = results.pop() {
+            let finished = self.jobs.remove(&key).expect(LISTED);
+            for waiter in finished.waiters {
+                match waiter {
+                    Waiter::Output { position } => {
+                        self.finished.insert(position, result.clone());
+                    }
+                    Waiter::Job {
+                        key,
+                        request,
+                        place,
+                    } => {
+                        let job = self.jobs.get_mut(&key).expect(LISTED);
+                        job.receive(request, place, &result);
+                        if job.missing > 0 {
+                            continue;
+                        }
+                        let position = job.position;
+                        match job.failure.take() {
+                            Some(failure) => results.push((key, Err(failure.error))),
+                            None => self.enqueue(key, position),
+                        }
+                    }
+                }
+            }
+            // No clip reads from the output, so its frames are not kept.
+            if let Ok(frame) = result
+                && key.node != Graph::OUTPUT
+            {
+                self.cache.insert(key, frame);
+            }
+        }
+    }
+}
+
+impl Job {
+    /// Takes in one requested frame. Of several failures it keeps the one that
+    /// was requested first, so that errors do not depend on timing.
+    fn receive(&mut self, request: FrameRequest, place: usize, result: &Result<Frame>) {
+        self.missing -= 1;
+        match result {
+            Ok(frame) => {
+                let inputs = self.inputs.as_mut();
+                let inputs = inputs.expect("a job that waits is not running");
+                internals::insert(inputs, request, frame.clone());
+            }
+            Err(error) => {
+                if self
+                    .failure
+                    .as_ref()
+                    .is_none_or(|known| place < known.place)
+                {
+                    self.failure = Some(Failure {
+                        place,
+                        error: error.clone(),
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Tells the caller of `next_frame` if a worker dies, so that it does not wait
+/// forever.
+struct LossNotice<'scheduler> {
+    scheduler: &'scheduler Scheduler,
+}
+
+impl Drop for LossNotice<'_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        // If the lock is broken, the caller notices that instead.
+        if let Ok(mut state) = self.scheduler.state.lock() {
+            state.worker_lost = true;
+        }
+        self.scheduler.output_ready.notify_all();
+    }
+}
+
+/// Tries the possible orders of events with loom:
+/// `RUSTFLAGS="--cfg loom" cargo test --release -p revontulet-engine --lib`
+#[cfg(all(test, loom))]
+mod loom_tests;

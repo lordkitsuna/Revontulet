@@ -40,3 +40,15 @@ jobs:
           # Empty on a schedule; all zeros on the first push of a branch.
           if [ -z "${BASELINE//0/}" ]; then echo "nothing to compare with"; exit 0; fi
           cargo semver-checks -p revontulet-api --baseline-rev "$BASELINE"
+
+  loom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --release --locked -p revontulet-engine --lib
+        env:
+          RUSTFLAGS: --cfg loom

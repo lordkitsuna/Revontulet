@@ -93,9 +93,17 @@ pub enum Error {
         /// The codec that needs it.
         codec: String,
     },
+    /// The operating system refused something.
+    Io {
+        /// What was being done, such as "writing the video".
+        action: &'static str,
+        /// The system's reason.
+        source: Arc<std::io::Error>,
+    },
     /// A plugin's own error type.
     Plugin(Arc<dyn std::error::Error + Send + Sync>),
-    /// A filter panicked.
+    /// A filter panicked. Clips made with it cannot be rendered again, because
+    /// its internal state may be damaged.
     Panicked {
         /// The panic's message.
         message: String,
@@ -165,6 +173,7 @@ impl fmt::Display for Error {
                 formatter,
                 "decoding {codec} needs {program}, which was not found: install FFmpeg"
             ),
+            Self::Io { action, source } => write!(formatter, "{action} failed: {source}"),
             Self::Plugin(error) => write!(formatter, "{error}"),
             Self::Panicked { message } => write!(formatter, "the filter panicked: {message}"),
             Self::InFilter {
@@ -179,9 +188,10 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            // Both print the inner message themselves, so what comes next is
+            // These print the inner message themselves, so what comes next is
             // the inner error's own source.
             Self::Plugin(error) => error.source(),
+            Self::Io { source, .. } => source.source(),
             Self::InFilter { source, .. } => source.source(),
             _ => None,
         }

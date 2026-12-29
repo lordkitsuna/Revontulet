@@ -7,6 +7,8 @@ use crate::FrameProperties;
 use crate::FrameShape;
 use crate::Result;
 use crate::Sample;
+use crate::memory_use::Allocation;
+use crate::memory_use::MemoryUse;
 use crate::sample::PlaneData;
 
 /// A finished frame in main memory. It never changes, and cloning it is cheap.
@@ -27,6 +29,9 @@ struct Content {
     shape: FrameShape,
     planes: Vec<Plane>,
     properties: FrameProperties,
+    /// Counts the planes. Last, so that they are freed first.
+    #[expect(dead_code, reason = "held for its Drop")]
+    allocation: Allocation,
 }
 
 #[derive(Clone, Debug)]
@@ -74,7 +79,13 @@ impl Frame {
 
 impl FrameMut {
     /// A frame of zeros. `shape` must come from a validated `ClipInfo`.
-    pub(crate) fn new(shape: FrameShape, properties: FrameProperties) -> Self {
+    pub(crate) fn new(
+        shape: FrameShape,
+        properties: FrameProperties,
+        memory: &Arc<MemoryUse>,
+    ) -> Self {
+        let bytes = shape.byte_count().expect("a valid clip's frames fit");
+        let allocation = Allocation::new(memory, bytes);
         let mut planes = Vec::with_capacity(shape.layout.plane_count());
         for plane in 0..shape.layout.plane_count() {
             let size = shape
@@ -90,6 +101,7 @@ impl FrameMut {
                 shape,
                 planes,
                 properties,
+                allocation,
             },
         }
     }
@@ -150,7 +162,11 @@ mod tests {
 
     fn blank(sample: SampleFormat) -> FrameMut {
         let shape = FrameShape::new(sample, PlaneLayout::Yuv420, 5, 3);
-        FrameMut::new(shape, FrameProperties::default())
+        FrameMut::new(
+            shape,
+            FrameProperties::default(),
+            &Arc::new(MemoryUse::default()),
+        )
     }
 
     #[test]
@@ -200,6 +216,21 @@ mod tests {
             ),
             "there are only planes 0 to 2"
         );
+    }
+
+    #[test]
+    fn frames_are_counted_until_the_last_owner_drops_them() {
+        let memory = Arc::new(MemoryUse::default());
+        let shape = FrameShape::new(SampleFormat::U10, PlaneLayout::Grey, 4, 4);
+        let frame = FrameMut::new(shape, FrameProperties::default(), &memory).finish();
+        let shared = frame.clone();
+        assert_eq!(memory.live(), 32, "a shared frame counts once");
+        let copy = frame.to_mut();
+        assert_eq!(memory.live(), 64, "a copy takes its own memory");
+        drop((frame, copy));
+        assert_eq!(memory.live(), 32, "one owner is left");
+        drop(shared);
+        assert_eq!((memory.live(), memory.peak()), (0, 64), "all are gone");
     }
 
     #[test]

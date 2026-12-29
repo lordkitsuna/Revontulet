@@ -17,8 +17,10 @@ mod frame_properties;
 mod inputs;
 #[doc(hidden)]
 pub mod internals;
+mod memory_use;
 mod rational;
 mod render_context;
+mod render_settings;
 mod requests;
 mod sample;
 
@@ -48,5 +50,7 @@ pub use frame_properties::PictureType;
 pub use inputs::Inputs;
 pub use rational::Rational;
 pub use render_context::RenderContext;
+pub use render_settings::CacheMode;
+pub use render_settings::RenderSettings;
 pub use requests::Requests;
 pub use sample::Sample;

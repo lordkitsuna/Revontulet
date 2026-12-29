@@ -13,3 +13,7 @@ workspace = true
 
 [dependencies]
 revontulet-api.workspace = true
+
+# Test only: explores thread orders. Built only with --cfg loom.
+[target.'cfg(loom)'.dependencies]
+loom.workspace = true

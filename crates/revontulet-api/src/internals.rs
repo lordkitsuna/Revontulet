@@ -3,14 +3,19 @@
 //! Hidden from the documentation and outside every stability promise. Scripts
 //! and plugins must not use it (docs/decisions/0003).
 
+use std::sync::Arc;
+
 use crate::Clip;
 use crate::ClipInfo;
+use crate::Error;
 use crate::Filter;
 use crate::Frame;
 use crate::Inputs;
 use crate::RenderContext;
 use crate::Requests;
 use crate::Result;
+
+pub use crate::memory_use::MemoryUse;
 
 /// One input frame that a filter needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -39,10 +44,23 @@ pub fn inputs(clip: &Clip) -> &[Clip] {
     clip.inputs()
 }
 
-/// Whether both are the same node of the graph.
+/// The same number for every copy of one clip, and different for other clips
+/// that exist at the same time.
 #[must_use]
-pub fn is_same_node(left: &Clip, right: &Clip) -> bool {
-    left.is_same_node(right)
+pub fn node_id(clip: &Clip) -> usize {
+    clip.node_id()
+}
+
+/// Remembers that the filter of `clip` panicked, so its state may be damaged.
+/// Only the first panic is kept.
+pub fn record_panic(clip: &Clip, error: Error) {
+    clip.record_panic(error);
+}
+
+/// The error of the first panic of this clip's filter, in any render.
+#[must_use]
+pub fn recorded_panic(clip: &Clip) -> Option<&Error> {
+    clip.recorded_panic()
 }
 
 /// An empty request list for the filter of `clip`.
@@ -76,8 +94,12 @@ pub fn contains(inputs: &Inputs, request: FrameRequest) -> bool {
     inputs.contains(request)
 }
 
-/// A context for a filter whose output is `output`, which must be valid.
+/// A context for a filter whose output is `output`, which must be valid. New
+/// frames are counted in `memory`.
 #[must_use]
-pub fn new_render_context(output: &ClipInfo) -> RenderContext<'_> {
-    RenderContext::new(output)
+pub fn new_render_context<'info>(
+    output: &'info ClipInfo,
+    memory: &'info Arc<MemoryUse>,
+) -> RenderContext<'info> {
+    RenderContext::new(output, memory)
 }

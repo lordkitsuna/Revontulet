@@ -1,20 +1,79 @@
-//! Checks on a whole graph.
+//! All clips that an output is made from, as a list.
+
+use std::collections::HashMap;
 
 use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Result;
 use revontulet_api::internals;
 
-/// Checks the size and length of every clip that `output` is made from. Must
-/// pass before any frame renders.
-///
-/// # Errors
-/// [`Error::InvalidArgument`] naming the filter with an impossible output.
-pub fn validate(output: &Clip) -> Result<()> {
-    let mut seen: Vec<&Clip> = vec![output];
-    let mut next = 0;
-    while let Some(&clip) = seen.get(next) {
-        next += 1;
+/// All clips that an output is made from, each listed once.
+#[derive(Debug)]
+pub struct Graph {
+    nodes: Vec<Node>,
+}
+
+#[derive(Debug)]
+struct Node {
+    clip: Clip,
+    /// Positions of the inputs in the graph's list.
+    inputs: Vec<usize>,
+}
+
+impl Graph {
+    /// Position of the output clip. No other clip reads from it.
+    pub(crate) const OUTPUT: usize = 0;
+
+    /// Lists the clips and checks each one.
+    ///
+    /// # Errors
+    /// [`Error::InvalidArgument`] naming the filter whose output has an
+    /// impossible size or length. If a filter panicked in an earlier render,
+    /// that panic's error.
+    pub fn try_new(output: &Clip) -> Result<Self> {
+        let mut nodes = vec![Node::try_new(output)?];
+        let mut positions = HashMap::from([(internals::node_id(output), Self::OUTPUT)]);
+        let mut current = 0;
+        while current < nodes.len() {
+            let clip = nodes[current].clip.clone();
+            for input in internals::inputs(&clip) {
+                let id = internals::node_id(input);
+                let position = if let Some(&known) = positions.get(&id) {
+                    known
+                } else {
+                    nodes.push(Node::try_new(input)?);
+                    positions.insert(id, nodes.len() - 1);
+                    nodes.len() - 1
+                };
+                nodes[current].inputs.push(position);
+            }
+            current += 1;
+        }
+        Ok(Self { nodes })
+    }
+
+    pub(crate) fn clip(&self, node: usize) -> &Clip {
+        &self.nodes[node].clip
+    }
+
+    /// The node that input number `input` of `node` reads from.
+    pub(crate) fn input(&self, node: usize, input: usize) -> usize {
+        self.nodes[node].inputs[input]
+    }
+
+    /// The error of a panic in any of the filters, in this render or another.
+    pub(crate) fn recorded_panic(&self) -> Option<&Error> {
+        self.nodes
+            .iter()
+            .find_map(|node| internals::recorded_panic(&node.clip))
+    }
+}
+
+impl Node {
+    fn try_new(clip: &Clip) -> Result<Self> {
+        if let Some(error) = internals::recorded_panic(clip) {
+            return Err(error.clone());
+        }
         if let Err(error) = clip.info().validate() {
             return Err(Error::InvalidArgument {
                 filter: internals::name(clip),
@@ -22,14 +81,9 @@ pub fn validate(output: &Clip) -> Result<()> {
                 reason: error.to_string(),
             });
         }
-        for input in internals::inputs(clip) {
-            if !seen
-                .iter()
-                .any(|known| internals::is_same_node(known, input))
-            {
-                seen.push(input);
-            }
-        }
+        Ok(Self {
+            clip: clip.clone(),
+            inputs: Vec::new(),
+        })
     }
-    Ok(())
 }

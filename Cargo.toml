@@ -11,6 +11,7 @@ repository = "https://github.com/lordkitsuna/Revontulet"
 publish = false
 
 [workspace.dependencies]
+loom = "0.7.3"
 revontulet-api = { path = "crates/revontulet-api" }
 revontulet-engine = { path = "crates/revontulet-engine" }
 
@@ -19,6 +20,8 @@ revontulet-engine = { path = "crates/revontulet-engine" }
 # other crate has #![forbid(unsafe_code)], checked by scripts/check_layers.py.
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "warn"
+# Set only while testing the engine with loom (docs/decisions/0005).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

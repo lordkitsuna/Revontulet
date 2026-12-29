@@ -13,6 +13,7 @@ use revontulet_api::Inputs;
 use revontulet_api::Result;
 use revontulet_api::internals;
 use revontulet_api::internals::FrameRequest;
+use revontulet_api::internals::MemoryUse;
 
 /// The input frames that frame `n` of `clip` needs first.
 ///
@@ -43,14 +44,15 @@ pub fn request_more(clip: &Clip, n: usize, ready: &Inputs) -> Result<Vec<FrameRe
     })
 }
 
-/// Makes frame `n` of `clip`, whose output info must be valid.
+/// Makes frame `n` of `clip`, whose output info must be valid. New frames are
+/// counted in `memory`.
 ///
 /// # Errors
 /// [`Error::InFilter`] if the filter fails, panics or makes a frame that does
 /// not match its output info.
-pub fn render(clip: &Clip, n: usize, inputs: &Inputs) -> Result<Frame> {
+pub fn render(clip: &Clip, n: usize, inputs: &Inputs, memory: &Arc<MemoryUse>) -> Result<Frame> {
     guarded(clip, n, || {
-        let context = internals::new_render_context(clip.info());
+        let context = internals::new_render_context(clip.info(), memory);
         let frame = internals::filter(clip).render(n, inputs, &context)?;
         let expected = clip.info().shape();
         let found = frame.shape();
@@ -61,24 +63,28 @@ pub fn render(clip: &Clip, n: usize, inputs: &Inputs) -> Result<Frame> {
     })
 }
 
-/// Runs `call`, turns a panic into an error, and adds the filter and frame to
-/// any error.
+/// Runs `call` and adds the filter and frame to any error. A panic becomes an
+/// error too, and is recorded in the clip, which cannot be rendered again.
 #[expect(
     clippy::disallowed_methods,
     reason = "a broken plugin must not take the program down (docs/decisions/0004)"
 )]
 fn guarded<T>(clip: &Clip, n: usize, call: impl FnOnce() -> Result<T>) -> Result<T> {
-    let result = match panic::catch_unwind(AssertUnwindSafe(call)) {
-        Ok(result) => result,
-        Err(payload) => Err(Error::Panicked {
-            message: panic_message(payload.as_ref()),
-        }),
-    };
-    result.map_err(|error| Error::InFilter {
+    let in_filter = |error| Error::InFilter {
         filter: internals::name(clip),
         frame: n,
         source: Arc::new(error),
-    })
+    };
+    match panic::catch_unwind(AssertUnwindSafe(call)) {
+        Ok(result) => result.map_err(in_filter),
+        Err(payload) => {
+            let error = in_filter(Error::Panicked {
+                message: panic_message(payload.as_ref()),
+            });
+            internals::record_panic(clip, error.clone());
+            Err(error)
+        }
+    }
 }
 
 fn panic_message(payload: &(dyn Any + Send)) -> String {

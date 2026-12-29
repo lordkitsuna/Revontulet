@@ -4,6 +4,7 @@ use crate::Error;
 use crate::FrameShape;
 use crate::PlaneLayout;
 use crate::PlaneSize;
+use crate::Rational;
 use crate::Result;
 use crate::SampleFormat;
 
@@ -25,16 +26,20 @@ pub struct ClipInfo {
     pub height: usize,
     /// Number of frames.
     pub frame_count: usize,
+    /// Frames per second, if every frame is shown equally long. `None` if that
+    /// is not so, or not known.
+    pub frame_rate: Option<Rational>,
 }
 
 impl ClipInfo {
     /// The largest width and height allowed.
     pub const MAX_DIMENSION: usize = 65_536;
 
-    /// Describes a clip.
+    /// Describes a clip without a constant frame rate. Set `frame_rate`
+    /// afterwards if there is one.
     ///
     /// # Errors
-    /// [`Error::InvalidClip`] if the size or length is zero or too large.
+    /// [`Error::InvalidClip`] if the size, length or frame rate is impossible.
     pub fn try_new(shape: FrameShape, frame_count: usize) -> Result<Self> {
         let info = Self {
             sample: shape.sample,
@@ -42,16 +47,17 @@ impl ClipInfo {
             width: shape.width,
             height: shape.height,
             frame_count,
+            frame_rate: None,
         };
         info.validate()?;
         Ok(info)
     }
 
-    /// Checks the size and length. The engine does this for every clip before
+    /// Checks the size, length and frame rate. The engine does this for every clip before
     /// the first frame renders.
     ///
     /// # Errors
-    /// [`Error::InvalidClip`] if the size or length is zero or too large.
+    /// [`Error::InvalidClip`] if the size, length or frame rate is impossible.
     pub fn validate(&self) -> Result<()> {
         let dimensions = 1..=Self::MAX_DIMENSION;
         let reason = if !dimensions.contains(&self.width) || !dimensions.contains(&self.height) {
@@ -63,6 +69,11 @@ impl ClipInfo {
             )
         } else if self.frame_count == 0 {
             "it has no frames".to_owned()
+        } else if self
+            .frame_rate
+            .is_some_and(|rate| rate.numerator <= 0 || rate.denominator <= 0)
+        {
+            "the frame rate must be above zero".to_owned()
         } else if self.shape().byte_count().is_none() {
             "one frame would not fit in this computer's address space".to_owned()
         } else {
@@ -102,6 +113,20 @@ mod tests {
     #[test]
     fn accepts_the_smallest_clip() {
         assert!(info(1, 1, 1).is_ok(), "1x1 with one frame is valid");
+    }
+
+    #[test]
+    fn rejects_impossible_frame_rates() {
+        let mut info = info(1, 1, 1).expect("a valid clip");
+        for (rate, valid) in [
+            (Rational::new(24_000, 1001), true),
+            (Rational::new(0, 1), false),
+            (Rational::new(25, 0), false),
+            (Rational::new(-25, -1), false),
+        ] {
+            info.frame_rate = Some(rate);
+            assert_eq!(info.validate().is_ok(), valid, "{rate:?}");
+        }
     }
 
     #[test]

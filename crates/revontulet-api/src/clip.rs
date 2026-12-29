@@ -2,8 +2,10 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use crate::ClipInfo;
+use crate::Error;
 use crate::Filter;
 
 /// A video that can be rendered frame by frame. Cloning is cheap: the copies
@@ -19,6 +21,8 @@ struct Node {
     info: ClipInfo,
     inputs: Vec<Clip>,
     filter: Box<dyn Filter>,
+    /// The first panic of the filter. Its state may be damaged since.
+    panic: OnceLock<Error>,
 }
 
 impl Clip {
@@ -32,6 +36,7 @@ impl Clip {
                 info: filter.output().clone(),
                 inputs,
                 filter: Box::new(filter),
+                panic: OnceLock::new(),
             }),
         }
     }
@@ -54,8 +59,16 @@ impl Clip {
         self.node.filter.as_ref()
     }
 
-    pub(crate) fn is_same_node(&self, other: &Clip) -> bool {
-        Arc::ptr_eq(&self.node, &other.node)
+    pub(crate) fn node_id(&self) -> usize {
+        Arc::as_ptr(&self.node).addr()
+    }
+
+    pub(crate) fn record_panic(&self, error: Error) {
+        self.node.panic.get_or_init(|| error);
+    }
+
+    pub(crate) fn recorded_panic(&self) -> Option<&Error> {
+        self.node.panic.get()
     }
 }
 

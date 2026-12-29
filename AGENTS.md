@@ -112,6 +112,9 @@ Without a native toolchain, put `scripts/dev` before each `cargo` command: it
 runs them in Docker.
 - `python3 scripts/check_layers.py`
 - `python3 scripts/check_standards.py approvals .`
+- `RUSTFLAGS="--cfg loom" cargo test --release -p revontulet-engine --lib`, when
+  the engine changed. Put `scripts/dev env` before it to run it in Docker. Give
+  it its own `CARGO_TARGET_DIR` to avoid rebuilding everything else after it.
 - `cargo semver-checks -p revontulet-api --baseline-rev origin/main`, when the
   API changed. A break needs a decision record and, before 1.0, a new minor
   version.
@@ -120,5 +123,6 @@ runs them in Docker.
 - Internal types never appear in the public API's signatures.
 - Public enums and data structs are `#[non_exhaustive]`, except `Rational`.
 - Panics are caught in one place only: the engine's calls into a filter.
+- No filter code runs while the scheduler's lock is held.
 - Decoder output is compared with FFmpeg's software decode, frame by frame.
 - Tests use generated clips or those in the repository, never your own media.
