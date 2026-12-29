@@ -1,4 +1,4 @@
-//! Calls into a filter. The only place where panics are caught
+//! Calls into a filter or source. The only place where panics are caught
 //! (docs/decisions/0004).
 
 use std::any::Any;
@@ -11,8 +11,11 @@ use revontulet_api::Error;
 use revontulet_api::Frame;
 use revontulet_api::Inputs;
 use revontulet_api::Result;
+use revontulet_api::Source;
+use revontulet_api::SourceReader;
 use revontulet_api::internals;
 use revontulet_api::internals::FrameRequest;
+use revontulet_api::internals::Maker;
 use revontulet_api::internals::MemoryUse;
 
 /// The input frames that frame `n` of `clip` needs first.
@@ -23,7 +26,9 @@ use revontulet_api::internals::MemoryUse;
 pub fn request(clip: &Clip, n: usize) -> Result<Vec<FrameRequest>> {
     guarded(clip, n, || {
         let mut requests = internals::new_requests(clip);
-        internals::filter(clip).request(n, &mut requests);
+        if let Maker::Filter(filter) = internals::maker(clip) {
+            filter.request(n, &mut requests);
+        }
         internals::into_frame_requests(requests)
     })
 }
@@ -37,7 +42,9 @@ pub fn request(clip: &Clip, n: usize) -> Result<Vec<FrameRequest>> {
 pub fn request_more(clip: &Clip, n: usize, ready: &Inputs) -> Result<Vec<FrameRequest>> {
     guarded(clip, n, || {
         let mut requests = internals::new_requests(clip);
-        internals::filter(clip).request_more(n, ready, &mut requests)?;
+        if let Maker::Filter(filter) = internals::maker(clip) {
+            filter.request_more(n, ready, &mut requests)?;
+        }
         let mut wanted = internals::into_frame_requests(requests)?;
         wanted.retain(|&request| !internals::contains(ready, request));
         Ok(wanted)
@@ -53,14 +60,45 @@ pub fn request_more(clip: &Clip, n: usize, ready: &Inputs) -> Result<Vec<FrameRe
 pub fn render(clip: &Clip, n: usize, inputs: &Inputs, memory: &Arc<MemoryUse>) -> Result<Frame> {
     guarded(clip, n, || {
         let context = internals::new_render_context(clip.info(), memory);
-        let frame = internals::filter(clip).render(n, inputs, &context)?;
-        let expected = clip.info().shape();
-        let found = frame.shape();
-        if found != expected {
-            return Err(Error::WrongOutput { expected, found });
-        }
-        Ok(frame)
+        let frame = match internals::maker(clip) {
+            Maker::Filter(filter) => filter.render(n, inputs, &context)?,
+            // The scheduler keeps readers open; this is for simple evaluators.
+            Maker::Source(source) => source.open()?.read(n, &context)?,
+        };
+        check_shape(clip, frame)
     })
+}
+
+/// Reads frame `n` of a source. Opens `reader` if it is not open yet. New
+/// frames are counted in `memory`.
+///
+/// # Errors
+/// [`Error::InFilter`] if the source fails, panics or reads a frame that does
+/// not match its output info.
+pub fn read(
+    clip: &Clip,
+    source: &dyn Source,
+    reader: &mut Option<Box<dyn SourceReader>>,
+    n: usize,
+    memory: &Arc<MemoryUse>,
+) -> Result<Frame> {
+    guarded(clip, n, || {
+        let context = internals::new_render_context(clip.info(), memory);
+        let reader = match reader {
+            Some(reader) => reader,
+            None => reader.insert(source.open()?),
+        };
+        check_shape(clip, reader.read(n, &context)?)
+    })
+}
+
+fn check_shape(clip: &Clip, frame: Frame) -> Result<Frame> {
+    let expected = clip.info().shape();
+    let found = frame.shape();
+    if found != expected {
+        return Err(Error::WrongOutput { expected, found });
+    }
+    Ok(frame)
 }
 
 /// Runs `call` and adds the filter and frame to any error. A panic becomes an

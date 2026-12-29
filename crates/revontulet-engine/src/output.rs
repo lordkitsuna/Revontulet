@@ -13,7 +13,8 @@ use crate::scheduler::Scheduler;
 use crate::sync::Arc;
 use crate::sync::thread;
 
-/// Renders frames of a clip on several threads and hands them out in the order
+/// Renders frames of a clip on several threads, and one more for each source,
+/// and hands them out in the order
 /// asked for. After an error it ends.
 ///
 /// Dropping it cancels the rest: it starts nothing new, waits for the filter
@@ -43,17 +44,25 @@ impl Output {
             workers: Vec::with_capacity(threads),
         };
         for _ in 0..threads {
-            let scheduler = Arc::clone(&output.scheduler);
-            let worker = thread::Builder::new()
-                .name("revontulet".to_owned())
-                .spawn(move || scheduler.work())
-                .map_err(|error| Error::Io {
-                    action: "starting a render thread",
-                    source: std::sync::Arc::new(error),
-                })?;
-            output.workers.push(worker);
+            output.spawn(|scheduler| scheduler.work())?;
+        }
+        for source in 0..output.scheduler.source_count() {
+            output.spawn(move |scheduler| scheduler.serve(source))?;
         }
         Ok(output)
+    }
+
+    fn spawn(&mut self, run: impl FnOnce(&Scheduler) + Send + 'static) -> Result<()> {
+        let scheduler = Arc::clone(&self.scheduler);
+        let worker = thread::Builder::new()
+            .name("revontulet".to_owned())
+            .spawn(move || run(&scheduler))
+            .map_err(|error| Error::Io {
+                action: "starting a render thread",
+                source: std::sync::Arc::new(error),
+            })?;
+        self.workers.push(worker);
+        Ok(())
     }
 
     /// Counts the bytes of all frames of this render, also those handed out.

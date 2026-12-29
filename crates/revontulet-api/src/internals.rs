@@ -14,8 +14,19 @@ use crate::Inputs;
 use crate::RenderContext;
 use crate::Requests;
 use crate::Result;
+use crate::Source;
+use crate::clip;
 
 pub use crate::memory_use::MemoryUse;
+
+/// What makes the frames of a clip.
+#[derive(Clone, Copy)]
+pub enum Maker<'clip> {
+    /// Makes them from other clips.
+    Filter(&'clip dyn Filter),
+    /// Reads them from elsewhere.
+    Source(&'clip dyn Source),
+}
 
 /// One input frame that a filter needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -26,16 +37,19 @@ pub struct FrameRequest {
     pub frame: usize,
 }
 
-/// The name of the filter that makes `clip`.
+/// The name of the filter or source that makes `clip`.
 #[must_use]
 pub fn name(clip: &Clip) -> &'static str {
     clip.name()
 }
 
-/// The filter that makes `clip`.
+/// The filter or source that makes `clip`.
 #[must_use]
-pub fn filter(clip: &Clip) -> &dyn Filter {
-    clip.filter()
+pub fn maker(clip: &Clip) -> Maker<'_> {
+    match clip.maker() {
+        clip::Maker::Filter(filter) => Maker::Filter(filter.as_ref()),
+        clip::Maker::Source(source) => Maker::Source(source.as_ref()),
+    }
 }
 
 /// The clips that the filter of `clip` reads.

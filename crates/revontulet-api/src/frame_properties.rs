@@ -11,7 +11,8 @@ use crate::Rational;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct FrameProperties {
-    /// When the frame is shown, in seconds from the start.
+    /// When the frame is shown, in seconds on the timeline of its file, which
+    /// need not start at zero.
     pub timestamp: Option<Rational>,
     /// How long the frame is shown, in seconds.
     pub duration: Option<Rational>,

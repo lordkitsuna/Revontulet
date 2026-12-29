@@ -4,8 +4,12 @@
 //! a thread: it counts its missing inputs, and joins the ready queue when the
 //! count reaches zero. All decisions happen under one lock, and no filter ever
 //! runs while it is held.
+//!
+//! Sources are different: a decoder keeps state, so each source has a thread of
+//! its own that reads the wanted frames, in rising order where it can.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 
 use revontulet_api::Clip;
@@ -16,6 +20,7 @@ use revontulet_api::RenderSettings;
 use revontulet_api::Result;
 use revontulet_api::internals;
 use revontulet_api::internals::FrameRequest;
+use revontulet_api::internals::Maker;
 use revontulet_api::internals::MemoryUse;
 
 use crate::cache::Cache;
@@ -45,11 +50,20 @@ pub(crate) struct Scheduler {
     memory_budget: usize,
     /// How many output frames may be started but not handed out yet.
     max_in_flight: usize,
+    /// The nodes that are sources. "Source" means a place in this list.
+    sources: Vec<SourceNode>,
     state: Mutex<State>,
     /// Signalled when jobs become ready, and on stopping.
     work_ready: Condvar,
     /// Signalled when an output frame is finished, and on stopping.
     output_ready: Condvar,
+}
+
+#[derive(Debug)]
+struct SourceNode {
+    node: usize,
+    /// Signalled when a frame is wanted, and on stopping.
+    wanted: Condvar,
 }
 
 #[derive(Debug)]
@@ -61,6 +75,8 @@ struct State {
     arrivals: u64,
     /// Jobs added to `ready` that no worker has been woken for.
     unannounced: usize,
+    /// The frames wanted from each source node.
+    wanted: HashMap<usize, BTreeSet<usize>>,
     cache: Cache,
     /// Output positions below this one are started.
     started: usize,
@@ -153,6 +169,15 @@ impl Scheduler {
                 frame_count,
             });
         }
+        let mut wanted = HashMap::new();
+        let mut sources = Vec::new();
+        for node in graph.sources() {
+            wanted.insert(node, BTreeSet::new());
+            sources.push(SourceNode {
+                node,
+                wanted: Condvar::new(),
+            });
+        }
         let scheduler = Self {
             graph,
             order,
@@ -160,7 +185,8 @@ impl Scheduler {
             memory_budget: settings.memory_budget,
             // Twice the threads, so that one slow frame leaves others to do.
             max_in_flight: threads.saturating_mul(2),
-            state: Mutex::new(State::new(Cache::new(settings.cache))),
+            sources,
+            state: Mutex::new(State::new(Cache::new(settings.cache), wanted)),
             work_ready: Condvar::new(),
             output_ready: Condvar::new(),
         };
@@ -208,6 +234,53 @@ impl Scheduler {
             self.start_output_frames(&mut state);
             self.announce(&mut state);
         }
+    }
+
+    pub(crate) fn source_count(&self) -> usize {
+        self.sources.len()
+    }
+
+    /// Reads the frames wanted from one source until the render stops. One
+    /// thread calls this for each source.
+    pub(crate) fn serve(&self, source: usize) {
+        let _notice = LossNotice { scheduler: self };
+        let SourceNode { node, wanted } = &self.sources[source];
+        let clip = self.graph.clip(*node);
+        let Maker::Source(source) = internals::maker(clip) else {
+            unreachable!("only sources are in the list");
+        };
+        // Opened here, because it may not be able to move between threads.
+        let mut reader = None;
+        // Reading on is much cheaper than going back.
+        let mut next = 0;
+        let mut state = self.lock();
+        while !state.stopped {
+            let frames = state.wanted.get_mut(node).expect("every source has a list");
+            let nearest = frames.range(next..).next().or_else(|| frames.first());
+            let Some(&frame) = nearest else {
+                state = wanted.wait(state).expect(LOCK);
+                continue;
+            };
+            frames.remove(&frame);
+            next = frame + 1;
+            drop(state);
+
+            let result = filter_call::read(clip, source, &mut reader, frame, &self.memory);
+
+            state = self.lock();
+            if state.stopped {
+                break;
+            }
+            if internals::recorded_panic(clip).is_some() {
+                self.stop_locked(&mut state);
+                break;
+            }
+            state.finish(JobKey { node: *node, frame }, result);
+            self.start_output_frames(&mut state);
+            self.announce(&mut state);
+        }
+        // Closing the reader may take a while, for example to end a program.
+        drop(state);
     }
 
     /// Calls the filter. Must not hold the lock.
@@ -283,7 +356,7 @@ impl Scheduler {
         } else {
             // An engine bug broke the lock. Waiting threads must still wake up
             // to notice, or joining them would hang.
-            self.work_ready.notify_all();
+            self.wake_workers();
         }
     }
 
@@ -291,10 +364,20 @@ impl Scheduler {
         state.stopped = true;
         state.jobs.clear();
         state.ready.clear();
+        for frames in state.wanted.values_mut() {
+            frames.clear();
+        }
         state.cache.clear();
         state.finished.clear();
-        self.work_ready.notify_all();
+        self.wake_workers();
         self.output_ready.notify_all();
+    }
+
+    fn wake_workers(&self) {
+        self.work_ready.notify_all();
+        for source in &self.sources {
+            source.wanted.notify_all();
+        }
     }
 
     /// Starts output frames while the limits allow. Frames in the cache make
@@ -331,10 +414,16 @@ impl Scheduler {
         }
     }
 
-    /// Wakes one worker for each new ready job, and whoever waits for output.
+    /// Wakes one worker for each new ready job, every source with wanted
+    /// frames, and whoever waits for output.
     fn announce(&self, state: &mut State) {
         for _ in 0..std::mem::take(&mut state.unannounced) {
             self.work_ready.notify_one();
+        }
+        for source in &self.sources {
+            if !state.wanted[&source.node].is_empty() {
+                source.wanted.notify_one();
+            }
         }
         if state.finished.contains_key(&state.delivered) {
             self.output_ready.notify_one();
@@ -347,12 +436,13 @@ impl Scheduler {
 }
 
 impl State {
-    fn new(cache: Cache) -> Self {
+    fn new(cache: Cache, wanted: HashMap<usize, BTreeSet<usize>>) -> Self {
         Self {
             jobs: HashMap::new(),
             ready: BTreeMap::new(),
             arrivals: 0,
             unannounced: 0,
+            wanted,
             cache,
             started: 0,
             delivered: 0,
@@ -379,7 +469,12 @@ impl State {
             waiters: vec![waiter],
         };
         self.jobs.insert(key, job);
-        self.enqueue(key, position);
+        match self.wanted.get_mut(&key.node) {
+            Some(frames) => {
+                frames.insert(key.frame);
+            }
+            None => self.enqueue(key, position),
+        }
     }
 
     fn enqueue(&mut self, key: JobKey, position: usize) {

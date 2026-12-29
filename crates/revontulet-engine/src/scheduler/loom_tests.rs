@@ -9,6 +9,8 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::RenderContext;
 use revontulet_api::Requests;
 use revontulet_api::SampleFormat;
+use revontulet_api::Source;
+use revontulet_api::SourceReader;
 
 use super::*;
 use crate::sync::Arc;
@@ -52,6 +54,37 @@ impl Filter for Count {
             row.fill(u8::try_from(n).expect("few frames"));
         }
         self.active[n].store(false, Ordering::SeqCst);
+        Ok(frame.finish())
+    }
+}
+
+/// The same frames as `Count`, from a source.
+struct CountSource {
+    output: ClipInfo,
+}
+
+struct CountReader;
+
+impl Source for CountSource {
+    fn name(&self) -> &'static str {
+        "count source"
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.output
+    }
+
+    fn open(&self) -> Result<Box<dyn SourceReader>> {
+        Ok(Box::new(CountReader))
+    }
+}
+
+impl SourceReader for CountReader {
+    fn read(&mut self, n: usize, context: &RenderContext<'_>) -> Result<Frame> {
+        let mut frame = context.new_frame();
+        for row in frame.rows_mut::<u8>(0)? {
+            row.fill(u8::try_from(n).expect("few frames"));
+        }
         Ok(frame.finish())
     }
 }
@@ -100,6 +133,14 @@ fn clip(panics: bool) -> Clip {
     Clip::from_filter(vec![Clip::from_filter(Vec::new(), count)], Add { output })
 }
 
+fn source_clip() -> Clip {
+    let output = clip(false).info().clone();
+    let source = CountSource {
+        output: output.clone(),
+    };
+    Clip::from_filter(vec![Clip::from_source(source)], Add { output })
+}
+
 /// Runs `consume` beside `workers` workers, in every order loom finds with up
 /// to two forced thread switches. A deadlock fails the test. Afterwards no
 /// frame may be left.
@@ -116,12 +157,16 @@ fn explore(
     model.check(move || {
         let scheduler = Scheduler::try_new(&clip(), order.to_vec(), workers, &settings);
         let scheduler = Arc::new(scheduler.expect("a valid graph"));
-        let threads: Vec<_> = (0..workers)
+        let mut threads: Vec<_> = (0..workers)
             .map(|_| {
                 let scheduler = Arc::clone(&scheduler);
                 thread::spawn(move || scheduler.work())
             })
             .collect();
+        for source in 0..scheduler.source_count() {
+            let scheduler = Arc::clone(&scheduler);
+            threads.push(thread::spawn(move || scheduler.serve(source)));
+        }
         consume(&scheduler);
         scheduler.stop();
         for thread in threads {
@@ -204,6 +249,31 @@ fn a_panic_ends_the_render() {
                 "{result:?}"
             );
             assert!(scheduler.next_frame().is_none(), "nothing follows an error");
+        },
+    );
+}
+
+#[test]
+fn a_source_serves_a_worker() {
+    explore(
+        source_clip,
+        &[1, 2],
+        1,
+        RenderSettings::default(),
+        expect_all,
+    );
+}
+
+#[test]
+fn stopping_early_ends_a_source() {
+    explore(
+        source_clip,
+        &[1, 2],
+        1,
+        RenderSettings::default(),
+        |scheduler| {
+            let frame = scheduler.next_frame().expect("two frames");
+            assert_eq!(value(&frame.expect("no filter fails")), 1);
         },
     );
 }

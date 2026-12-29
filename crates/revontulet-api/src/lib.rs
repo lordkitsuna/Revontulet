@@ -23,6 +23,7 @@ mod render_context;
 mod render_settings;
 mod requests;
 mod sample;
+mod source;
 
 pub use clip::Clip;
 pub use clip_info::ClipInfo;
@@ -54,3 +55,5 @@ pub use render_settings::CacheMode;
 pub use render_settings::RenderSettings;
 pub use requests::Requests;
 pub use sample::Sample;
+pub use source::Source;
+pub use source::SourceReader;

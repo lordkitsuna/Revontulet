@@ -1,6 +1,7 @@
 //! The error type of the whole project.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::FrameShape;
@@ -93,6 +94,24 @@ pub enum Error {
         /// The codec that needs it.
         codec: String,
     },
+    /// A video file cannot be opened.
+    Open {
+        /// The file.
+        file: PathBuf,
+        /// What is wrong with it.
+        reason: String,
+    },
+    /// A frame of a video file cannot be decoded.
+    Decode {
+        /// The file.
+        file: PathBuf,
+        /// The decoder in use.
+        decoder: &'static str,
+        /// The frame's number.
+        frame: usize,
+        /// What went wrong.
+        reason: String,
+    },
     /// The operating system refused something.
     Io {
         /// What was being done, such as "writing the video".
@@ -172,6 +191,19 @@ impl fmt::Display for Error {
             Self::MissingFfmpeg { program, codec } => write!(
                 formatter,
                 "decoding {codec} needs {program}, which was not found: install FFmpeg"
+            ),
+            Self::Open { file, reason } => {
+                write!(formatter, "cannot open {}: {reason}", file.display())
+            }
+            Self::Decode {
+                file,
+                decoder,
+                frame,
+                reason,
+            } => write!(
+                formatter,
+                "{decoder} cannot decode frame {frame} of {}: {reason}",
+                file.display()
             ),
             Self::Io { action, source } => write!(formatter, "{action} failed: {source}"),
             Self::Plugin(error) => write!(formatter, "{error}"),

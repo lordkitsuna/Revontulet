@@ -6,6 +6,7 @@ use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Result;
 use revontulet_api::internals;
+use revontulet_api::internals::Maker;
 
 /// All clips that an output is made from, each listed once.
 #[derive(Debug)]
@@ -50,6 +51,15 @@ impl Graph {
             current += 1;
         }
         Ok(Self { nodes })
+    }
+
+    /// The nodes whose frames come from a source.
+    pub(crate) fn sources(&self) -> impl Iterator<Item = usize> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| matches!(internals::maker(&node.clip), Maker::Source(_)))
+            .map(|(position, _)| position)
     }
 
     pub(crate) fn clip(&self, node: usize) -> &Clip {
