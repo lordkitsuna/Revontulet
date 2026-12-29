@@ -47,6 +47,23 @@ Differences from the originals, on purpose:
 - They look at most 6 frames to each side, because a shader reads 14 pictures.
 - TTempSmooth's guide clip and scene detection are missing.
 
+## The sharpening plugin
+
+`plugins/sharpen` has `contrast_adaptive_sharpen`, after CAS (MIT), and
+`warp_sharp`, after aWarpSharp2 (ISC).
+
+On 2026-12-29, on a pattern with noise in 8 and 10 bits, 4:2:0 with chroma on the
+left: equal to the originals' plain C++ code. That covers three strengths of CAS,
+and both blurs of aWarpSharp2 at two depths each.
+
+Differences from the originals, on purpose:
+
+- Both take floats, and `warp_sharp` does not round between steps there.
+- `warp_sharp` knows every chroma location, and takes it from the frame. For
+  chroma in the centre of 4:2:0, the original rounds the edge mask twice, this
+  plugin once.
+- A second clip with an edge mask, and a picture four times as large, are missing.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).
@@ -110,6 +127,15 @@ The same with the smoothing plugin:
 | `median(2)` | 31 | 3.0 |
 | `median(7)` | 146 | 34 |
 | `bilateral(1.5, 5)` | 47 | 3.5 |
+
+And with the sharpening plugin:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 3.0 | 3.0 |
+| `contrast_adaptive_sharpen(0.5)` | 4.3 | 3.3 |
+| `warp_sharp`, chroma with its own edges | 55 | 3.4 |
+| the same with three narrow blurs | 39 | 3.4 |
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24
