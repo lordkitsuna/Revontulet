@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/lordkitsuna/Revontulet"
+publish = false
+
+[workspace.dependencies]
+revontulet-api = { path = "crates/revontulet-api" }
+revontulet-engine = { path = "crates/revontulet-engine" }
+
+[workspace.lints.rust]
+# "deny" only so that revontulet-vulkan can allow one module (ADR 0002). Every
+# other crate has #![forbid(unsafe_code)], checked by scripts/check_layers.py.
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+large_futures = "warn"
+wildcard_imports = "warn"
+enum_glob_use = "warn"
+ptr_arg = "warn"
+redundant_clone = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+unwrap_used = "warn"
+unnecessary_unwrap = "warn"
+manual_let_else = "warn"
+missing_panics_doc = "warn"
+missing_assert_message = "warn"
+disallowed_methods = "warn"
+should_implement_trait = "warn"
+derivable_impls = "warn"
+expl_impl_clone_on_copy = "warn"
+new_without_default = "warn"
+len_without_is_empty = "warn"
+wrong_self_convention = "warn"
+new_ret_no_self = "warn"
+return_self_not_must_use = "warn"
+undocumented_unsafe_blocks = "warn"
+needless_for_each = "warn"

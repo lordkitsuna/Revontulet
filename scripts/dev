@@ -1,0 +1,18 @@
+#!/bin/sh
+# Runs a command with the Rust toolchain in Docker, for machines without one:
+#   scripts/dev cargo test --workspace
+# Build output and downloads live in the Docker volume revontulet-cache.
+# To update the toolchain, remove the image revontulet-dev and run this again.
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+OWNER="$(id -u):$(id -g)"
+if ! docker image inspect revontulet-dev >/dev/null 2>&1; then
+    docker build --pull -t revontulet-dev "$ROOT/scripts/dev-image"
+fi
+docker run --rm --mount type=volume,source=revontulet-cache,target=/cache revontulet-dev \
+    sh -c "mkdir -p /cache/home /cache/cargo /cache/target && chown $OWNER /cache /cache/home /cache/cargo /cache/target"
+exec docker run --rm --user "$OWNER" \
+    --mount "type=bind,source=$ROOT,target=/work" \
+    --mount type=volume,source=revontulet-cache,target=/cache \
+    -e HOME=/cache/home -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR=/cache/target \
+    -w /work revontulet-dev "$@"

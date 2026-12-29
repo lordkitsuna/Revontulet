@@ -1,0 +1,12 @@
+[package]
+name = "revontulet"
+description = "What scripts import: the public API, sources, filters and Y4M output"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+# What the maintainer has approved. An agent changes this file only after an
+# explicit yes, and says so in the commit message.
+
+[dependencies]
+approved = []
+
+# Uses of unsafe code per file.
+[unsafe.approved]
+
+# Shared lints this project sets differently.
+[lints.unsafe_code]
+level = "deny"
+reason = "revontulet-vulkan needs one module of unsafe code; every other crate forbids it itself (ADR 0002)"
