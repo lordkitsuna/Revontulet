@@ -15,6 +15,13 @@ to run, and `docs/decisions/` records why things are the way they are.
 Without Rust installed, `scripts/dev cargo test --workspace` runs any command in
 Docker instead.
 
+## Reports wanted
+
+Decoding on the GPU is tested on AMD cards with Mesa's RADV driver only. With
+another GPU, please run
+`cargo run --release -p revontulet --example check_decoding` and open an issue
+with what it prints. It names the GPU and its driver, but no files of yours.
+
 ## How AI is used
 
 The code is written by an AI agent (Claude) under the maintainer's direction.
