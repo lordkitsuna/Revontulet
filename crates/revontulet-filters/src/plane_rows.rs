@@ -26,6 +26,16 @@ pub(crate) enum PlaneKind {
 }
 
 impl Coding {
+    /// The number that stands for 0.
+    pub(crate) fn offset(&self) -> f32 {
+        self.offset
+    }
+
+    /// How far the numbers for 0 and 1 are apart.
+    pub(crate) fn span(&self) -> f32 {
+        self.span
+    }
+
     /// The numbers as they are.
     pub(crate) fn plain(sample: SampleFormat) -> Self {
         Self {

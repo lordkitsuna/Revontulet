@@ -1,5 +1,7 @@
 //! Hiding the steps between integer values.
 
+use std::sync::Arc;
+
 use revontulet_api::SampleFormat;
 
 use crate::resampler::PLAIN_ROUNDING;
@@ -21,13 +23,19 @@ impl Dither {
     /// What to add to the samples of row `y`, repeating along the row.
     pub(crate) fn row(self, sample: SampleFormat, y: usize) -> [f32; 8] {
         let mut row = PLAIN_ROUNDING;
-        if self == Self::Ordered && sample != SampleFormat::U16 {
+        let is_exact = matches!(sample, SampleFormat::U16 | SampleFormat::F32);
+        if self == Self::Ordered && !is_exact {
             for (x, value) in row.iter_mut().enumerate() {
                 // From just above -0.5 to just below 0.5.
                 *value = (f32::from(rank(x, y % 8)) + 0.5) / 64.0 - 0.5;
             }
         }
         row
+    }
+
+    /// What to add to each square of 8x8 samples, row by row.
+    pub(crate) fn square(self, sample: SampleFormat) -> Arc<[f32]> {
+        (0..8).flat_map(|y| self.row(sample, y)).collect()
     }
 }
 

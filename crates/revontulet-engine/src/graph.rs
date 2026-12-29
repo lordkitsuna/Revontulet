@@ -16,14 +16,22 @@ pub struct Graph {
     nodes: Vec<Node>,
 }
 
+/// What a filter does if there is a GPU.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GpuRole {
+    /// It works on the CPU, or is a source.
+    None,
+    /// It hands on frames wherever they are.
+    PassesFramesOn,
+    Works,
+}
+
 #[derive(Debug)]
 struct Node {
     clip: Clip,
     /// Positions of the inputs in the graph's list.
     inputs: Vec<usize>,
-    /// Whether its filter offers to work on the GPU.
-    is_for_gpu: bool,
-    /// Whether such a filter reads its frames.
+    gpu_role: GpuRole,
     is_read_on_gpu: bool,
 }
 
@@ -74,28 +82,37 @@ impl Graph {
     /// [`Error::InFilter`] if a filter panics.
     pub(crate) fn find_gpu_filters(&mut self) -> Result<()> {
         for node in &mut self.nodes {
-            node.is_for_gpu = filter_call::has_gpu(&node.clip)?;
+            node.gpu_role = filter_call::gpu_role(&node.clip)?;
         }
-        let readers = self.nodes.iter().filter(|node| node.is_for_gpu);
-        let read: Vec<usize> = readers.flat_map(|node| node.inputs.clone()).collect();
-        for node in read {
-            self.nodes[node].is_read_on_gpu = true;
+        let works = |&node: &usize| self.nodes[node].gpu_role == GpuRole::Works;
+        let mut readers: Vec<usize> = (0..self.nodes.len()).filter(works).collect();
+        while let Some(reader) = readers.pop() {
+            for input in self.nodes[reader].inputs.clone() {
+                let input_node = &mut self.nodes[input];
+                let is_new = !std::mem::replace(&mut input_node.is_read_on_gpu, true);
+                if is_new && input_node.gpu_role == GpuRole::PassesFramesOn {
+                    readers.push(input);
+                }
+            }
         }
         Ok(())
     }
 
-    /// Whether the node's filter works on the GPU, if the render has one.
-    pub(crate) fn is_for_gpu(&self, node: usize) -> bool {
-        self.nodes[node].is_for_gpu
-    }
-
-    /// Whether a filter that works on the GPU reads the node's frames.
-    pub(crate) fn is_read_on_gpu(&self, node: usize) -> bool {
-        self.nodes[node].is_read_on_gpu
+    /// What the node's filter does if the render has a GPU.
+    pub(crate) fn gpu_role(&self, node: usize) -> GpuRole {
+        self.nodes[node].gpu_role
     }
 
     pub(crate) fn has_gpu_filter(&self) -> bool {
-        self.nodes.iter().any(|node| node.is_for_gpu)
+        self.nodes
+            .iter()
+            .any(|node| node.gpu_role == GpuRole::Works)
+    }
+
+    /// Whether a filter that works on the GPU reads the node's frames, maybe
+    /// through others that pass them on.
+    pub(crate) fn is_read_on_gpu(&self, node: usize) -> bool {
+        self.nodes[node].is_read_on_gpu
     }
 
     pub(crate) fn clip(&self, node: usize) -> &Clip {
@@ -130,7 +147,7 @@ impl Node {
         Ok(Self {
             clip: clip.clone(),
             inputs: Vec::new(),
-            is_for_gpu: false,
+            gpu_role: GpuRole::None,
             is_read_on_gpu: false,
         })
     }

@@ -6,8 +6,10 @@ mod conversion;
 mod converter;
 mod curve;
 mod dither;
+mod gpu_converter;
 mod matrix;
 mod primaries;
+mod step_shader;
 
 pub use conversion::Conversion;
 pub use dither::Dither;

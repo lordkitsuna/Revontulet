@@ -23,6 +23,13 @@ pub trait GpuFilter: Send + Sync {
     /// # Errors
     /// Whatever stops the filter from making the frame.
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork>;
+
+    /// Whether all its work is [`GpuWork::same`], as when it picks frames or
+    /// changes their properties. Such a filter takes frames wherever they are,
+    /// and is no reason to use a GPU. The answer must not change.
+    fn only_passes_frames_on(&self) -> bool {
+        false
+    }
 }
 
 /// The input frames that a filter asked for, on the GPU.

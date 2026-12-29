@@ -8,8 +8,10 @@ use std::sync::Arc;
 
 use revontulet::Clip;
 use revontulet::ClipInfo;
+use revontulet::ColourDescription;
 use revontulet::Error;
 use revontulet::Filter;
+use revontulet::FiltersExt;
 use revontulet::Frame;
 use revontulet::GpuFilter;
 use revontulet::GpuInputs;
@@ -171,6 +173,8 @@ fn clips_decode_exactly_for_filters_on_the_gpu() {
     }
     for name in names {
         let clip = common::open(name, &settings);
+        // It is not in the way.
+        let clip = clip.set_colour(ColourDescription::default());
         let filter = Unchanged {
             output: clip.info().clone(),
         };

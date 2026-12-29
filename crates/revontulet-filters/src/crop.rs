@@ -10,6 +10,11 @@ use revontulet_api::FieldOrder;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
 use revontulet_api::FrameMut;
+use revontulet_api::GpuFilter;
+use revontulet_api::GpuInputs;
+use revontulet_api::GpuPass;
+use revontulet_api::GpuShader;
+use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
 use revontulet_api::RenderContext;
 use revontulet_api::Requests;
@@ -21,6 +26,13 @@ use crate::chroma_grid;
 use crate::frame_range;
 
 const NAME: &str = "crop";
+
+/// Takes the samples from further right and down.
+const SHADER: &str = "
+fn pixel(at: vec2<i32>) -> f32 {
+    return source(at + vec2(i32(left()), i32(top())));
+}
+";
 
 pub(crate) fn crop(
     clip: Clip,
@@ -39,6 +51,10 @@ pub(crate) fn crop(
         output,
         left: columns.start,
         top: rows.start,
+        shader: GpuShader::new(SHADER)
+            .source("source")
+            .number("left")
+            .number("top"),
     };
     Ok(Clip::from_filter(vec![clip], filter))
 }
@@ -64,6 +80,7 @@ struct Crop {
     output: ClipInfo,
     left: usize,
     top: usize,
+    shader: GpuShader,
 }
 
 impl Crop {
@@ -90,13 +107,18 @@ impl Crop {
         }
     }
 
-    fn copy<T: Sample>(&self, source: &Frame, output: &mut FrameMut) -> Result<()> {
+    /// The first column and row to keep of a plane.
+    fn corner(&self, plane: usize) -> (usize, usize) {
+        if plane == 0 {
+            return (self.left, self.top);
+        }
         let step = chroma_grid::subsampling(self.output.layout);
+        (self.left / step.width, self.top / step.height)
+    }
+
+    fn copy<T: Sample>(&self, source: &Frame, output: &mut FrameMut) -> Result<()> {
         for plane in 0..self.output.plane_count() {
-            let (left, top) = match plane {
-                0 => (self.left, self.top),
-                _ => (self.left / step.width, self.top / step.height),
-            };
+            let (left, top) = self.corner(plane);
             let rows = source.rows::<T>(plane)?.skip(top);
             for (to, from) in output.rows_mut::<T>(plane)?.zip(rows) {
                 to.copy_from_slice(&from[left..left + to.len()]);
@@ -129,5 +151,27 @@ impl Filter for Crop {
             _ => self.copy::<u16>(source, &mut output)?,
         }
         Ok(output.finish())
+    }
+
+    fn gpu(&self) -> Option<&dyn GpuFilter> {
+        Some(self)
+    }
+}
+
+impl GpuFilter for Crop {
+    fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
+        let source = inputs.get(0, n)?;
+        let mut properties = source.properties().clone();
+        properties.field_order = self.field_order(properties.field_order)?;
+        let mut work = GpuWork::new(properties);
+        for plane in 0..self.output.plane_count() {
+            let (left, top) = self.corner(plane);
+            let pass = GpuPass::new(&self.shader, &GpuWork::output(plane))
+                .read(&source.plane(plane))
+                .number(left as f32)
+                .number(top as f32);
+            work.run(pass);
+        }
+        Ok(work)
     }
 }

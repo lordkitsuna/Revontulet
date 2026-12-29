@@ -34,6 +34,16 @@ fn render(clip: &Clip, n: usize) -> Frame {
     revontulet_testkit::render_frame(clip, n).expect("the frame renders")
 }
 
+/// The same, after checking that the GPU does the same.
+fn render_on_both(clip: &Clip, n: usize) -> Frame {
+    let tolerance = match clip.info().sample {
+        SampleFormat::F32 => 1.0 / 16_384.0,
+        _ => 1.0,
+    };
+    revontulet_testkit::check_gpu(clip, tolerance);
+    render(clip, n)
+}
+
 /// The reason why frame 0 fails.
 fn failure(clip: &Clip) -> String {
     let error = revontulet_testkit::render_frame(clip, 0).expect_err("the frame must fail");
@@ -116,7 +126,7 @@ fn crop_cuts_every_plane_at_the_same_place() {
     let clip = generated(SampleFormat::U8, PlaneLayout::Yuv420);
     let cropped = clip.clone().crop(4..10, 2..).expect("the edges are even");
     assert_eq!((cropped.info().width, cropped.info().height), (6, 10));
-    let (whole, part) = (render(&clip, 1), render(&cropped, 1));
+    let (whole, part) = (render(&clip, 1), render_on_both(&cropped, 1));
     assert_eq!(whole.properties(), part.properties());
     for (number, left, top, width) in [(0, 4, 2, 6), (1, 2, 1, 3), (2, 2, 1, 3)] {
         let expected: Vec<Vec<u8>> = plane::<u8>(&whole, number)[top..]
@@ -136,7 +146,7 @@ fn crop_does_not_cut_through_chroma() {
         revontulet_testkit::generated_clip(info(SampleFormat::U8, PlaneLayout::Yuv420, 15, 11));
     let cropped = clip.crop(2.., 4..).expect("odd edges may stay");
     assert_eq!((cropped.info().width, cropped.info().height), (13, 7));
-    render(&cropped, 0);
+    render_on_both(&cropped, 0);
 }
 
 #[test]
@@ -191,7 +201,7 @@ fn resize_keeps_flat_pictures_flat_in_every_format() {
             let kernel = ResizeKernel::Lanczos { taps: 3 };
             for (width, height) in [(17, 50), (1, 1), (100, 21)] {
                 let resized = clip.clone().resize(width, height, kernel);
-                let frame = render(&resized.expect("the size is valid"), 0);
+                let frame = render_on_both(&resized.expect("the size is valid"), 0);
                 assert_eq!(frame.properties(), &properties);
                 assert_eq!((frame.shape().width, frame.shape().height), (width, height));
                 for number in 0..3 {
@@ -243,7 +253,10 @@ fn resize_keeps_chroma_in_place() {
             let resized =
                 clip.clone()
                     .resize(usize::from(size), usize::from(size), ResizeKernel::Spline36);
-            let frame = render(&resized.expect("the size is valid"), 0);
+            let resized = resized.expect("the size is valid");
+            // Relative to values in the hundreds.
+            revontulet_testkit::check_gpu(&resized, 0.01);
+            let frame = revontulet_testkit::render_frame(&resized, 0).expect("it renders");
             let scale = 64.0 / f32::from(size);
             for number in 0..3 {
                 let rows = plane::<f32>(&frame, number);
@@ -286,4 +299,63 @@ fn resize_does_not_guess() {
     let shorter = clip.clone().resize(16, 6, kernel).expect("a valid size");
     assert!(failure(&shorter).contains("interlaced"), "two moments");
     render(&clip.resize(8, 12, kernel).expect("a valid size"), 0);
+}
+
+/// Sharp edges everywhere, in every format and with every kernel.
+#[test]
+fn the_gpu_crops_and_resizes_the_same() {
+    let kernels = [
+        ResizeKernel::Point,
+        ResizeKernel::Bilinear,
+        ResizeKernel::Bicubic { b: 0.0, c: 0.5 },
+        ResizeKernel::Lanczos { taps: 4 },
+        ResizeKernel::Spline36,
+    ];
+    let samples = [
+        SampleFormat::U8,
+        SampleFormat::U10,
+        SampleFormat::U12,
+        SampleFormat::U16,
+        SampleFormat::F32,
+    ];
+    let layouts = [
+        PlaneLayout::Grey,
+        PlaneLayout::Yuv420,
+        PlaneLayout::Yuv422,
+        PlaneLayout::Yuv444,
+        PlaneLayout::Rgb,
+    ];
+    let mut properties = FrameProperties::default();
+    properties.colour.chroma_location = ChromaLocation::Left;
+    for (sample, layout) in samples.into_iter().zip(layouts) {
+        let shape = FrameShape::new(sample, layout, 61, 47);
+        let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
+        let max = sample.max_value().map_or(1.0, f32::from);
+        let clip = revontulet_testkit::painted_clip(info, properties.clone(), move |at| {
+            let mixed = (at.x * 7919 + at.y * 104_729 + at.plane * 31) % 1009;
+            (mixed as f32 / 1008.0 * max).floor()
+        });
+        for kernel in kernels {
+            for (width, height) in [(61, 90), (30, 47), (100, 100), (13, 9), (90, 20)] {
+                let resized = clip.clone().resize(width, height, kernel);
+                render_on_both(&resized.expect("a valid size"), 0);
+            }
+        }
+        let cropped = clip.crop(2..58, 4..).expect("the edges are even");
+        render_on_both(&cropped, 0);
+    }
+}
+
+/// Filters that hand frames on do so on the GPU as well.
+#[test]
+fn frames_stay_on_the_gpu_between_filters() {
+    let clip = generated(SampleFormat::U8, PlaneLayout::Yuv420);
+    let mut colour = ColourDescription::default();
+    colour.chroma_location = ChromaLocation::Left;
+    let cropped = clip.crop(2.., ..).expect("the edge is even");
+    let first = cropped.clone().trim(..4).expect("they exist");
+    let joined = first.splice([cropped.trim(6..).expect("they exist")]);
+    let coloured = joined.expect("the same format").set_colour(colour);
+    let resized = coloured.resize(20, 20, ResizeKernel::Bilinear);
+    render_on_both(&resized.expect("a valid size"), 7);
 }

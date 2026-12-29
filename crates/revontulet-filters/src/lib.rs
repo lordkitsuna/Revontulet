@@ -7,6 +7,7 @@ mod convert;
 mod crop;
 mod filters_ext;
 mod frame_range;
+mod gpu_resampler;
 mod plane_rows;
 mod resampler;
 mod resize;

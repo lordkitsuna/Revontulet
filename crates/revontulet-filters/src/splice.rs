@@ -5,6 +5,10 @@ use revontulet_api::ClipInfo;
 use revontulet_api::Error;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
+use revontulet_api::FrameProperties;
+use revontulet_api::GpuFilter;
+use revontulet_api::GpuInputs;
+use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
 use revontulet_api::Rational;
 use revontulet_api::RenderContext;
@@ -59,6 +63,14 @@ impl Splice {
         let input = self.starts.partition_point(|start| *start <= n) - 1;
         (input, n - self.starts[input])
     }
+
+    /// The properties of output frame `n`, which has those of `source` now.
+    fn properties(&self, n: usize, source: &FrameProperties) -> FrameProperties {
+        let mut properties = source.clone();
+        // The inputs' own times would overlap or jump.
+        properties.timestamp = self.output.frame_rate.and_then(|rate| time_of(n, rate));
+        properties
+    }
 }
 
 impl Filter for Splice {
@@ -78,10 +90,26 @@ impl Filter for Splice {
     fn render(&self, n: usize, inputs: &Inputs, _context: &RenderContext<'_>) -> Result<Frame> {
         let (input, frame) = self.locate(n);
         let source = inputs.get(input, frame)?;
-        let mut properties = source.properties().clone();
-        // The inputs' own times would overlap or jump.
-        properties.timestamp = self.output.frame_rate.and_then(|rate| time_of(n, rate));
-        Ok(source.with_properties(properties))
+        Ok(source.with_properties(self.properties(n, source.properties())))
+    }
+
+    fn gpu(&self) -> Option<&dyn GpuFilter> {
+        Some(self)
+    }
+}
+
+impl GpuFilter for Splice {
+    fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
+        let (input, frame) = self.locate(n);
+        let source = inputs.get(input, frame)?;
+        Ok(GpuWork::same(
+            &source,
+            self.properties(n, source.properties()),
+        ))
+    }
+
+    fn only_passes_frames_on(&self) -> bool {
+        true
     }
 }
 

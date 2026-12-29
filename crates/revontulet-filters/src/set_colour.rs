@@ -8,6 +8,10 @@ use revontulet_api::ColourPrimaries;
 use revontulet_api::ColourRange;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
+use revontulet_api::FrameProperties;
+use revontulet_api::GpuFilter;
+use revontulet_api::GpuInputs;
+use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
 use revontulet_api::MatrixCoefficients;
 use revontulet_api::RenderContext;
@@ -46,6 +50,14 @@ struct SetColour {
     colour: ColourDescription,
 }
 
+impl SetColour {
+    fn properties(&self, source: &FrameProperties) -> FrameProperties {
+        let mut properties = source.clone();
+        properties.colour = merge(properties.colour, self.colour);
+        properties
+    }
+}
+
 impl Filter for SetColour {
     fn name(&self) -> &'static str {
         "set_colour"
@@ -61,8 +73,21 @@ impl Filter for SetColour {
 
     fn render(&self, n: usize, inputs: &Inputs, _context: &RenderContext<'_>) -> Result<Frame> {
         let source = inputs.get(0, n)?;
-        let mut properties = source.properties().clone();
-        properties.colour = merge(properties.colour, self.colour);
-        Ok(source.with_properties(properties))
+        Ok(source.with_properties(self.properties(source.properties())))
+    }
+
+    fn gpu(&self) -> Option<&dyn GpuFilter> {
+        Some(self)
+    }
+}
+
+impl GpuFilter for SetColour {
+    fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
+        let source = inputs.get(0, n)?;
+        Ok(GpuWork::same(&source, self.properties(source.properties())))
+    }
+
+    fn only_passes_frames_on(&self) -> bool {
+        true
     }
 }

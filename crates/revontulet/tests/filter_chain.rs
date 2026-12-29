@@ -10,6 +10,7 @@ use revontulet::ColourDescription;
 use revontulet::Conversion;
 use revontulet::FiltersExt;
 use revontulet::FrameShape;
+use revontulet::GpuUse;
 use revontulet::MatrixCoefficients;
 use revontulet::PlaneLayout;
 use revontulet::Rational;
@@ -18,6 +19,7 @@ use revontulet::ResizeKernel;
 use revontulet::Result;
 use revontulet::SampleFormat;
 use revontulet::WriteY4mExt;
+use revontulet_engine::Output;
 
 fn chain() -> Result<Clip> {
     let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Yuv420, 64, 48);
@@ -60,4 +62,19 @@ fn threads_and_cache_do_not_change_the_output() {
     assert_eq!(outputs[0].len(), header.len() + 15 * frame);
     assert!(outputs[0] == outputs[1], "one thread gives another output");
     assert!(outputs[0] == outputs[2], "no cache gives another output");
+}
+
+/// Requiring the GPU would fail without one, if anything here asked for it.
+#[test]
+fn filters_that_pass_frames_on_need_no_gpu() {
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 16, 16);
+    let info = ClipInfo::try_new(shape, 10).expect("a valid clip");
+    let clip = revontulet_testkit::generated_clip(info);
+    let clip = clip.set_colour(ColourDescription::default());
+    let clip = clip.trim(2..).expect("the frames exist");
+    let mut settings = RenderSettings::default();
+    settings.gpu = GpuUse::Required;
+    let output = Output::start(&clip, vec![0, 5], &settings).expect("the graph is valid");
+    assert!(output.gpu_memory().is_none(), "it does not use the GPU");
+    assert!(output.flatten().count() == 2, "both frames come out");
 }

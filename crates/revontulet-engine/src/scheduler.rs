@@ -28,6 +28,7 @@ use crate::cache::Cache;
 use crate::filter_call;
 use crate::gpu::Gpu;
 use crate::gpu::transfer;
+use crate::graph::GpuRole;
 use crate::graph::Graph;
 use crate::main_memory_output;
 use crate::sync::Condvar;
@@ -324,7 +325,7 @@ impl Scheduler {
         let inputs = inputs.unwrap_or_else(|| internals::new_inputs(clip));
         // `None` if the filter works on the CPU, which reads main memory.
         let gpu = self.gpu.as_ref();
-        let on_gpu = gpu.filter(|_| self.graph.is_for_gpu(key.node));
+        let on_gpu = gpu.filter(|_| self.graph.gpu_role(key.node) != GpuRole::None);
         if on_gpu.is_none()
             && let Err(error) = transfer::to_main_memory(internals::frames(&inputs), &self.memory)
         {

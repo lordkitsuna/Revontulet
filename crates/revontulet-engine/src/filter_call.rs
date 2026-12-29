@@ -20,6 +20,8 @@ use revontulet_api::internals::FrameRequest;
 use revontulet_api::internals::Maker;
 use revontulet_api::internals::MemoryUse;
 
+use crate::graph::GpuRole;
+
 /// The input frames that frame `n` of `clip` needs first.
 ///
 /// # Errors
@@ -71,15 +73,19 @@ pub fn render(clip: &Clip, n: usize, inputs: &Inputs, memory: &Arc<MemoryUse>) -
     })
 }
 
-/// Whether the filter of `clip` offers to work on the GPU.
+/// What the filter of `clip` offers to do if there is a GPU.
 ///
 /// # Errors
 /// [`Error::InFilter`] if it panics.
-pub(crate) fn has_gpu(clip: &Clip) -> Result<bool> {
+pub(crate) fn gpu_role(clip: &Clip) -> Result<GpuRole> {
     guarded(clip, 0, || {
-        Ok(match internals::maker(clip) {
-            Maker::Filter(filter) => filter.gpu().is_some(),
-            Maker::Source(_) => false,
+        let Maker::Filter(filter) = internals::maker(clip) else {
+            return Ok(GpuRole::None);
+        };
+        Ok(match filter.gpu() {
+            None => GpuRole::None,
+            Some(filter) if filter.only_passes_frames_on() => GpuRole::PassesFramesOn,
+            Some(_) => GpuRole::Works,
         })
     })
 }

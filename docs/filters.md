@@ -24,7 +24,7 @@ of a fractal with noise, without dithering:
 
 ## On the GPU
 
-`nl_means` works on the GPU where there is one (decisions 0015 and 0016).
+All filters work on the GPU where there is one (decisions 0015 to 0017).
 `RenderSettings::gpu` switches that off, or makes it a must. To add a GPU version
 to a filter:
 
@@ -34,6 +34,13 @@ to a filter:
 
 Video that Vulkan decodes goes to such filters without passing through main
 memory. On the Radeon that saves 0.3 to 0.5 ms per 1080p frame.
+
+The GPU's results may differ from the CPU's by one step, or by up to 4 of 65,535
+in 16 bits after a curve.
+
+A `convert` that changes colours needs 16 bytes per pixel in one piece. Vulkan lets
+a GPU limit that to 128 MiB, which 4096x2160 exceeds: rendering fails there, and
+`GpuUse::Off` helps. Desktop GPUs allow much more.
 
 Tests skip this without a GPU. `REVONTULET_REQUIRE_GPU=1` makes them fail instead,
 and `REVONTULET_SOFTWARE_GPU=1` lets them use Mesa's software driver, lavapipe.
@@ -50,9 +57,23 @@ and `REVONTULET_SOFTWARE_GPU=1` lets them use Mesa's software driver, lavapipe.
 | `convert` to BT.2020 through light, 10 bits | 170 |
 | `nl_means` with default settings | 1250 |
 
-On a Radeon RX 6800 XT, `nl_means` with default settings takes 12 ms per frame,
-uploading and downloading included. The 24 threads of a Ryzen 9 7900X3D together
-take 43 ms.
+With decoding, on a Ryzen 9 7900X3D with 24 threads and a Radeon RX 6800 XT,
+milliseconds per frame:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 3.0 | 3.0 |
+| `crop` to 800 rows | 3.0 | 2.7 |
+| `resize` to 854x480, Spline36 | 3.1 | 2.8 |
+| `resize` to 3840x2160, Spline36 | 3.9 | 3.0 |
+| `convert` to 10-bit 4:4:4 | 3.1 | 2.9 |
+| `convert` to the matrix of BT.601 | 3.1 | 2.9 |
+| `convert` to BT.2020 through light, 10 bits | 7.6 | 3.0 |
+| `crop`, 16 bits, `nl_means`, `resize`, 10 bits | 35.6 | 12.4 |
+
+Decoding is the limit in most of these. On that Radeon, `nl_means` with default
+settings takes 12 ms per frame, uploading and downloading included. The 24
+threads together take 43 ms.
 
 Frames are made in parallel, so a machine with many cores hides much of this.
 The curves (`powf`) and the patch comparisons are where time could be saved.

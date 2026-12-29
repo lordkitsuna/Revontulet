@@ -1,6 +1,7 @@
 //! Moving a plane from one grid of samples to another.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use revontulet_api::Frame;
 use revontulet_api::FrameMut;
@@ -107,6 +108,24 @@ impl Weights {
 
     pub(crate) fn is_identity(&self) -> bool {
         self.is_identity
+    }
+
+    pub(crate) fn output_count(&self) -> usize {
+        self.first.len()
+    }
+
+    pub(crate) fn taps(&self) -> usize {
+        self.taps
+    }
+
+    /// For each output sample, its first input sample and then its weights.
+    pub(crate) fn table(&self) -> Arc<[f32]> {
+        let mut table = Vec::with_capacity(self.first.len() * (self.taps + 1));
+        for (n, &first) in self.first.iter().enumerate() {
+            table.push(first as f32);
+            table.extend_from_slice(self.of(n));
+        }
+        table.into()
     }
 
     fn of(&self, n: usize) -> &[f32] {

@@ -51,8 +51,20 @@ fn flat(
     clip(sample, layout, colour, move |at| values[at.plane])
 }
 
+/// How far the GPU may be off: one step, or as much in floats.
+fn gpu_tolerance(sample: SampleFormat) -> f32 {
+    match sample {
+        SampleFormat::F32 => 1.0 / 16_384.0,
+        // Curves have less precision than 16 bits.
+        SampleFormat::U16 => 4.0,
+        _ => 1.0,
+    }
+}
+
+/// Converts the first frame, and checks that the GPU does the same.
 fn convert(clip: &Clip, conversion: &Conversion) -> Frame {
     let converted = clip.clone().convert(conversion).expect("it is supported");
+    revontulet_testkit::check_gpu(&converted, gpu_tolerance(converted.info().sample));
     revontulet_testkit::render_frame(&converted, 0).expect("the frame renders")
 }
 
@@ -587,5 +599,32 @@ fn floats_that_are_no_numbers_become_black() {
     for (value, expected) in [(f32::NAN, 0.0), (-9.0, 0.0), (f32::INFINITY, 255.0)] {
         let clip = flat(SampleFormat::F32, PlaneLayout::Grey, hd(), [value; 3]);
         assert_eq!(colour_of(&convert(&clip, &conversion), 0.0), [expected]);
+    }
+}
+
+/// Each curve and its inverse, also for values below 0 and above 1.
+#[test]
+fn the_gpu_follows_every_curve() {
+    for transfer in [
+        TransferFunction::Bt709,
+        TransferFunction::Srgb,
+        TransferFunction::Smpte240M,
+        TransferFunction::Gamma22,
+        TransferFunction::Gamma28,
+        TransferFunction::Pq,
+        TransferFunction::Hlg,
+    ] {
+        let mut colour = hd();
+        colour.transfer = transfer;
+        colour.primaries = ColourPrimaries::Bt2020;
+        colour.matrix = MatrixCoefficients::Identity;
+        let ramp = |at: Position| match at.x {
+            0 => f32::NAN,
+            x => (at.y * 32 + x + at.plane * 5) as f32 / 256.0 - 0.5,
+        };
+        let clip = clip(SampleFormat::F32, PlaneLayout::Rgb, colour, ramp);
+        let mut conversion = Conversion::default();
+        conversion.colour.primaries = ColourPrimaries::Bt709;
+        convert(&clip, &conversion);
     }
 }

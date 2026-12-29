@@ -20,15 +20,15 @@ pub(crate) enum Curve {
     Hlg,
 }
 
-const PQ_M1: f32 = 2610.0 / 16_384.0;
-const PQ_M2: f32 = 2523.0 / 32.0;
-const PQ_C1: f32 = 3424.0 / 4096.0;
-const PQ_C2: f32 = 2413.0 / 128.0;
-const PQ_C3: f32 = 2392.0 / 128.0;
+pub(crate) const PQ_M1: f32 = 2610.0 / 16_384.0;
+pub(crate) const PQ_M2: f32 = 2523.0 / 32.0;
+pub(crate) const PQ_C1: f32 = 3424.0 / 4096.0;
+pub(crate) const PQ_C2: f32 = 2413.0 / 128.0;
+pub(crate) const PQ_C3: f32 = 2392.0 / 128.0;
 
-const HLG_A: f32 = 0.178_832_77;
-const HLG_B: f32 = 0.284_668_92;
-const HLG_C: f32 = 0.559_910_7;
+pub(crate) const HLG_A: f32 = 0.178_832_77;
+pub(crate) const HLG_B: f32 = 0.284_668_92;
+pub(crate) const HLG_C: f32 = 0.559_910_7;
 
 impl Curve {
     /// `None` if the function is not supported.
@@ -90,7 +90,9 @@ impl Curve {
             }
             Self::Pq => {
                 // The formula has no result for values well above 1.
-                let power = x.min(1.0).powf(1.0 / PQ_M2);
+                // What is not a number becomes 0 in the next step.
+                let x = if x > 1.0 { 1.0 } else { x };
+                let power = x.powf(1.0 / PQ_M2);
                 let above = (power - PQ_C1).max(0.0);
                 (above / (PQ_C2 - PQ_C3 * power)).powf(1.0 / PQ_M1)
             }
