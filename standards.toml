@@ -20,6 +20,9 @@ approved = [
     "rust_h264",
     "rusty_vp9",
     "vp8-decoder",
+    # Checks and translates the shaders of GPU filters, for revontulet-vulkan
+    # (approved 2026-12-29 with the 20 crates it builds, decision 0015).
+    "naga",
 ]
 
 # Uses of unsafe code per file: the `vulkan` module of revontulet-vulkan and the
@@ -28,8 +31,11 @@ approved = [
 [unsafe.approved]
 "crates/revontulet-vulkan/src/lib.rs" = 1
 "crates/revontulet-vulkan/src/vulkan/av1_session_parameters.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/compute_queue.rs" = 8
+"crates/revontulet-vulkan/src/vulkan/compute_shader.rs" = 6
 "crates/revontulet-vulkan/src/vulkan/decode_limits.rs" = 3
 "crates/revontulet-vulkan/src/vulkan/decode_session.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/descriptor_sets.rs" = 7
 "crates/revontulet-vulkan/src/vulkan/device_choice.rs" = 5
 "crates/revontulet-vulkan/src/vulkan/frame_readback.rs" = 2
 "crates/revontulet-vulkan/src/vulkan/gpu_buffer.rs" = 8
@@ -37,7 +43,9 @@ approved = [
 "crates/revontulet-vulkan/src/vulkan/gpu_memory.rs" = 1
 "crates/revontulet-vulkan/src/vulkan/h265_session_parameters.rs" = 2
 "crates/revontulet-vulkan/src/vulkan/mapped_memory.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/memory_block.rs" = 4
 "crates/revontulet-vulkan/src/vulkan/session_parameters.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/shared_memory.rs" = 2
 "crates/revontulet-vulkan/src/vulkan/std_zeroed.rs" = 52
 "crates/revontulet-vulkan/src/vulkan/submission_ring.rs" = 5
 "crates/revontulet-vulkan/src/vulkan/timeline_semaphore.rs" = 3

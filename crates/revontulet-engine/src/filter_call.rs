@@ -9,6 +9,8 @@ use std::sync::Arc;
 use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Frame;
+use revontulet_api::FrameShape;
+use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
 use revontulet_api::Result;
 use revontulet_api::Source;
@@ -59,7 +61,7 @@ pub fn request_more(clip: &Clip, n: usize, ready: &Inputs) -> Result<Vec<FrameRe
 /// not match its output info.
 pub fn render(clip: &Clip, n: usize, inputs: &Inputs, memory: &Arc<MemoryUse>) -> Result<Frame> {
     guarded(clip, n, || {
-        let context = internals::new_render_context(clip.info(), memory);
+        let context = internals::new_render_context(clip.info(), memory, None);
         let frame = match internals::maker(clip) {
             Maker::Filter(filter) => filter.render(n, inputs, &context)?,
             // The scheduler keeps readers open; this is for simple evaluators.
@@ -69,8 +71,46 @@ pub fn render(clip: &Clip, n: usize, inputs: &Inputs, memory: &Arc<MemoryUse>) -
     })
 }
 
+/// Whether the filter of `clip` offers to work on the GPU.
+///
+/// # Errors
+/// [`Error::InFilter`] if it panics.
+pub(crate) fn has_gpu(clip: &Clip) -> Result<bool> {
+    guarded(clip, 0, || {
+        Ok(match internals::maker(clip) {
+            Maker::Filter(filter) => filter.gpu().is_some(),
+            Maker::Source(_) => false,
+        })
+    })
+}
+
+/// Makes frame `n` of `clip` with the GPU version of its filter. `run` does the
+/// work that it asks for.
+///
+/// # Errors
+/// [`Error::InFilter`] if the filter or the work fails or panics, or the frame
+/// does not match the output info.
+pub(crate) fn render_on_gpu(
+    clip: &Clip,
+    n: usize,
+    inputs: &Inputs,
+    run: impl FnOnce(FrameShape, GpuWork) -> Result<Frame>,
+) -> Result<Frame> {
+    guarded(clip, n, || {
+        let Maker::Filter(filter) = internals::maker(clip) else {
+            unreachable!("a source does not work on the GPU");
+        };
+        let filter = filter.gpu().ok_or_else(|| Error::Gpu {
+            reason: "the filter no longer offers to work there".to_owned(),
+        })?;
+        let work = filter.plan(n, &internals::new_gpu_inputs(inputs))?;
+        check_shape(clip, run(clip.info().shape(), work)?)
+    })
+}
+
 /// Reads frame `n` of a source. Opens `reader` if it is not open yet. New
-/// frames are counted in `memory`.
+/// frames are counted in `memory`, or in `gpu_memory` if there is one and the
+/// source leaves them on the GPU.
 ///
 /// # Errors
 /// [`Error::InFilter`] if the source fails, panics or reads a frame that does
@@ -81,9 +121,10 @@ pub fn read(
     reader: &mut Option<Box<dyn SourceReader>>,
     n: usize,
     memory: &Arc<MemoryUse>,
+    gpu_memory: Option<&Arc<MemoryUse>>,
 ) -> Result<Frame> {
     guarded(clip, n, || {
-        let context = internals::new_render_context(clip.info(), memory);
+        let context = internals::new_render_context(clip.info(), memory, gpu_memory);
         let reader = match reader {
             Some(reader) => reader,
             None => reader.insert(source.open()?),
@@ -101,6 +142,15 @@ fn check_shape(clip: &Clip, frame: Frame) -> Result<Frame> {
     Ok(frame)
 }
 
+/// Adds the filter and frame to an error.
+pub(crate) fn in_filter(clip: &Clip, n: usize, error: Error) -> Error {
+    Error::InFilter {
+        filter: internals::name(clip),
+        frame: n,
+        source: Arc::new(error),
+    }
+}
+
 /// Runs `call` and adds the filter and frame to any error. A panic becomes an
 /// error too, and is recorded in the clip, which cannot be rendered again.
 #[expect(
@@ -108,11 +158,7 @@ fn check_shape(clip: &Clip, frame: Frame) -> Result<Frame> {
     reason = "a broken plugin must not take the program down (docs/decisions/0004)"
 )]
 fn guarded<T>(clip: &Clip, n: usize, call: impl FnOnce() -> Result<T>) -> Result<T> {
-    let in_filter = |error| Error::InFilter {
-        filter: internals::name(clip),
-        frame: n,
-        source: Arc::new(error),
-    };
+    let in_filter = |error| in_filter(clip, n, error);
     match panic::catch_unwind(AssertUnwindSafe(call)) {
         Ok(result) => result.map_err(in_filter),
         Err(payload) => {

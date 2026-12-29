@@ -2,6 +2,7 @@
 
 use crate::ClipInfo;
 use crate::Frame;
+use crate::GpuFilter;
 use crate::Inputs;
 use crate::RenderContext;
 use crate::Requests;
@@ -25,7 +26,8 @@ pub trait Filter: Send + Sync + 'static {
 
     /// Asks for more frames after seeing the first ones. Rarely needed.
     /// Called exactly once per render, when every frame from `request` is
-    /// ready. Asking again for a ready frame does nothing.
+    /// ready. Asking again for a ready frame does nothing. When the filter works
+    /// on the GPU, the frames have properties but no samples.
     ///
     /// # Errors
     /// Whatever stops the filter from deciding what it needs.
@@ -38,4 +40,11 @@ pub trait Filter: Send + Sync + 'static {
     /// # Errors
     /// Whatever stops the filter from making the frame.
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame>;
+
+    /// The way this filter works on a GPU, if it has one. The engine prefers it
+    /// where there is a GPU, and uses [`render`](Self::render) elsewhere. Which
+    /// it is stays the same for a whole render, so the answer must not change.
+    fn gpu(&self) -> Option<&dyn GpuFilter> {
+        None
+    }
 }

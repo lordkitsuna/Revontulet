@@ -96,7 +96,7 @@ mod tests {
         let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 1, 1);
         let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
         let memory = Arc::new(MemoryUse::default());
-        internals::new_render_context(&info, &memory)
+        internals::new_render_context(&info, &memory, None)
             .new_frame()
             .finish()
     }

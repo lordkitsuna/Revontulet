@@ -2,7 +2,8 @@
 //! [`Filter`] trait.
 //!
 //! Scripts and plugins need nothing else. A plugin implements [`Filter`] and
-//! never sees threads, caches or the graph.
+//! never sees threads, caches or the graph. A [`GpuFilter`] does the same work
+//! on a GPU.
 
 #![forbid(unsafe_code)]
 
@@ -14,6 +15,9 @@ mod filter;
 mod format;
 mod frame;
 mod frame_properties;
+mod gpu_filter;
+mod gpu_shader;
+mod gpu_work;
 mod inputs;
 #[doc(hidden)]
 pub mod internals;
@@ -48,10 +52,18 @@ pub use frame_properties::FieldOrder;
 pub use frame_properties::FrameProperties;
 pub use frame_properties::MasteringDisplay;
 pub use frame_properties::PictureType;
+pub use gpu_filter::GpuFilter;
+pub use gpu_filter::GpuFrame;
+pub use gpu_filter::GpuInputs;
+pub use gpu_shader::GpuShader;
+pub use gpu_work::GpuPass;
+pub use gpu_work::GpuPicture;
+pub use gpu_work::GpuWork;
 pub use inputs::Inputs;
 pub use rational::Rational;
 pub use render_context::RenderContext;
 pub use render_settings::CacheMode;
+pub use render_settings::GpuUse;
 pub use render_settings::RenderSettings;
 pub use requests::Requests;
 pub use sample::Sample;

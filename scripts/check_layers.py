@@ -18,7 +18,7 @@ PLUGIN_ALLOWED = {"revontulet-api"}
 # Crate: the internal crates it may depend on. Tests may use the testkit too.
 ALLOWED = {
     "revontulet-api": set(),
-    "revontulet-engine": {"revontulet-api"},
+    "revontulet-engine": {"revontulet-api", "revontulet-vulkan"},
     "revontulet-demux": set(),
     "revontulet-vulkan": set(),
     "revontulet-source": {"revontulet-api", "revontulet-demux", "revontulet-vulkan"},

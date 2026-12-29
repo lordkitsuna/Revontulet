@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Frame;
+use revontulet_api::GpuUse;
 use revontulet_api::Inputs;
 use revontulet_api::RenderSettings;
 use revontulet_api::Result;
@@ -25,7 +26,10 @@ use revontulet_api::internals::MemoryUse;
 
 use crate::cache::Cache;
 use crate::filter_call;
+use crate::gpu::Gpu;
+use crate::gpu::transfer;
 use crate::graph::Graph;
+use crate::main_memory_output;
 use crate::sync::Condvar;
 use crate::sync::Mutex;
 use crate::sync::MutexGuard;
@@ -43,11 +47,14 @@ pub(crate) struct JobKey {
 #[derive(Debug)]
 pub(crate) struct Scheduler {
     graph: Graph,
+    /// Where GPU filters work. `None` if the CPU does everything.
+    gpu: Option<Gpu>,
     /// The output frames to make, in order. "Position" means a place in it.
     order: Vec<usize>,
     /// Shared with every frame, because frames may outlive the render.
     memory: std::sync::Arc<MemoryUse>,
     memory_budget: usize,
+    gpu_memory_budget: usize,
     /// How many output frames may be started but not handed out yet.
     max_in_flight: usize,
     /// The nodes that are sources. "Source" means a place in this list.
@@ -88,6 +95,8 @@ struct State {
     stopped: bool,
     /// The last frame or an error has been handed out.
     ended: bool,
+    /// Frames of nodes below this one are not kept: only the output reads them.
+    first_cached_node: usize,
     /// A worker died from a bug in the engine.
     worker_lost: bool,
 }
@@ -159,7 +168,17 @@ impl Scheduler {
         threads: usize,
         settings: &RenderSettings,
     ) -> Result<Self> {
-        let graph = Graph::try_new(clip)?;
+        let mut graph = Graph::try_new(clip)?;
+        if settings.gpu != GpuUse::Off {
+            graph.find_gpu_filters()?;
+        }
+        let gpu = open_gpu(&graph, settings.gpu)?;
+        let mut first_cached_node = Graph::OUTPUT + 1;
+        if gpu.is_some() {
+            graph = Graph::try_new(&main_memory_output::wrap(clip))?;
+            graph.find_gpu_filters()?;
+            first_cached_node += 1;
+        }
         let frame_count = clip.info().frame_count;
         if let Some(&frame) = order.iter().find(|&&frame| frame >= frame_count) {
             // The caller stands where a filter would, with `clip` as input 0.
@@ -180,13 +199,19 @@ impl Scheduler {
         }
         let scheduler = Self {
             graph,
+            gpu,
             order,
             memory: std::sync::Arc::default(),
             memory_budget: settings.memory_budget,
+            gpu_memory_budget: settings.gpu_memory_budget,
             // Twice the threads, so that one slow frame leaves others to do.
             max_in_flight: threads.saturating_mul(2),
             sources,
-            state: Mutex::new(State::new(Cache::new(settings.cache), wanted)),
+            state: Mutex::new(State::new(
+                Cache::new(settings.cache),
+                wanted,
+                first_cached_node,
+            )),
             work_ready: Condvar::new(),
             output_ready: Condvar::new(),
         };
@@ -196,6 +221,10 @@ impl Scheduler {
 
     pub(crate) fn memory(&self) -> &std::sync::Arc<MemoryUse> {
         &self.memory
+    }
+
+    pub(crate) fn gpu_memory(&self) -> Option<&std::sync::Arc<MemoryUse>> {
+        self.gpu.as_ref().map(Gpu::memory)
     }
 
     /// Runs jobs until the render stops. Every worker thread calls this once.
@@ -265,7 +294,9 @@ impl Scheduler {
             next = frame + 1;
             drop(state);
 
-            let result = filter_call::read(clip, source, &mut reader, frame, &self.memory);
+            let gpu_memory = self.gpu.as_ref().map(Gpu::memory);
+            let result =
+                filter_call::read(clip, source, &mut reader, frame, &self.memory, gpu_memory);
 
             state = self.lock();
             if state.stopped {
@@ -287,14 +318,38 @@ impl Scheduler {
     fn run(&self, key: JobKey, stage: Stage, inputs: Option<Inputs>) -> Outcome {
         let clip = self.graph.clip(key.node);
         let inputs = inputs.unwrap_or_else(|| internals::new_inputs(clip));
+        // `None` if the filter works on the CPU, which reads main memory.
+        let gpu = self.gpu.as_ref();
+        let on_gpu = gpu.filter(|_| self.graph.is_for_gpu(key.node));
+        if on_gpu.is_none()
+            && let Err(error) = transfer::to_main_memory(internals::frames(&inputs), &self.memory)
+        {
+            let error = filter_call::in_filter(clip, key.frame, error);
+            return Outcome::Finished(Err(error));
+        }
         let (requested, next) = match stage {
             Stage::Request => (filter_call::request(clip, key.frame), Stage::RequestMore),
             Stage::RequestMore => (
-                filter_call::request_more(clip, key.frame, &inputs),
+                match on_gpu {
+                    // Whether the samples are in main memory as well depends
+                    // on other filters, so none are shown.
+                    Some(_) => {
+                        let inputs = internals::without_samples(&inputs);
+                        filter_call::request_more(clip, key.frame, &inputs)
+                    }
+                    None => filter_call::request_more(clip, key.frame, &inputs),
+                },
                 Stage::Render,
             ),
             Stage::Render => {
-                let result = filter_call::render(clip, key.frame, &inputs, &self.memory);
+                let result = match on_gpu {
+                    Some(gpu) => {
+                        filter_call::render_on_gpu(clip, key.frame, &inputs, |shape, work| {
+                            gpu.run(shape, work)
+                        })
+                    }
+                    None => filter_call::render(clip, key.frame, &inputs, &self.memory),
+                };
                 return Outcome::Finished(result);
             }
         };
@@ -384,7 +439,7 @@ impl Scheduler {
     /// room for new ones. One output frame is always allowed, so that the
     /// render cannot get stuck.
     fn start_output_frames(&self, state: &mut State) {
-        while self.memory.live() > self.memory_budget && state.cache.remove_oldest() {}
+        while self.is_over_budget(0) && state.cache.remove_oldest() {}
         let output = self.graph.clip(Graph::OUTPUT).info();
         let frame_bytes = output.shape().byte_count().unwrap_or(usize::MAX);
         while state.started < self.order.len() {
@@ -396,7 +451,7 @@ impl Scheduler {
             // their memory yet: count at least the output frame of each.
             let unfinished = in_flight - state.finished.len();
             let expected = frame_bytes.saturating_mul(unfinished + 1);
-            while self.memory.live().saturating_add(expected) > self.memory_budget {
+            while self.is_over_budget(expected) {
                 if !state.cache.remove_oldest() {
                     if in_flight > 0 {
                         return;
@@ -412,6 +467,17 @@ impl Scheduler {
             };
             state.join(key, Waiter::Output { position }, position);
         }
+    }
+
+    /// Whether `expected` more bytes would be too much, in main memory or on the
+    /// GPU.
+    fn is_over_budget(&self, expected: usize) -> bool {
+        let is_over = |memory: &MemoryUse, budget| memory.live().saturating_add(expected) > budget;
+        is_over(&self.memory, self.memory_budget)
+            || self
+                .gpu
+                .as_ref()
+                .is_some_and(|gpu| is_over(gpu.memory(), self.gpu_memory_budget))
     }
 
     /// Wakes one worker for each new ready job, every source with wanted
@@ -435,8 +501,24 @@ impl Scheduler {
     }
 }
 
+/// The GPU, if a filter of the graph works there and `wish` allows it.
+fn open_gpu(graph: &Graph, wish: GpuUse) -> Result<Option<Gpu>> {
+    if !graph.has_gpu_filter() {
+        return Ok(None);
+    }
+    match Gpu::open() {
+        Ok(gpu) => Ok(Some(gpu)),
+        Err(error) if wish == GpuUse::Required => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
 impl State {
-    fn new(cache: Cache, wanted: HashMap<usize, BTreeSet<usize>>) -> Self {
+    fn new(
+        cache: Cache,
+        wanted: HashMap<usize, BTreeSet<usize>>,
+        first_cached_node: usize,
+    ) -> Self {
         Self {
             jobs: HashMap::new(),
             ready: BTreeMap::new(),
@@ -449,6 +531,7 @@ impl State {
             finished: HashMap::new(),
             stopped: false,
             ended: false,
+            first_cached_node,
             worker_lost: false,
         }
     }
@@ -554,9 +637,8 @@ impl State {
                     }
                 }
             }
-            // No clip reads from the output, so its frames are not kept.
             if let Ok(frame) = result
-                && key.node != Graph::OUTPUT
+                && key.node >= self.first_cached_node
             {
                 self.cache.insert(key, frame);
             }

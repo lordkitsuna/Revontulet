@@ -13,6 +13,8 @@ use crate::memory_use::MemoryUse;
 pub struct RenderContext<'info> {
     output: &'info ClipInfo,
     memory: &'info Arc<MemoryUse>,
+    /// Counts frames on the GPU, if they are welcome.
+    gpu_memory: Option<&'info Arc<MemoryUse>>,
 }
 
 impl<'info> RenderContext<'info> {
@@ -33,7 +35,19 @@ impl<'info> RenderContext<'info> {
         FrameMut::new(self.output.shape(), properties, self.memory)
     }
 
-    pub(crate) fn new(output: &'info ClipInfo, memory: &'info Arc<MemoryUse>) -> Self {
-        Self { output, memory }
+    pub(crate) fn new(
+        output: &'info ClipInfo,
+        memory: &'info Arc<MemoryUse>,
+        gpu_memory: Option<&'info Arc<MemoryUse>>,
+    ) -> Self {
+        Self {
+            output,
+            memory,
+            gpu_memory,
+        }
+    }
+
+    pub(crate) fn gpu_memory(&self) -> Option<&'info Arc<MemoryUse>> {
+        self.gpu_memory
     }
 }

@@ -27,6 +27,11 @@ pub enum GpuError {
     /// The device cannot do what the video needs (a profile, a size, a
     /// memory type).
     NotSupported(String),
+    /// A shader is wrong. Says where and why.
+    Shader(String),
+    /// A command for the compute queue breaks its rules (a bug in the
+    /// caller).
+    InvalidCommand(String),
     /// A picture handed to a decoder breaks what the stream state
     /// guarantees (a bug in the caller).
     InvalidPicture(String),
@@ -51,6 +56,8 @@ impl fmt::Display for GpuError {
             Self::Vulkan { call, code } => write!(formatter, "{call} failed: {code}"),
             Self::DeviceLost { call } => write!(formatter, "{call} failed: the GPU was reset"),
             Self::NotSupported(what) => write!(formatter, "not supported by the GPU: {what}"),
+            Self::Shader(why) => write!(formatter, "the shader does not compile: {why}"),
+            Self::InvalidCommand(why) => write!(formatter, "invalid work for the GPU: {why}"),
             Self::InvalidPicture(why) => {
                 write!(formatter, "invalid picture for the GPU decoder: {why}")
             }

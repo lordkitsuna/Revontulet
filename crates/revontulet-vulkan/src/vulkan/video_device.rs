@@ -208,6 +208,12 @@ impl VideoDevice {
         None
     }
 
+    /// How many bytes the memory behind `memory_type` has in all.
+    pub(crate) fn heap_size(&self, memory_type: u32) -> vk::DeviceSize {
+        let memory_type = &self.memory.memory_types[memory_type as usize];
+        self.memory.memory_heaps[memory_type.heap_index as usize].size
+    }
+
     /// Fails unless the device decodes `operation`'s codec at all.
     pub(crate) fn check_codec(
         &self,

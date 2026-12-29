@@ -20,6 +20,7 @@
 mod band;
 mod nl_means;
 mod settings;
+mod shaders;
 
 pub use nl_means::NlMeansExt;
 pub use settings::NlMeansSettings;

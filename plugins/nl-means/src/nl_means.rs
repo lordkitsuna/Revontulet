@@ -9,6 +9,10 @@ use revontulet_api::FieldOrder;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
 use revontulet_api::FrameMut;
+use revontulet_api::FrameProperties;
+use revontulet_api::GpuFilter;
+use revontulet_api::GpuInputs;
+use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
 use revontulet_api::PlaneLayout;
 use revontulet_api::RenderContext;
@@ -18,8 +22,10 @@ use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 
 use crate::NlMeansSettings;
+use crate::band;
 use crate::band::Band;
 use crate::band::Source;
+use crate::shaders::Shaders;
 
 const NAME: &str = "nl_means";
 
@@ -45,6 +51,7 @@ impl NlMeansExt for Clip {
         let filter = NlMeans {
             output: self.info().clone(),
             settings: *settings,
+            shaders: Shaders::new(settings),
         };
         Ok(Clip::from_filter(vec![self], filter))
     }
@@ -53,6 +60,7 @@ impl NlMeansExt for Clip {
 struct NlMeans {
     output: ClipInfo,
     settings: NlMeansSettings,
+    shaders: Shaders,
 }
 
 impl NlMeans {
@@ -63,6 +71,17 @@ impl NlMeans {
         n.saturating_sub(frames)..=(n + frames).min(self.output.frame_count - 1)
     }
 
+    /// How different patches of a plane may be, in numbers of the sample format.
+    fn strength(&self, plane: usize) -> f32 {
+        let is_chroma = plane > 0 && self.output.layout != PlaneLayout::Rgb;
+        let strength = match is_chroma {
+            true => self.settings.chroma_strength,
+            false => self.settings.strength,
+        };
+        // Settings are in steps of 8-bit video.
+        strength * f32::from(self.output.sample.max_value().unwrap_or(1)) / 255.0
+    }
+
     /// `to_sample` turns a number of the sample format into a sample.
     fn denoise<T: Sample + Into<f32>>(
         &self,
@@ -71,15 +90,9 @@ impl NlMeans {
         output: &mut FrameMut,
         to_sample: impl Fn(f32) -> T,
     ) -> Result<()> {
-        // Compares in steps of 8-bit video.
-        let unit = f32::from(self.output.sample.max_value().unwrap_or(1)) / 255.0;
         let current = inputs.get(0, n)?;
         for plane in 0..self.output.plane_count() {
-            let is_chroma = plane > 0 && self.output.layout != PlaneLayout::Rgb;
-            let strength = match is_chroma {
-                true => self.settings.chroma_strength,
-                false => self.settings.strength,
-            };
+            let strength = self.strength(plane);
             if strength == 0.0 {
                 for (to, from) in output.rows_mut::<T>(plane)?.zip(current.rows::<T>(plane)?) {
                     to.copy_from_slice(from);
@@ -89,9 +102,7 @@ impl NlMeans {
             let mut sources = Vec::new();
             for number in self.nearby(n) {
                 let frame = inputs.get(0, number)?;
-                // The numbers of such a frame do not mean the same.
-                if is_interlaced(frame) || frame.properties().colour != current.properties().colour
-                {
+                if !can_be_mixed(frame.properties(), current.properties()) {
                     continue;
                 }
                 sources.push(Source {
@@ -100,7 +111,7 @@ impl NlMeans {
                 });
             }
             let size = self.output.plane_size(plane).expect("the plane exists");
-            let mut band = Band::new(&self.settings, strength * unit, size.width);
+            let mut band = Band::new(&self.settings, strength, size.width);
             let mut to_rows = output.rows_mut::<T>(plane)?;
             for start in (0..size.height).step_by(BAND_ROWS) {
                 let rows = start..size.height.min(start + BAND_ROWS);
@@ -117,11 +128,27 @@ impl NlMeans {
 }
 
 /// Whether a frame is known to hold two fields.
-fn is_interlaced(frame: &Frame) -> bool {
+fn is_interlaced(properties: &FrameProperties) -> bool {
     matches!(
-        frame.properties().field_order,
+        properties.field_order,
         FieldOrder::TopFirst | FieldOrder::BottomFirst
     )
+}
+
+/// Whether the numbers of a nearby frame mean the same as the current one's.
+fn can_be_mixed(nearby: &FrameProperties, current: &FrameProperties) -> bool {
+    !is_interlaced(nearby) && nearby.colour == current.colour
+}
+
+fn refuse_interlaced(current: &FrameProperties) -> Result<()> {
+    if is_interlaced(current) {
+        return Err(Error::InvalidArgument {
+            filter: NAME,
+            argument: "clip",
+            reason: "it is interlaced, so rows of two moments would be mixed".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 impl Filter for NlMeans {
@@ -141,13 +168,7 @@ impl Filter for NlMeans {
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         let current = inputs.get(0, n)?;
-        if is_interlaced(current) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "clip",
-                reason: "it is interlaced, so rows of two moments would be mixed".to_owned(),
-            });
-        }
+        refuse_interlaced(current.properties())?;
         let mut output = context.new_frame_like(current);
         // An average never leaves the range of its samples, so rounding is all
         // that integers need.
@@ -159,5 +180,42 @@ impl Filter for NlMeans {
             _ => self.denoise::<u16>(n, inputs, &mut output, |value| (value + 0.5) as u16)?,
         }
         Ok(output.finish())
+    }
+
+    fn gpu(&self) -> Option<&dyn GpuFilter> {
+        Some(self)
+    }
+}
+
+impl GpuFilter for NlMeans {
+    fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
+        let current = inputs.get(0, n)?;
+        refuse_interlaced(current.properties())?;
+        let mut others = Vec::new();
+        for number in self.nearby(n) {
+            let frame = inputs.get(0, number)?;
+            if number != n && can_be_mixed(frame.properties(), current.properties()) {
+                others.push(frame);
+            }
+        }
+        let mut work = GpuWork::new(current.properties().clone());
+        for plane in 0..self.output.plane_count() {
+            let strength = self.strength(plane);
+            let (from, to) = (current.plane(plane), GpuWork::output(plane));
+            if strength == 0.0 {
+                self.shaders.copy(&mut work, &from, &to);
+                continue;
+            }
+            let others: Vec<_> = others.iter().map(|frame| frame.plane(plane)).collect();
+            self.shaders.denoise(
+                &mut work,
+                &from,
+                &others,
+                &to,
+                self.output.plane_size(plane).expect("the plane exists"),
+                band::scale(&self.settings, strength),
+            );
+        }
+        Ok(work)
     }
 }

@@ -22,6 +22,19 @@ of a fractal with noise, without dithering:
 - zimg also applies its kernel to planes that keep their size, so Mitchell's
   bicubic blurs them. `resize` and `convert` leave such planes alone.
 
+## On the GPU
+
+`nl_means` works on the GPU where there is one (decisions 0015 and 0016).
+`RenderSettings::gpu` switches that off, or makes it a must. To add a GPU version
+to a filter:
+
+1. Implement `GpuFilter` and return it from `Filter::gpu`. `GpuShader` and
+   `GpuWork` have examples. `plugins/nl-means/src/shaders.rs` is a larger one.
+2. Compare it with `render` in a test, with `check_gpu` from the testkit.
+
+Tests skip this without a GPU. `REVONTULET_REQUIRE_GPU=1` makes them fail instead,
+and `REVONTULET_SOFTWARE_GPU=1` lets them use Mesa's software driver, lavapipe.
+
 ## Speed
 
 1080p 8-bit 4:2:0, one thread, milliseconds per frame, without the decoding:
@@ -33,6 +46,10 @@ of a fractal with noise, without dithering:
 | `convert` to the matrix of BT.601 | 20 |
 | `convert` to BT.2020 through light, 10 bits | 170 |
 | `nl_means` with default settings | 1250 |
+
+On a Radeon RX 6800 XT, `nl_means` with default settings takes 12 ms per frame,
+uploading and downloading included. The 24 threads of a Ryzen 9 7900X3D together
+take 43 ms.
 
 Frames are made in parallel, so a machine with many cores hides much of this.
 The curves (`powf`) and the patch comparisons are where time could be saved.

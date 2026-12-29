@@ -49,6 +49,20 @@ impl Inputs {
         self.frames.insert(request, frame);
     }
 
+    pub(crate) fn without_samples(&self) -> Self {
+        let frames = self.frames.iter();
+        Self {
+            frame_counts: self.frame_counts.clone(),
+            frames: frames
+                .map(|(request, frame)| (*request, frame.without_samples()))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn frames(&self) -> impl Iterator<Item = &Frame> {
+        self.frames.values()
+    }
+
     pub(crate) fn contains(&self, request: FrameRequest) -> bool {
         self.frames.contains_key(&request)
     }

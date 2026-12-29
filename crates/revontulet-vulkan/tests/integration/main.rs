@@ -7,6 +7,7 @@
 mod av1_decode;
 mod av1_stream;
 mod common;
+mod compute;
 mod damaged_streams;
 mod frame_decoder;
 mod h264_decode;

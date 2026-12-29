@@ -40,12 +40,18 @@ impl Rows {
     }
 }
 
+/// One divided by the summed squared difference from which on two patches no
+/// longer count as alike.
+pub(crate) fn scale(settings: &NlMeansSettings, strength: f32) -> f32 {
+    let side = 2.0 * f32::from(settings.patch) + 1.0;
+    1.0 / (strength * strength * side * side)
+}
+
 /// Buffers for one band, used again for the next.
 pub(crate) struct Band {
     search: usize,
     patch: usize,
-    /// One divided by the summed squared difference from which on two patches
-    /// no longer count as alike.
+    /// See [`scale`].
     scale: f32,
     /// The current frame's samples, with `margin` more on every side.
     current: Rows,
@@ -68,12 +74,11 @@ impl Band {
     pub(crate) fn new(settings: &NlMeansSettings, strength: f32, width: usize) -> Self {
         let search = usize::from(settings.search);
         let patch = usize::from(settings.patch);
-        let side = 2.0 * f32::from(settings.patch) + 1.0;
         let padded = width + 2 * (search + patch);
         Self {
             search,
             patch,
-            scale: 1.0 / (strength * strength * side * side),
+            scale: scale(settings, strength),
             current: Rows::new(padded),
             other: Rows::new(padded),
             differences: Rows::new(width),

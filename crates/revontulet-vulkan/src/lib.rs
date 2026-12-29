@@ -1,10 +1,13 @@
-//! Vulkan Video decoding: H.264, HEVC, AV1 and VP9.
+//! Work on the GPU: decoding video (H.264, HEVC, AV1 and VP9) and running
+//! compute shaders.
 //!
 //! The stream types (`H264Stream` and its siblings) follow a video stream and
 //! say which picture to decode where, and which one to show next. The decoder
 //! types carry that out on a [`VideoDevice`]. [`FrameDecoder`] joins the two:
 //! packets in, frames out. [`StreamFollower`] only reads what a video says about
 //! itself, for decoders elsewhere, and needs no GPU.
+//!
+//! [`ComputeQueue`] runs shaders on the same device.
 
 pub mod av1;
 mod codec_profile;
@@ -20,7 +23,9 @@ mod nv12_frame;
 mod p010_frame;
 mod picture_id;
 mod picture_info;
+mod planar_memory;
 mod sei_messages;
+mod shader_code;
 mod stream_follower;
 mod video_error;
 pub mod vp9;
@@ -45,13 +50,26 @@ pub use picture_id::PictureId;
 pub use picture_info::FrameRate;
 pub use picture_info::PictureInfo;
 pub use picture_info::StreamColour;
+pub use planar_memory::PictureDownload;
+pub use planar_memory::PlanarMemory;
+pub use planar_memory::PlaneBytes;
+pub use shader_code::MAX_BINDINGS;
 pub use stream_follower::MAX_PIXELS;
 pub use stream_follower::StreamFollower;
 pub use video_error::VideoError;
 pub use vulkan::Av1Decoder;
+pub use vulkan::ComputeQueue;
+pub use vulkan::ComputeShader;
+pub use vulkan::Download;
 pub use vulkan::FrameView;
+pub use vulkan::GpuCommand;
+pub use vulkan::GpuMemory;
 pub use vulkan::H264Decoder;
 pub use vulkan::HevcDecoder;
+pub use vulkan::MemoryRange;
 pub use vulkan::PendingFrame;
+pub use vulkan::RANGE_ALIGNMENT;
+pub use vulkan::ShaderRun;
+pub use vulkan::Upload;
 pub use vulkan::VideoDevice;
 pub use vulkan::Vp9Decoder;

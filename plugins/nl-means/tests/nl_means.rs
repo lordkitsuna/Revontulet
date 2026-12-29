@@ -122,6 +122,31 @@ fn noise_shrinks_and_edges_stay_in_every_format() {
     }
 }
 
+/// How much a sample may differ on the GPU: a rounding step.
+fn tolerance(sample: SampleFormat) -> f32 {
+    if sample == SampleFormat::F32 {
+        1e-5
+    } else {
+        1.0
+    }
+}
+
+#[test]
+fn the_gpu_does_the_same() {
+    for sample in [SampleFormat::U8, SampleFormat::U10, SampleFormat::F32] {
+        for (layout, frames) in [(PlaneLayout::Yuv420, 1), (PlaneLayout::Rgb, 0)] {
+            let clip = noisy(sample, layout, FrameProperties::default());
+            let mut settings = settings(12.0);
+            settings.frames = frames;
+            let clean = clip.clone().nl_means(&settings).expect("valid settings");
+            revontulet_testkit::check_gpu(&clean, tolerance(sample));
+            settings.chroma_strength = 0.0;
+            let clean = clip.nl_means(&settings).expect("valid settings");
+            revontulet_testkit::check_gpu(&clean, tolerance(sample));
+        }
+    }
+}
+
 /// The filter works in bands and with sums. This does it the plain way.
 #[test]
 fn the_result_is_what_the_formula_says() {
@@ -234,6 +259,7 @@ fn a_sample_that_is_no_number_does_not_spread() {
     };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     let clean = clip.nl_means(&settings(4.0)).expect("valid settings");
+    revontulet_testkit::check_gpu(&clean, tolerance(SampleFormat::F32));
     for (n, expected) in [(0, 0), (1, 2), (2, 0)] {
         let rows = read::<f32>(&render(&clean, n), 0);
         let found = rows.iter().flatten().filter(|value| **value != 0.5).count();
@@ -269,6 +295,11 @@ impl Filter for Relabel {
     }
 }
 
+/// Whether every frame of a clip can be denoised.
+fn properties_allow(clip: &Clip) -> bool {
+    render(clip, 1).properties().field_order != FieldOrder::TopFirst
+}
+
 /// A frame that must not be mixed in gives the same result as none at all.
 #[test]
 fn unlike_neighbours_are_left_out() {
@@ -296,6 +327,14 @@ fn unlike_neighbours_are_left_out() {
             properties,
         };
         let changed = Clip::from_filter(vec![clip.clone()], relabel);
+        let clean = changed.clone().nl_means(&settings(12.0));
+        // Frames after the first are interlaced in one case.
+        if properties_allow(&changed) {
+            revontulet_testkit::check_gpu(
+                &clean.expect("valid settings"),
+                tolerance(SampleFormat::U8),
+            );
+        }
         let found = denoise(&changed, &settings(12.0));
         let difference = revontulet_testkit::first_difference(&found, &expected);
         assert_eq!(difference, None);

@@ -97,9 +97,9 @@ replaces an old one and says so.
 | Crate | Holds |
 |---|---|
 | `revontulet-api` | The public API: the only stable boundary |
-| `revontulet-engine` | Scheduler, cache, memory budget |
+| `revontulet-engine` | Scheduler, cache, memory budgets, running GPU filters |
 | `revontulet-demux` | Matroska and MP4 readers, frame index |
-| `revontulet-vulkan` | Vulkan Video decoding, the only place for unsafe code |
+| `revontulet-vulkan` | Vulkan: decoding video and running shaders. The only place for unsafe code |
 | `revontulet-source` | Decoder choice, CPU decoders, FFmpeg |
 | `revontulet-filters` | Built-in filters, using only the public API |
 | `revontulet` | What scripts import, plus Y4M output |
@@ -132,6 +132,6 @@ runs them in Docker.
   streams, for the decoders alone.
 - Tests that need a GPU are skipped without one. Set `REVONTULET_REQUIRE_GPU=1`
   on a machine that has one. Run them there after any change to
-  `revontulet-vulkan`.
+  `revontulet-vulkan`, or to a GPU filter.
 - `docs/pitfalls.md` lists what drivers and libraries get wrong. Read it before
   changing a decoder, and add to it.

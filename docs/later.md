@@ -21,6 +21,15 @@ engine):
 - The second group's frames wait until the first is done: about 3 MB each at
   1080p. That has to stay within the memory budget.
 
+## A faster `nl_means` on the GPU
+
+On a Radeon RX 6800 XT a 1080p frame takes 12 ms with the default settings
+(43 ms on a Ryzen 9 7900X3D). Storing the squared differences first, in a pass of
+their own, gave 11.1 ms whatever the patch size, so that version seems to wait
+for memory. Two ideas: work on strips of the picture that fit into the GPU's
+cache, or let shaders share memory within a workgroup, which needs an addition to
+`GpuShader`.
+
 ## When the machines are available
 
 - Tests on Intel (Mesa's ANV) and on an integrated GPU, and a benchmark target

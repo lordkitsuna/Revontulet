@@ -119,6 +119,20 @@ pub enum Error {
         /// The system's reason.
         source: Arc<std::io::Error>,
     },
+    /// A filter's work for the GPU makes no sense, its shader is wrong, or the
+    /// GPU cannot do it.
+    Gpu {
+        /// What went wrong.
+        reason: String,
+    },
+    /// The GPU was reset, by its driver or by another program. The frames on it
+    /// are gone. Rendering again may work. Sources that decode on the GPU open it
+    /// again by themselves, and report [`Decode`](Self::Decode) if that fails.
+    GpuReset,
+    /// Samples were read in
+    /// [`Filter::request_more`](crate::Filter::request_more) of a filter that
+    /// works on the GPU. There it only sees the frames' properties.
+    OnGpu,
     /// A plugin's own error type.
     Plugin(Arc<dyn std::error::Error + Send + Sync>),
     /// A filter panicked. Clips made with it cannot be rendered again, because
@@ -206,6 +220,9 @@ impl fmt::Display for Error {
                 file.display()
             ),
             Self::Io { action, source } => write!(formatter, "{action} failed: {source}"),
+            Self::Gpu { reason } => write!(formatter, "the GPU's work failed: {reason}"),
+            Self::GpuReset => formatter.write_str("the GPU was reset"),
+            Self::OnGpu => formatter.write_str("the frame's samples are on the GPU"),
             Self::Plugin(error) => write!(formatter, "{error}"),
             Self::Panicked { message } => write!(formatter, "the filter panicked: {message}"),
             Self::InFilter {

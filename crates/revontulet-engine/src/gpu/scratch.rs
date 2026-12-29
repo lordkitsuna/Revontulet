@@ -1,0 +1,60 @@
+//! `Scratch`: memory for the pictures between passes, used by frame after frame.
+
+use std::sync::Arc;
+
+use revontulet_api::Result;
+use revontulet_api::internals::GpuSamples;
+use revontulet_api::internals::MemoryUse;
+use revontulet_vulkan::ComputeQueue;
+use revontulet_vulkan::GpuMemory;
+
+use crate::gpu::failure::failed;
+
+/// How many bytes are kept in case another filter's next frame needs them. What
+/// the last frame used is kept in any case.
+const KEPT: usize = 512 << 20;
+
+/// Memory that no frame uses right now.
+#[derive(Default)]
+pub(crate) struct Scratch {
+    /// Those used longest ago come first.
+    free: Vec<Arc<GpuMemory>>,
+    /// Counts them.
+    counted: Option<GpuSamples>,
+}
+
+impl Scratch {
+    /// At least `size` bytes, with leftovers in them.
+    pub(crate) fn take(&mut self, queue: &ComputeQueue, size: usize) -> Result<Arc<GpuMemory>> {
+        // The queue hands out memory that is this much too large, too.
+        let fitting = size..=size.saturating_add(size / 4);
+        let place = self
+            .free
+            .iter()
+            .position(|memory| fitting.contains(&memory.size()));
+        match place {
+            Some(place) => Ok(self.free.remove(place)),
+            None => queue
+                .allocate(size)
+                .map(Arc::new)
+                .map_err(|error| failed(&error)),
+        }
+    }
+
+    /// Takes back what a frame used, once its work is submitted. `memory_use`
+    /// counts all that is kept.
+    pub(crate) fn give_back(&mut self, used: Vec<Arc<GpuMemory>>, memory_use: &Arc<MemoryUse>) {
+        if used.is_empty() {
+            return;
+        }
+        let used_count = used.len();
+        self.free.extend(used);
+        let mut size: usize = self.free.iter().map(|memory| memory.size()).sum();
+        while size > KEPT && self.free.len() > used_count {
+            size -= self.free.remove(0).size();
+        }
+        // First the old count goes, so that nothing counts twice.
+        self.counted = None;
+        self.counted = Some(GpuSamples::new(Arc::new(()), size, memory_use));
+    }
+}

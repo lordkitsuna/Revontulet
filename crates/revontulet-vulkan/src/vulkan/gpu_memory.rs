@@ -33,6 +33,14 @@ pub(crate) fn allocate_preferring(
     let memory_type = device
         .memory_type_preferring(requirements.memory_type_bits, wanted, preferred)
         .ok_or_else(|| GpuError::NotSupported(format!("no memory type with {wanted:?}")))?;
+    // Vulkan does not allow asking for more.
+    let most = device.heap_size(memory_type);
+    if requirements.size > most {
+        let size = requirements.size;
+        return Err(GpuError::NotSupported(format!(
+            "{size} bytes of memory, it has {most}"
+        )));
+    }
     let info = vk::MemoryAllocateInfo::builder()
         .allocation_size(requirements.size)
         .memory_type_index(memory_type);

@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 cros-codecs = { workspace = true }
+naga = { workspace = true }
 vulkanalia = { workspace = true }
 
 [dev-dependencies]

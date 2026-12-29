@@ -54,10 +54,12 @@ impl GpuBuffer {
         let requirements = unsafe { raw.get_buffer_memory_requirements(buffer) };
         let wanted = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
         // Buffers the host reads (readbacks) go faster in
-        // cached memory; those it writes are fine write-combined.
-        let host_reads = usage.contains(vk::BufferUsageFlags::TRANSFER_DST);
-        let preferred = if host_reads {
+        // cached memory; those it writes are fine write-combined. Shaders
+        // read parameters often, so those are best on the GPU.
+        let preferred = if usage.contains(vk::BufferUsageFlags::TRANSFER_DST) {
             vk::MemoryPropertyFlags::HOST_CACHED
+        } else if usage.contains(vk::BufferUsageFlags::STORAGE_BUFFER) {
+            vk::MemoryPropertyFlags::DEVICE_LOCAL
         } else {
             vk::MemoryPropertyFlags::empty()
         };
@@ -78,6 +80,10 @@ impl GpuBuffer {
 
     pub(crate) fn buffer(&self) -> vk::Buffer {
         self.buffer
+    }
+
+    pub(crate) fn device(&self) -> &Arc<VideoDevice> {
+        &self.device
     }
 
     pub(crate) fn size(&self) -> usize {

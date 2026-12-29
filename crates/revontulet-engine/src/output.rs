@@ -31,8 +31,9 @@ impl Output {
     /// listed more than once.
     ///
     /// # Errors
-    /// If the graph is invalid, `clip` lacks a listed frame, or the system
-    /// cannot start a thread.
+    /// If the graph is invalid, `clip` lacks a listed frame, a filter panics in
+    /// [`Filter::gpu`](revontulet_api::Filter::gpu), there is no GPU although
+    /// `settings` requires it, or the system cannot start a thread.
     pub fn start(clip: &Clip, order: Vec<usize>, settings: &RenderSettings) -> Result<Self> {
         let threads = settings
             .threads
@@ -69,6 +70,13 @@ impl Output {
     #[must_use]
     pub fn memory(&self) -> &std::sync::Arc<MemoryUse> {
         self.scheduler.memory()
+    }
+
+    /// The same for the GPU's memory, where the pictures between passes count as
+    /// well. `None` if this render does not use it.
+    #[must_use]
+    pub fn gpu_memory(&self) -> Option<&std::sync::Arc<MemoryUse>> {
+        self.scheduler.gpu_memory()
     }
 }
 

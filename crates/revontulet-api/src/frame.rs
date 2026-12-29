@@ -1,6 +1,9 @@
 //! Frames: finished ones to read, and new ones to write.
 
+use std::any::Any;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use crate::Error;
 use crate::FrameProperties;
@@ -11,7 +14,7 @@ use crate::memory_use::Allocation;
 use crate::memory_use::MemoryUse;
 use crate::sample::PlaneData;
 
-/// A finished frame in main memory. It never changes, and cloning it is cheap.
+/// A finished frame. It never changes, and cloning it is cheap.
 #[derive(Clone, Debug)]
 pub struct Frame {
     // Shared because the cache and several filters may hold one frame.
@@ -31,7 +34,29 @@ struct Content {
     shape: FrameShape,
     properties: FrameProperties,
     // Shared because frames may differ in their properties alone.
-    samples: Arc<Samples>,
+    samples: Arc<Places>,
+}
+
+/// Where the samples of a finished frame are: in main memory, on the GPU or
+/// both. The engine adds the place that is missing before anyone needs it.
+#[derive(Debug)]
+struct Places {
+    /// Shared with the same frame without its samples on the GPU.
+    main: OnceLock<Arc<Samples>>,
+    gpu: OnceLock<GpuSamples>,
+}
+
+/// The samples of a frame on the GPU.
+#[derive(Debug)]
+pub struct GpuSamples {
+    /// Only the engine and the sources know the type.
+    ///
+    /// Nothing changes it after it is shared, so a panic leaves no half-done
+    /// state behind.
+    memory: AssertUnwindSafe<Arc<dyn Any + Send + Sync>>,
+    /// Counts them.
+    #[expect(dead_code, reason = "held for its Drop")]
+    allocation: Allocation,
 }
 
 #[derive(Clone, Debug)]
@@ -60,13 +85,14 @@ impl Frame {
     ///
     /// # Errors
     /// If there is no such plane, or its samples are not stored as `T`.
+    /// [`Error::OnGpu`] in the one case described there.
     pub fn rows<T: Sample>(&self, plane: usize) -> Result<impl Iterator<Item = &[T]>> {
         let content = &*self.content;
-        let found = content
-            .samples
+        let samples = content.samples.main.get().ok_or(Error::OnGpu)?;
+        let found = samples
             .planes
             .get(plane)
-            .ok_or_else(|| content.samples.no_such_plane(plane))?;
+            .ok_or_else(|| samples.no_such_plane(plane))?;
         let samples = T::slice(&found.data).ok_or_else(|| wrong_sample_type::<T>(content.shape))?;
         Ok(samples.chunks_exact(found.width))
     }
@@ -78,12 +104,19 @@ impl Frame {
     }
 
     /// A writable copy. Always copies every sample.
+    ///
+    /// # Panics
+    /// In the one case that [`Error::OnGpu`] describes.
     #[must_use]
     pub fn to_mut(&self) -> FrameMut {
+        let samples = self.content.samples.main.get();
         FrameMut {
             shape: self.content.shape,
             properties: self.content.properties.clone(),
-            samples: Samples::clone(&self.content.samples),
+            samples: samples
+                .expect("the frame's samples are on the GPU")
+                .as_ref()
+                .clone(),
         }
     }
 
@@ -96,6 +129,71 @@ impl Frame {
                 shape: self.content.shape,
                 properties,
                 samples: Arc::clone(&self.content.samples),
+            }),
+        }
+    }
+
+    /// A frame whose samples are only on the GPU.
+    pub(crate) fn on_gpu(
+        shape: FrameShape,
+        properties: FrameProperties,
+        samples: GpuSamples,
+    ) -> Self {
+        Self::new(
+            shape,
+            properties,
+            Places {
+                main: OnceLock::new(),
+                gpu: OnceLock::from(samples),
+            },
+        )
+    }
+
+    pub(crate) fn gpu_samples(&self) -> Option<&GpuSamples> {
+        self.content.samples.gpu.get()
+    }
+
+    pub(crate) fn add_gpu_samples(&self, samples: GpuSamples) {
+        // If two threads made one at the same time, either is good.
+        let _ = self.content.samples.gpu.set(samples);
+    }
+
+    pub(crate) fn is_in_main_memory(&self) -> bool {
+        self.content.samples.main.get().is_some()
+    }
+
+    pub(crate) fn add_main_samples(&self, copy: FrameMut) {
+        // The same.
+        let _ = self.content.samples.main.set(Arc::new(copy.samples));
+    }
+
+    /// The same frame without its samples on the GPU.
+    pub(crate) fn in_main_memory_only(&self) -> Self {
+        let main = self.content.samples.main.clone();
+        self.with_places(Places {
+            main,
+            gpu: OnceLock::new(),
+        })
+    }
+
+    /// The same frame without any samples.
+    pub(crate) fn without_samples(&self) -> Self {
+        self.with_places(Places {
+            main: OnceLock::new(),
+            gpu: OnceLock::new(),
+        })
+    }
+
+    fn with_places(&self, places: Places) -> Self {
+        Self::new(self.shape(), self.properties().clone(), places)
+    }
+
+    fn new(shape: FrameShape, properties: FrameProperties, places: Places) -> Self {
+        Self {
+            content: Arc::new(Content {
+                shape,
+                properties,
+                samples: Arc::new(places),
             }),
         }
     }
@@ -153,13 +251,31 @@ impl FrameMut {
     /// Ends writing.
     #[must_use]
     pub fn finish(self) -> Frame {
-        Frame {
-            content: Arc::new(Content {
-                shape: self.shape,
-                properties: self.properties,
-                samples: Arc::new(self.samples),
-            }),
+        Frame::new(
+            self.shape,
+            self.properties,
+            Places {
+                main: OnceLock::from(Arc::new(self.samples)),
+                gpu: OnceLock::new(),
+            },
+        )
+    }
+}
+
+impl GpuSamples {
+    /// `memory` holds the samples, which take `bytes`, counted in `counter`.
+    #[must_use]
+    pub fn new(memory: Arc<dyn Any + Send + Sync>, bytes: usize, counter: &Arc<MemoryUse>) -> Self {
+        Self {
+            memory: AssertUnwindSafe(memory),
+            allocation: Allocation::new(counter, bytes),
         }
+    }
+
+    /// What was given to [`new`](Self::new), if it is a `T`.
+    #[must_use]
+    pub fn memory<T: Any>(&self) -> Option<&T> {
+        self.memory.downcast_ref::<T>()
     }
 }
 

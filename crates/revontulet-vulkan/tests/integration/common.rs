@@ -23,10 +23,18 @@ pub fn fixture(name: &str, extension: &str) -> PathBuf {
 /// The device, or `None` (after saying why) when this machine has no
 /// Vulkan Video device and `REVONTULET_REQUIRE_GPU` is not set.
 pub fn video_device() -> Option<Arc<VideoDevice>> {
-    let opened = VideoDevice::shared().and_then(|device| {
+    available(VideoDevice::shared().and_then(|device| {
         device.check_decodes_video()?;
         Ok(device)
-    });
+    }))
+}
+
+/// The same, but it need not decode video.
+pub fn compute_device() -> Option<Arc<VideoDevice>> {
+    available(VideoDevice::shared())
+}
+
+fn available(opened: Result<Arc<VideoDevice>, GpuError>) -> Option<Arc<VideoDevice>> {
     match opened {
         Ok(device) => Some(device),
         Err(

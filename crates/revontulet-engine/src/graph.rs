@@ -8,6 +8,8 @@ use revontulet_api::Result;
 use revontulet_api::internals;
 use revontulet_api::internals::Maker;
 
+use crate::filter_call;
+
 /// All clips that an output is made from, each listed once.
 #[derive(Debug)]
 pub struct Graph {
@@ -19,6 +21,8 @@ struct Node {
     clip: Clip,
     /// Positions of the inputs in the graph's list.
     inputs: Vec<usize>,
+    /// Whether its filter offers to work on the GPU.
+    is_for_gpu: bool,
 }
 
 impl Graph {
@@ -62,6 +66,26 @@ impl Graph {
             .map(|(position, _)| position)
     }
 
+    /// Asks every filter whether it works on the GPU, and remembers it.
+    ///
+    /// # Errors
+    /// [`Error::InFilter`] if a filter panics.
+    pub(crate) fn find_gpu_filters(&mut self) -> Result<()> {
+        for node in &mut self.nodes {
+            node.is_for_gpu = filter_call::has_gpu(&node.clip)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the node's filter works on the GPU, if the render has one.
+    pub(crate) fn is_for_gpu(&self, node: usize) -> bool {
+        self.nodes[node].is_for_gpu
+    }
+
+    pub(crate) fn has_gpu_filter(&self) -> bool {
+        self.nodes.iter().any(|node| node.is_for_gpu)
+    }
+
     pub(crate) fn clip(&self, node: usize) -> &Clip {
         &self.nodes[node].clip
     }
@@ -94,6 +118,7 @@ impl Node {
         Ok(Self {
             clip: clip.clone(),
             inputs: Vec::new(),
+            is_for_gpu: false,
         })
     }
 }
