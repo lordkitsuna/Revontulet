@@ -2,6 +2,7 @@
 //! video decode queue and reads output frames back.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use cros_codecs::codec::av1::parser::SequenceHeaderObu;
 use vulkanalia::vk;
@@ -45,7 +46,7 @@ impl Av1Decoder {
     /// The device cannot decode this size, depth or DPB, or a Vulkan call
     /// fails.
     pub fn new(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         picture: &Av1Picture,
         slot_count: usize,
     ) -> Result<Self, GpuError> {

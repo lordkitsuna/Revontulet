@@ -1,7 +1,7 @@
 //! `Av1SessionParameters`: a video session parameters object holding an
 //! AV1 sequence header.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use vulkanalia::vk;
 
@@ -13,13 +13,13 @@ use crate::vulkan::video_session::VideoSession;
 /// A video session parameters object holding one sequence header (AV1
 /// parameters objects hold exactly one).
 pub(crate) struct Av1SessionParameters {
-    device: Rc<VideoDevice>,
+    device: Arc<VideoDevice>,
     parameters: vk::VideoSessionParametersKHR,
 }
 
 impl Av1SessionParameters {
     pub(crate) fn new(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         session: &VideoSession,
         sequence: &StdAv1Sequence,
     ) -> Result<Self, GpuError> {
@@ -44,7 +44,7 @@ impl Av1SessionParameters {
         }
         .map_err(|code| GpuError::vulkan("vkCreateVideoSessionParametersKHR", code))?;
         Ok(Self {
-            device: Rc::clone(device),
+            device: Arc::clone(device),
             parameters,
         })
     }

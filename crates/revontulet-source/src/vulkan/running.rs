@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::BufReader;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use revontulet_demux::DemuxError;
 use revontulet_demux::VideoFile;
@@ -90,7 +90,7 @@ pub(crate) struct Running {
 impl Running {
     /// Gets ready to decode, without decoding anything yet.
     pub(crate) fn new(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         file: VideoFile<BufReader<File>>,
         video: &Video,
     ) -> Self {

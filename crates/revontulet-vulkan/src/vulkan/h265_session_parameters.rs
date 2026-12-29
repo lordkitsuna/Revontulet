@@ -1,7 +1,7 @@
 //! `H265SessionParameters`: a video session parameters object holding
 //! the HEVC parameter sets in use.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use vulkanalia::vk;
 use vulkanalia::vk::video;
@@ -22,13 +22,13 @@ pub(crate) struct H265ParameterSets<'sets> {
 
 /// A video session parameters object holding VPSs, SPSs and PPSs.
 pub(crate) struct H265SessionParameters {
-    device: Rc<VideoDevice>,
+    device: Arc<VideoDevice>,
     parameters: vk::VideoSessionParametersKHR,
 }
 
 impl H265SessionParameters {
     pub(crate) fn new(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         session: &VideoSession,
         sets: &H265ParameterSets<'_>,
     ) -> Result<Self, GpuError> {
@@ -70,7 +70,7 @@ impl H265SessionParameters {
         }
         .map_err(|code| GpuError::vulkan("vkCreateVideoSessionParametersKHR", code))?;
         Ok(Self {
-            device: Rc::clone(device),
+            device: Arc::clone(device),
             parameters,
         })
     }

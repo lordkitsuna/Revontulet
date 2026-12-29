@@ -23,7 +23,8 @@ approved = [
 ]
 
 # Uses of unsafe code per file: the `vulkan` module of revontulet-vulkan and the
-# line that allows it (approved 2026-12-29, decision 0002).
+# line that allows it (approved 2026-12-29, decision 0002). New files in that
+# module for GPU filters: approved 2026-12-29, decision 0015.
 [unsafe.approved]
 "crates/revontulet-vulkan/src/lib.rs" = 1
 "crates/revontulet-vulkan/src/vulkan/av1_session_parameters.rs" = 2
@@ -35,6 +36,7 @@ approved = [
 "crates/revontulet-vulkan/src/vulkan/gpu_image.rs" = 5
 "crates/revontulet-vulkan/src/vulkan/gpu_memory.rs" = 1
 "crates/revontulet-vulkan/src/vulkan/h265_session_parameters.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/mapped_memory.rs" = 2
 "crates/revontulet-vulkan/src/vulkan/session_parameters.rs" = 2
 "crates/revontulet-vulkan/src/vulkan/std_zeroed.rs" = 52
 "crates/revontulet-vulkan/src/vulkan/submission_ring.rs" = 5

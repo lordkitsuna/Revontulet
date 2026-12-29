@@ -1,9 +1,12 @@
-//! `VideoDevice`: a logical device with the video decode queue of the
-//! chosen GPU, and a general queue (graphics, compute, transfer) for
-//! everything else.
+//! `VideoDevice`: a logical device with a general queue (graphics, compute,
+//! transfer) and, if the GPU decodes video, a queue for that.
 
-use std::cell::Cell;
-use std::marker::PhantomData;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::MutexGuard;
+use std::sync::Weak;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use vulkanalia::Device;
 use vulkanalia::Instance;
@@ -24,8 +27,11 @@ static WANTED_EXTENSIONS: [vk::Extension; 6] = [
     vk::KHR_VIDEO_DECODE_VP9_EXTENSION,
 ];
 
-/// A logical device on the chosen GPU, made with one queue in its video
-/// decode family and one in a general family.
+/// The device that [`VideoDevice::shared`] hands out while anyone uses it.
+static SHARED: Mutex<Weak<VideoDevice>> = Mutex::new(Weak::new());
+
+/// A logical device on the chosen GPU, made with one queue in a general family
+/// and, if the GPU decodes video, one in the family for that.
 pub struct VideoDevice {
     device: Device,
     name: String,
@@ -34,22 +40,47 @@ pub struct VideoDevice {
     driver_id: vk::DriverId,
     physical: vk::PhysicalDevice,
     memory: vk::PhysicalDeviceMemoryProperties,
-    decode_queue: Queue,
+    /// Why there is none, if the GPU decodes no video.
+    decode_queue: Result<Queue, GpuError>,
     general_queue: Queue,
-    /// Vulkan wants submissions to a queue, and waiting for the device,
-    /// from one thread at a time. This keeps the type from being `Sync`,
-    /// so `&self` is enough proof of that.
-    one_thread: PhantomData<Cell<()>>,
+    /// The GPU was reset, so the device does nothing any more.
+    is_lost: AtomicBool,
+    /// Vulkan wants submissions to a queue, and waiting for the device, from
+    /// one thread at a time. One lock serves both queues: they may be the same
+    /// one, and submitting is quick.
+    queues: Mutex<()>,
     /// Dropped after `device` (fields drop after `Drop::drop`).
     instance: VulkanInstance,
 }
 
 impl VideoDevice {
-    /// Opens the GPU that decodes the most codecs.
+    /// The device that everything in the program shares, so that a decoded
+    /// frame can be used without a copy to main memory. Opens it if nobody has
+    /// it open, or if the GPU was reset.
     ///
     /// # Errors
-    /// There is no Vulkan loader, no device with a video decode queue, or
-    /// a Vulkan call fails.
+    /// The same as for [`open`](Self::open).
+    ///
+    /// # Panics
+    /// If opening a device panicked before, which is a bug.
+    pub fn shared() -> Result<Arc<Self>, GpuError> {
+        // Held while opening, so that threads that start together share one.
+        let mut shared = SHARED.lock().expect("opening a device does not panic");
+        if let Some(device) = shared.upgrade()
+            && !device.is_lost.load(Ordering::Relaxed)
+        {
+            return Ok(device);
+        }
+        let device = Arc::new(Self::open()?);
+        *shared = Arc::downgrade(&device);
+        Ok(device)
+    }
+
+    /// Opens the GPU that decodes the most codecs, which may be none.
+    ///
+    /// # Errors
+    /// There is no Vulkan loader, no GPU with Vulkan 1.3, or a Vulkan call
+    /// fails.
     pub fn open() -> Result<Self, GpuError> {
         let instance = VulkanInstance::new()?;
         let choice = DeviceChoice::choose(instance.instance())?;
@@ -69,13 +100,14 @@ impl VideoDevice {
                 .instance()
                 .get_physical_device_memory_properties(choice.physical)
         };
-        // SAFETY: the device was made with one queue in each family.
-        let (decode, general) = unsafe {
-            (
-                device.get_device_queue(choice.decode_family, 0),
-                device.get_device_queue(choice.general_family, 0),
-            )
+        let queue = |family| Queue {
+            family,
+            // SAFETY: the device was made with one queue in each family that
+            // `choice` names, and only those are passed.
+            handle: unsafe { device.get_device_queue(family, 0) },
         };
+        let decode_queue = choice.decode_family.map(queue);
+        let general_queue = queue(choice.general_family);
         Ok(Self {
             device,
             name: choice.device_name,
@@ -84,15 +116,10 @@ impl VideoDevice {
             driver_id: choice.driver_id,
             physical: choice.physical,
             memory,
-            decode_queue: Queue {
-                family: choice.decode_family,
-                handle: decode,
-            },
-            general_queue: Queue {
-                family: choice.general_family,
-                handle: general,
-            },
-            one_thread: PhantomData,
+            decode_queue,
+            general_queue,
+            is_lost: AtomicBool::new(false),
+            queues: Mutex::new(()),
             instance,
         })
     }
@@ -118,13 +145,36 @@ impl VideoDevice {
     pub(crate) fn wait_idle(&self) -> Result<(), GpuError> {
         use vulkanalia::vk::DeviceV1_0;
 
-        // SAFETY: the device is not `Sync`, so no other thread uses a queue.
+        let _queues = self.lock_queues();
+        // SAFETY: no other thread uses a queue while `_queues` is held.
         unsafe { self.device.device_wait_idle() }
             .map_err(|code| GpuError::vulkan("vkDeviceWaitIdle", code))
     }
 
-    pub(crate) fn decode_queue(&self) -> Queue {
-        self.decode_queue
+    /// Has to be held while a queue is used.
+    pub(crate) fn lock_queues(&self) -> MutexGuard<'_, ()> {
+        self.queues.lock().expect("no Vulkan call panics")
+    }
+
+    /// The error for a `call` that answered `code`. Remembers if the GPU was
+    /// reset, so that the device is not handed out again.
+    pub(crate) fn error(&self, call: &'static str, code: vk::ErrorCode) -> GpuError {
+        if code == vk::ErrorCode::DEVICE_LOST {
+            self.is_lost.store(true, Ordering::Relaxed);
+        }
+        GpuError::vulkan(call, code)
+    }
+
+    /// Fails unless the GPU decodes video of some kind.
+    ///
+    /// # Errors
+    /// Why it does not.
+    pub fn check_decodes_video(&self) -> Result<(), GpuError> {
+        self.decode_queue().map(|_| ())
+    }
+
+    pub(crate) fn decode_queue(&self) -> Result<Queue, GpuError> {
+        self.decode_queue.clone()
     }
 
     pub(crate) fn general_queue(&self) -> Queue {
@@ -163,6 +213,7 @@ impl VideoDevice {
         &self,
         operation: vk::VideoCodecOperationFlagsKHR,
     ) -> Result<(), GpuError> {
+        self.check_decodes_video()?;
         if self.operations.contains(operation) {
             Ok(())
         } else {
@@ -248,14 +299,16 @@ fn create_device(
     let priorities = [1.0_f32];
     let mut queues = vec![
         vk::DeviceQueueCreateInfo::builder()
-            .queue_family_index(choice.decode_family)
+            .queue_family_index(choice.general_family)
             .queue_priorities(&priorities),
     ];
     // One queue per family.
-    if choice.general_family != choice.decode_family {
+    if let Ok(family) = choice.decode_family
+        && family != choice.general_family
+    {
         queues.push(
             vk::DeviceQueueCreateInfo::builder()
-                .queue_family_index(choice.general_family)
+                .queue_family_index(family)
                 .queue_priorities(&priorities),
         );
     }

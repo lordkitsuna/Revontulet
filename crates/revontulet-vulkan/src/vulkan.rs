@@ -19,6 +19,7 @@ mod h264_decoder;
 mod h265_decode_info;
 mod h265_session_parameters;
 mod hevc_decoder;
+mod mapped_memory;
 mod picture_format;
 mod session_parameters;
 mod std_av1_sequence;

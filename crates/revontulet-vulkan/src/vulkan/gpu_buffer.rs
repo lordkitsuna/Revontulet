@@ -1,21 +1,22 @@
 //! `GpuBuffer`: a buffer with its own memory, mapped when the host
 //! reads or writes it.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use vulkanalia::vk;
 use vulkanalia::vk::Handle;
 
 use crate::gpu_error::GpuError;
 use crate::vulkan::gpu_memory;
+use crate::vulkan::mapped_memory::MappedMemory;
 use crate::vulkan::video_device::VideoDevice;
 
 /// A host-visible, coherent buffer, mapped for its whole life.
 pub(crate) struct GpuBuffer {
-    device: Rc<VideoDevice>,
+    device: Arc<VideoDevice>,
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
-    mapped: *mut u8,
+    mapped: MappedMemory,
     size: usize,
 }
 
@@ -23,7 +24,7 @@ impl GpuBuffer {
     /// A mapped buffer of `size` bytes for `usage`; video buffers name
     /// their profiles.
     pub(crate) fn new_mapped(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         size: usize,
         usage: vk::BufferUsageFlags,
         profiles: Option<&vk::VideoProfileListInfoKHR>,
@@ -43,10 +44,10 @@ impl GpuBuffer {
         let buffer = unsafe { raw.create_buffer(&info, None) }
             .map_err(|code| GpuError::vulkan("vkCreateBuffer", code))?;
         let mut this = Self {
-            device: Rc::clone(device),
+            device: Arc::clone(device),
             buffer,
             memory: vk::DeviceMemory::null(),
-            mapped: std::ptr::null_mut(),
+            mapped: MappedMemory::none(),
             size,
         };
         // SAFETY: `buffer` was just made on this device.
@@ -69,7 +70,8 @@ impl GpuBuffer {
             let mapped = raw
                 .map_memory(this.memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())
                 .map_err(|code| GpuError::vulkan("vkMapMemory", code))?;
-            this.mapped = mapped.cast::<u8>();
+            this.mapped = MappedMemory::new(mapped.cast::<u8>())
+                .ok_or_else(|| GpuError::NotSupported("memory mapped at address 0".to_owned()))?;
         }
         Ok(this)
     }
@@ -89,7 +91,7 @@ impl GpuBuffer {
     pub(crate) unsafe fn bytes(&self) -> &[u8] {
         // SAFETY: `mapped` points to `size` mapped, coherent bytes for the
         // buffer's whole life; the caller rules out concurrent GPU writes.
-        unsafe { std::slice::from_raw_parts(self.mapped, self.size) }
+        unsafe { std::slice::from_raw_parts(self.mapped.address(), self.size) }
     }
 
     /// The buffer's bytes, to write.
@@ -99,7 +101,7 @@ impl GpuBuffer {
     pub(crate) unsafe fn bytes_mut(&mut self) -> &mut [u8] {
         // SAFETY: as `bytes`; `&mut self` makes the borrow unique and the
         // caller rules out GPU reads.
-        unsafe { std::slice::from_raw_parts_mut(self.mapped, self.size) }
+        unsafe { std::slice::from_raw_parts_mut(self.mapped.address(), self.size) }
     }
 }
 

@@ -1,16 +1,18 @@
-//! `GpuError`: why decoding on the GPU is not available or failed.
+//! `GpuError`: why the GPU is not available or failed.
 
 use std::error::Error;
 use std::fmt;
 
-/// Why the GPU cannot decode, or the Vulkan call that failed.
+/// Why the GPU cannot do its work, or the Vulkan call that failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuError {
     /// The Vulkan loader library could not be opened.
     NoLoader(String),
     /// The loader implements an older Vulkan than this crate needs.
     VersionTooOld { found: String, needed: String },
-    /// No device has a queue that decodes video.
+    /// There is no GPU with the Vulkan version this crate needs.
+    NoDevice,
+    /// The GPU has no queue that decodes video.
     NoVideoDevice,
     /// No device decodes video, and a device's driver keeps it switched
     /// off (`switch` says how to turn it on).
@@ -40,13 +42,14 @@ impl fmt::Display for GpuError {
                     "Vulkan {found} is older than the {needed} needed"
                 )
             }
+            Self::NoDevice => formatter.write_str("no GPU has Vulkan 1.3"),
             Self::NoVideoDevice => formatter.write_str("no Vulkan device decodes video"),
             Self::VideoSwitchedOff { device, switch } => write!(
                 formatter,
                 "no Vulkan device decodes video: {device} has it switched off ({switch})"
             ),
             Self::Vulkan { call, code } => write!(formatter, "{call} failed: {code}"),
-            Self::DeviceLost { call } => write!(formatter, "{call} failed: the GPU was lost"),
+            Self::DeviceLost { call } => write!(formatter, "{call} failed: the GPU was reset"),
             Self::NotSupported(what) => write!(formatter, "not supported by the GPU: {what}"),
             Self::InvalidPicture(why) => {
                 write!(formatter, "invalid picture for the GPU decoder: {why}")

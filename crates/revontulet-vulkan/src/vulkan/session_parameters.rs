@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use cros_codecs::codec::h264::parser::Pps;
 use cros_codecs::codec::h264::parser::Sps;
@@ -17,13 +18,13 @@ use crate::vulkan::video_session::VideoSession;
 
 /// A video session parameters object holding a set of SPSs and PPSs.
 pub(crate) struct SessionParameters {
-    device: Rc<VideoDevice>,
+    device: Arc<VideoDevice>,
     parameters: vk::VideoSessionParametersKHR,
 }
 
 impl SessionParameters {
     pub(crate) fn new(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         session: &VideoSession,
         sequence_sets: &BTreeMap<u8, Rc<Sps>>,
         picture_sets: &BTreeMap<u8, Rc<Pps>>,
@@ -65,7 +66,7 @@ impl SessionParameters {
         }
         .map_err(|code| GpuError::vulkan("vkCreateVideoSessionParametersKHR", code))?;
         Ok(Self {
-            device: Rc::clone(device),
+            device: Arc::clone(device),
             parameters,
         })
     }

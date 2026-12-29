@@ -1,6 +1,7 @@
 //! `FrameDecoder`: packets in, frames in display order out, for every codec.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::av1;
 use crate::av1::Av1Stream;
@@ -51,8 +52,8 @@ pub struct FrameDecoder {
 impl FrameDecoder {
     /// A decoder that waits for its first packet.
     #[must_use]
-    pub fn new(device: &Rc<VideoDevice>, codec: Codec) -> Self {
-        let device = Rc::clone(device);
+    pub fn new(device: &Arc<VideoDevice>, codec: Codec) -> Self {
+        let device = Arc::clone(device);
         Self {
             steps: match codec {
                 Codec::H264 => Box::new(CodecSteps::<H264Stream>::new(device)),
@@ -156,7 +157,7 @@ trait CodecStream: Default {
     fn describe(picture: &Self::Picture) -> PictureInfo;
 
     fn new_decoder(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         picture: &Self::Picture,
         slot_count: usize,
     ) -> Result<Self::Decoder, GpuError>;
@@ -167,7 +168,7 @@ trait CodecStream: Default {
 }
 
 struct CodecSteps<S: CodecStream> {
-    device: Rc<VideoDevice>,
+    device: Arc<VideoDevice>,
     stream: S,
     decoder: Option<S::Decoder>,
     /// What `decoder` holds in each slot. Only these may be used.
@@ -175,7 +176,7 @@ struct CodecSteps<S: CodecStream> {
 }
 
 impl<S: CodecStream> CodecSteps<S> {
-    fn new(device: Rc<VideoDevice>) -> Self {
+    fn new(device: Arc<VideoDevice>) -> Self {
         Self {
             device,
             stream: S::default(),
@@ -322,7 +323,7 @@ impl CodecStream for H264Stream {
     }
 
     fn new_decoder(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         picture: &Self::Picture,
         slot_count: usize,
     ) -> Result<H264Decoder, GpuError> {
@@ -385,7 +386,7 @@ impl CodecStream for HevcStream {
     }
 
     fn new_decoder(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         picture: &Self::Picture,
         slot_count: usize,
     ) -> Result<HevcDecoder, GpuError> {
@@ -447,7 +448,7 @@ impl CodecStream for Av1Stream {
     }
 
     fn new_decoder(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         picture: &Self::Picture,
         slot_count: usize,
     ) -> Result<Av1Decoder, GpuError> {
@@ -505,7 +506,7 @@ impl CodecStream for Vp9Stream {
     }
 
     fn new_decoder(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         picture: &Self::Picture,
         slot_count: usize,
     ) -> Result<Vp9Decoder, GpuError> {

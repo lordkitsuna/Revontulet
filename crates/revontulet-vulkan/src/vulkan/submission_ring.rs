@@ -1,7 +1,7 @@
 //! `SubmissionRing`: several command buffers in turn on one queue, so that new
 //! work can be recorded while the GPU still runs earlier work.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use vulkanalia::vk;
 use vulkanalia::vk::Handle;
@@ -26,13 +26,13 @@ pub(crate) struct WaitFor<'semaphore> {
 /// [`RING_SIZE`] command buffers on one queue, used in turn. Their work
 /// starts in the order it is submitted.
 pub(crate) struct SubmissionRing {
-    device: Rc<VideoDevice>,
+    device: Arc<VideoDevice>,
     queue: Queue,
     entries: Vec<RingEntry>,
     /// The entry used next.
     next: usize,
     /// Each submission signals the next higher value.
-    done: Rc<TimelineSemaphore>,
+    done: Arc<TimelineSemaphore>,
 }
 
 struct RingEntry {
@@ -43,13 +43,13 @@ struct RingEntry {
 }
 
 impl SubmissionRing {
-    pub(crate) fn new(device: &Rc<VideoDevice>, queue: Queue) -> Result<Self, GpuError> {
+    pub(crate) fn new(device: &Arc<VideoDevice>, queue: Queue) -> Result<Self, GpuError> {
         let mut this = Self {
-            device: Rc::clone(device),
+            device: Arc::clone(device),
             queue,
             entries: Vec::with_capacity(RING_SIZE),
             next: 0,
-            done: Rc::new(TimelineSemaphore::new(device)?),
+            done: Arc::new(TimelineSemaphore::new(device)?),
         };
         for _ in 0..RING_SIZE {
             this.add_entry()?;
@@ -85,7 +85,7 @@ impl SubmissionRing {
     }
 
     /// Signalled by every submission.
-    pub(crate) fn done(&self) -> &Rc<TimelineSemaphore> {
+    pub(crate) fn done(&self) -> &Arc<TimelineSemaphore> {
         &self.done
     }
 
@@ -140,15 +140,16 @@ impl SubmissionRing {
             .command_buffer_infos(&buffers)
             .signal_semaphore_infos(&signals);
         let raw = self.device.device();
+        let _queues = self.device.lock_queues();
         // SAFETY: the buffer is recording (from `begin`); its pool belongs to
-        // the queue's family; only this thread uses the queue (`VideoDevice`
-        // is not `Sync`); the value rises with each submission; both
+        // the queue's family; no other thread uses a queue while `_queues` is
+        // held; the value rises with each submission; both
         // semaphores are waited for before they are destroyed.
         unsafe {
             raw.end_command_buffer(entry.buffer)
                 .map_err(|code| GpuError::vulkan("vkEndCommandBuffer", code))?;
             raw.queue_submit2(self.queue.handle, &[submit], vk::Fence::null())
-                .map_err(|code| GpuError::vulkan("vkQueueSubmit2", code))?;
+                .map_err(|code| self.device.error("vkQueueSubmit2", code))?;
         }
         self.done.promise(value);
         entry.busy_until = value;

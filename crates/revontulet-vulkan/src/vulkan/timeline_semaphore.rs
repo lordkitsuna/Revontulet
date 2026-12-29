@@ -1,8 +1,9 @@
 //! `TimelineSemaphore`: a count that finished GPU work raises, which the host
 //! and other GPU work can wait for.
 
-use std::cell::Cell;
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
 use vulkanalia::vk;
 
@@ -10,14 +11,14 @@ use crate::gpu_error::GpuError;
 use crate::vulkan::video_device::VideoDevice;
 
 pub(crate) struct TimelineSemaphore {
-    device: Rc<VideoDevice>,
+    device: Arc<VideoDevice>,
     semaphore: vk::Semaphore,
     /// The highest value that submitted work will signal.
-    promised: Cell<u64>,
+    promised: AtomicU64,
 }
 
 impl TimelineSemaphore {
-    pub(crate) fn new(device: &Rc<VideoDevice>) -> Result<Self, GpuError> {
+    pub(crate) fn new(device: &Arc<VideoDevice>) -> Result<Self, GpuError> {
         use vulkanalia::vk::DeviceV1_0;
 
         let mut kind = vk::SemaphoreTypeCreateInfo {
@@ -34,9 +35,9 @@ impl TimelineSemaphore {
         let semaphore = unsafe { device.device().create_semaphore(&info, None) }
             .map_err(|code| GpuError::vulkan("vkCreateSemaphore", code))?;
         Ok(Self {
-            device: Rc::clone(device),
+            device: Arc::clone(device),
             semaphore,
-            promised: Cell::new(0),
+            promised: AtomicU64::new(0),
         })
     }
 
@@ -46,12 +47,12 @@ impl TimelineSemaphore {
 
     /// The highest value that submitted work will signal; 0 before any.
     pub(crate) fn promised(&self) -> u64 {
-        self.promised.get()
+        self.promised.load(Ordering::Acquire)
     }
 
     /// Work was submitted that signals `value`.
     pub(crate) fn promise(&self, value: u64) {
-        self.promised.set(value);
+        self.promised.store(value, Ordering::Release);
     }
 
     /// Waits until the work that signals `value`, and all before it, is done.
@@ -59,7 +60,7 @@ impl TimelineSemaphore {
         use vulkanalia::vk::DeviceV1_2;
         use vulkanalia::vk::HasBuilder;
 
-        debug_assert!(value <= self.promised.get(), "nothing would end the wait");
+        debug_assert!(value <= self.promised(), "nothing would end the wait");
         let semaphores = [self.semaphore];
         let values = [value];
         let info = vk::SemaphoreWaitInfo::builder()
@@ -69,7 +70,7 @@ impl TimelineSemaphore {
         // with a lost device.
         // SAFETY: the semaphore is a live timeline semaphore of the device.
         unsafe { self.device.device().wait_semaphores(&info, u64::MAX) }
-            .map_err(|code| GpuError::vulkan("vkWaitSemaphores", code))?;
+            .map_err(|code| self.device.error("vkWaitSemaphores", code))?;
         Ok(())
     }
 }
@@ -78,7 +79,7 @@ impl Drop for TimelineSemaphore {
     fn drop(&mut self) {
         use vulkanalia::vk::DeviceV1_0;
 
-        if self.wait(self.promised.get()).is_err() {
+        if self.wait(self.promised()).is_err() {
             // A lost device runs nothing any more, so a failed wait here
             // changes nothing.
             let _ = self.device.wait_idle();

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use cros_codecs::codec::h265::parser::Pps;
 use cros_codecs::codec::h265::parser::Sps;
@@ -50,7 +51,7 @@ impl HevcDecoder {
     /// The device cannot decode this profile, size, depth or DPB, or a
     /// Vulkan call fails.
     pub fn new(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         picture: &HevcPicture,
         slot_count: usize,
     ) -> Result<Self, GpuError> {

@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use revontulet::Error;
 use revontulet::source;
@@ -64,10 +65,11 @@ const REFUSED_BY_SOME: &str = "vp9_10bit.webm";
 
 /// Whether there is a GPU to test. Says why if not.
 fn has_gpu() -> bool {
-    match VideoDevice::open() {
-        Ok(_) => true,
+    match VideoDevice::shared().and_then(|device| device.check_decodes_video()) {
+        Ok(()) => true,
         Err(
             error @ (GpuError::NoLoader(_)
+            | GpuError::NoDevice
             | GpuError::NoVideoDevice
             | GpuError::VideoSwitchedOff { .. }),
         ) => {
@@ -106,6 +108,33 @@ fn clips_decode_exactly() {
             "{error}"
         ),
     }
+}
+
+/// Every thread has its own decoder on the one device that they share.
+#[test]
+fn videos_decode_at_the_same_time() {
+    if !has_gpu() {
+        return;
+    }
+    let first = VideoDevice::shared().expect("there is a GPU");
+    std::thread::scope(|scope| {
+        for name in [
+            "av1_plain.mkv",
+            "h264_bframes.mkv",
+            "av1_plain.mkv",
+            "h264_bframes.mkv",
+        ] {
+            scope.spawn(move || {
+                common::check(
+                    name,
+                    &format!("{name}.crc"),
+                    &common::settings(Decoder::Vulkan),
+                );
+            });
+        }
+    });
+    let second = VideoDevice::shared().expect("there is a GPU");
+    assert!(Arc::ptr_eq(&first, &second), "one device serves all");
 }
 
 /// Reading ahead comes upon a frame that needs film grain. Those before it are

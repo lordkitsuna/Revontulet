@@ -1,6 +1,5 @@
 //! A video file decoded on the GPU.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use revontulet_api::ClipInfo;
@@ -70,12 +69,14 @@ impl VulkanSource {
             revontulet_demux::Codec::Ffv1 => return Err("GPUs do not decode FFV1".to_owned()),
         };
         // Before the list, which can take longer.
-        let device = VideoDevice::open().map_err(|error| error.to_string())?;
+        let device = VideoDevice::shared().map_err(|error| error.to_string())?;
+        device
+            .check_decodes_video()
+            .map_err(|error| error.to_string())?;
         let source = file.list(settings)?;
         if source.has_film_grain && settings.film_grain == FilmGrain::Keep {
             return Err("it needs film grain".to_owned());
         }
-        let device = Rc::new(device);
         // Decoding a frame is the only sure sign that the GPU can do it.
         let picture = first_picture(&device, codec, &source)?;
         if picture.allows_film_grain && settings.film_grain == FilmGrain::Keep {
@@ -116,7 +117,7 @@ fn describe_device(device: &VideoDevice) -> String {
 
 /// Decodes the first frame and says what it looks like.
 fn first_picture(
-    device: &Rc<VideoDevice>,
+    device: &Arc<VideoDevice>,
     codec: Codec,
     source: &VideoPackets,
 ) -> Result<PictureInfo, String> {
@@ -251,9 +252,9 @@ impl VulkanReader {
 }
 
 impl Video {
-    /// Opens the GPU and the file on this thread.
+    /// Opens the file on this thread, and the GPU unless it is open already.
     fn start(&self) -> Result<Running, ReadError> {
-        let device = Rc::new(VideoDevice::open()?);
+        let device = VideoDevice::shared()?;
         let file = self.source.open_file().map_err(ReadError::Other)?;
         Ok(Running::new(&device, file, self))
     }

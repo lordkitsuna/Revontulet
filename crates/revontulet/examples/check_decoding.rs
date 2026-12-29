@@ -36,7 +36,11 @@ enum Outcome {
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     println!("Revontulet {} decoding report", env!("CARGO_PKG_VERSION"));
     let mut decoders = vec![("GPU", Decoder::Vulkan), ("CPU", Decoder::Cpu)];
-    match VideoDevice::open() {
+    let device = VideoDevice::shared().and_then(|device| {
+        device.check_decodes_video()?;
+        Ok(device)
+    });
+    match device {
         Ok(device) => println!("GPU: {} ({})", device.name(), device.driver()),
         Err(error) => {
             println!("no usable GPU: {error}");

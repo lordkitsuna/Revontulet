@@ -1,7 +1,7 @@
 //! `DecodeImages`: a decoder's DPB images and, unless outputs live in
 //! the DPB, one output image per slot.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use vulkanalia::vk;
 
@@ -23,14 +23,14 @@ impl DecodeImages {
     /// `slot_count` images of `extent` in `format` for the profile list
     /// `profiles`.
     pub(crate) fn new(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         format: PictureFormat,
         extent: vk::Extent2D,
         slot_count: usize,
         output: OutputMode,
         profiles: &vk::VideoProfileListInfoKHR,
     ) -> Result<Self, GpuError> {
-        let decode_family = device.decode_queue().family;
+        let decode_family = device.decode_queue()?.family;
         let general_family = device.general_queue().family;
         let both = [decode_family, general_family];
         // Output pictures are read on the general queue.

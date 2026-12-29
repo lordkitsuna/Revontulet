@@ -1,7 +1,7 @@
 //! `FrameReadback`: copies decoded two-plane 4:2:0 images (NV12 or P010) to
 //! host memory on the general queue, into buffers it uses again.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use vulkanalia::vk;
 
@@ -23,10 +23,10 @@ use crate::vulkan::vulkan_barrier::Scope;
 /// used again.
 pub struct PendingFrame {
     /// Shared with the pool, which writes it again only once this is dropped.
-    buffer: Rc<GpuBuffer>,
+    buffer: Arc<GpuBuffer>,
     extent: vk::Extent2D,
     format: PictureFormat,
-    copies: Rc<TimelineSemaphore>,
+    copies: Arc<TimelineSemaphore>,
     /// What `copies` reaches when the picture has arrived.
     arrived: u64,
 }
@@ -101,22 +101,22 @@ pub(crate) struct PictureSource {
 }
 
 pub(crate) struct FrameReadback {
-    device: Rc<VideoDevice>,
+    device: Arc<VideoDevice>,
     /// Before `buffers`: dropping it waits for the copies into them.
     copies: SubmissionRing,
     buffers: Vec<PooledBuffer>,
 }
 
 struct PooledBuffer {
-    buffer: Rc<GpuBuffer>,
+    buffer: Arc<GpuBuffer>,
     /// The last copy into it, as `copies` counts them.
     written: u64,
 }
 
 impl FrameReadback {
-    pub(crate) fn new(device: &Rc<VideoDevice>) -> Result<Self, GpuError> {
+    pub(crate) fn new(device: &Arc<VideoDevice>) -> Result<Self, GpuError> {
         Ok(Self {
-            device: Rc::clone(device),
+            device: Arc::clone(device),
             copies: SubmissionRing::new(device, device.general_queue())?,
             buffers: Vec::new(),
         })
@@ -143,7 +143,7 @@ impl FrameReadback {
         let luma_size = samples * source.format.sample_bytes();
         let index = self.free_buffer(luma_size + luma_size / 2)?;
         let command_buffer = self.copies.begin()?;
-        let buffer = Rc::clone(&self.buffers[index].buffer);
+        let buffer = Arc::clone(&self.buffers[index].buffer);
         record_copy(
             &self.device,
             command_buffer,
@@ -157,7 +157,7 @@ impl FrameReadback {
             buffer,
             extent,
             format: source.format,
-            copies: Rc::clone(self.copies.done()),
+            copies: Arc::clone(self.copies.done()),
             arrived,
         })
     }
@@ -165,8 +165,9 @@ impl FrameReadback {
     /// The number of a buffer of at least `size` bytes that nobody holds and
     /// no copy writes.
     fn free_buffer(&mut self, size: usize) -> Result<usize, GpuError> {
-        let free = self.buffers.iter().position(|pooled| {
-            Rc::strong_count(&pooled.buffer) == 1 && pooled.buffer.size() >= size
+        // `get_mut` makes sure that another thread's last look is over.
+        let free = self.buffers.iter_mut().position(|pooled| {
+            Arc::get_mut(&mut pooled.buffer).is_some_and(|buffer| buffer.size() >= size)
         });
         if let Some(index) = free {
             // Whoever held it may not have waited for it.
@@ -175,7 +176,7 @@ impl FrameReadback {
         }
         let usage = vk::BufferUsageFlags::TRANSFER_DST;
         self.buffers.push(PooledBuffer {
-            buffer: Rc::new(GpuBuffer::new_mapped(&self.device, size, usage, None)?),
+            buffer: Arc::new(GpuBuffer::new_mapped(&self.device, size, usage, None)?),
             written: 0,
         });
         Ok(self.buffers.len() - 1)

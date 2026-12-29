@@ -2,7 +2,7 @@
 //! session, the DPB and output images, the bitstream buffer, submission
 //! and readback.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use vulkanalia::vk;
 
@@ -61,7 +61,7 @@ pub(crate) struct DecodeCommand<'info> {
 /// A video decode session with its images and buffers, for the profile
 /// chain `C`. Decodes and copies run on the GPU while the host goes on.
 pub(crate) struct DecodeSession<C> {
-    device: Rc<VideoDevice>,
+    device: Arc<VideoDevice>,
     shape: SessionShape,
     limits: DecodeLimits,
     decodes: SubmissionRing,
@@ -83,7 +83,7 @@ pub(crate) struct DecodeSession<C> {
 impl<C> DecodeSession<C> {
     /// A session of `shape` for `profile`, whose limits are `limits`.
     pub(crate) fn new(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         profile: VideoProfile<C>,
         limits: DecodeLimits,
         shape: SessionShape,
@@ -108,7 +108,7 @@ impl<C> DecodeSession<C> {
             )?);
         }
         Ok(Self {
-            device: Rc::clone(device),
+            device: Arc::clone(device),
             copied_from: vec![0; shape.slot_count],
             shape,
             limits,
@@ -116,14 +116,14 @@ impl<C> DecodeSession<C> {
             images,
             bitstreams,
             uploaded: 0,
-            decodes: SubmissionRing::new(device, device.decode_queue())?,
+            decodes: SubmissionRing::new(device, device.decode_queue()?)?,
             copies: FrameReadback::new(device)?,
             started: false,
             profile,
         })
     }
 
-    pub(crate) fn device(&self) -> &Rc<VideoDevice> {
+    pub(crate) fn device(&self) -> &Arc<VideoDevice> {
         &self.device
     }
 
@@ -376,7 +376,7 @@ pub(crate) fn check_slices(bitstream: &[u8], offsets: &[u32]) -> Result<(), GpuE
 
 /// A session of `shape`, if the profile allows.
 fn new_session<C>(
-    device: &Rc<VideoDevice>,
+    device: &Arc<VideoDevice>,
     profile: &VideoProfile<C>,
     limits: &DecodeLimits,
     shape: &SessionShape,
@@ -402,7 +402,7 @@ fn new_session<C>(
         .min(capabilities.max_active_reference_pictures);
     let format = shape.format.format();
     let info = vk::VideoSessionCreateInfoKHR::builder()
-        .queue_family_index(device.decode_queue().family)
+        .queue_family_index(device.decode_queue()?.family)
         .video_profile(profile.profile())
         .picture_format(format)
         .max_coded_extent(shape.extent)

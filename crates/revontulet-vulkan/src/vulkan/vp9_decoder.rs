@@ -1,7 +1,7 @@
 //! `Vp9Decoder`: decodes the frames `Vp9Stream` hands out on the GPU's
 //! video decode queue and reads output frames back.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use vulkanalia::vk;
 
@@ -41,7 +41,7 @@ impl Vp9Decoder {
     /// The device cannot decode this profile, size, depth or DPB (or its
     /// driver is known to decode it wrong), or a Vulkan call fails.
     pub fn new(
-        device: &Rc<VideoDevice>,
+        device: &Arc<VideoDevice>,
         picture: &Vp9Picture,
         slot_count: usize,
     ) -> Result<Self, GpuError> {

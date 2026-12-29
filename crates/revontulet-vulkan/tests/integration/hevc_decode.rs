@@ -1,7 +1,7 @@
 //! The HEVC fixture streams decoded on the GPU, every output
 //! frame bit for bit equal to FFmpeg's decode.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use revontulet_vulkan::DecodedFrame;
 use revontulet_vulkan::HevcDecoder;
@@ -55,7 +55,7 @@ fn check_decode(name: &str) -> Option<DecodedFrame> {
     decoded.last
 }
 
-fn decode(device: &Rc<VideoDevice>, data: &[u8]) -> Decoded {
+fn decode(device: &Arc<VideoDevice>, data: &[u8]) -> Decoded {
     let mut stream = HevcStream::new();
     stream.push(0, data).expect("the stream parses");
     stream.finish().expect("the stream ends");

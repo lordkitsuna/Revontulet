@@ -54,7 +54,7 @@ impl VulkanInstance {
         let instance =
             unsafe { entry.create_instance(&info, None) }.map_err(|code| match code {
                 // A loader without any driver answers this.
-                vk::ErrorCode::INCOMPATIBLE_DRIVER => GpuError::NoVideoDevice,
+                vk::ErrorCode::INCOMPATIBLE_DRIVER => GpuError::NoDevice,
                 code => GpuError::vulkan("vkCreateInstance", code),
             })?;
         Ok(Self {
