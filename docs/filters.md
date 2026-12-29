@@ -69,6 +69,7 @@ a GPU limit that to 128 MiB, which 4096x2160 exceeds: rendering fails there, and
 
 Tests skip this without a GPU. `REVONTULET_REQUIRE_GPU=1` makes them fail instead,
 and `REVONTULET_SOFTWARE_GPU=1` lets them use Mesa's software driver, lavapipe.
+`scripts/dev` has that driver and sets this. CI has neither.
 
 ## Speed
 

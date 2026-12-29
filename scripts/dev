@@ -2,7 +2,8 @@
 # Runs a command with the Rust toolchain in Docker, for machines without one:
 #   scripts/dev cargo test --workspace
 # Build output and downloads live in the Docker volume revontulet-cache.
-# To update the toolchain, remove the image revontulet-dev and run this again.
+# To update the toolchain, or after a change to dev-image, remove the image
+# revontulet-dev and run this again.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OWNER="$(id -u):$(id -g)"
