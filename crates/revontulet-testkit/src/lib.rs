@@ -2,10 +2,12 @@
 
 #![forbid(unsafe_code)]
 
+mod checksum;
 mod difference;
 mod generated;
 mod reference;
 
+pub use checksum::checksum;
 pub use difference::first_difference;
 pub use generated::generated_clip;
 pub use reference::render_frame;

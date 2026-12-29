@@ -14,6 +14,7 @@ publish = false
 loom = "0.7.3"
 revontulet-api = { path = "crates/revontulet-api" }
 revontulet-engine = { path = "crates/revontulet-engine" }
+revontulet-source = { path = "crates/revontulet-source" }
 revontulet-testkit = { path = "crates/revontulet-testkit" }
 
 [workspace.lints.rust]

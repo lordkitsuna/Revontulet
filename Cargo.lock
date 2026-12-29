@@ -118,6 +118,7 @@ version = "0.1.0"
 dependencies = [
  "revontulet-api",
  "revontulet-engine",
+ "revontulet-source",
  "revontulet-testkit",
 ]
 
@@ -144,6 +145,9 @@ version = "0.1.0"
 [[package]]
 name = "revontulet-source"
 version = "0.1.0"
+dependencies = [
+ "revontulet-api",
+]
 
 [[package]]
 name = "revontulet-testkit"

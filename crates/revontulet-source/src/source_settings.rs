@@ -1,0 +1,83 @@
+//! How a script wants a video file opened.
+
+use std::path::PathBuf;
+
+/// How to open a video file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SourceSettings {
+    /// Which decoder to use.
+    pub decoder: Decoder,
+    /// What to do with film grain that the decoder is asked to add.
+    pub film_grain: FilmGrain,
+    /// How to list the frames of the file.
+    pub indexing: Indexing,
+    /// Where to keep the list of frames.
+    pub index_cache: IndexCache,
+    /// The `ffmpeg` program. A bare name is looked up in `PATH`.
+    pub ffmpeg: PathBuf,
+    /// The `ffprobe` program. A bare name is looked up in `PATH`.
+    pub ffprobe: PathBuf,
+}
+
+impl Default for SourceSettings {
+    fn default() -> Self {
+        Self {
+            decoder: Decoder::default(),
+            film_grain: FilmGrain::default(),
+            indexing: Indexing::default(),
+            index_cache: IndexCache::default(),
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+        }
+    }
+}
+
+/// Which decoder to use. It stays the same for the whole file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Decoder {
+    /// The first one that supports the file.
+    #[default]
+    Auto,
+    /// The user's FFmpeg.
+    Ffmpeg,
+}
+
+/// What to do with film grain that a file asks the decoder to add. Some AV1,
+/// H.264 and HEVC files do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FilmGrain {
+    /// Add it, as a player would.
+    #[default]
+    Keep,
+    /// Leave it out.
+    Remove,
+}
+
+/// How to list the frames of a file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Indexing {
+    /// Read the file's packets, which is fast. Decode the whole file only if
+    /// the packets do not tell which frames come out.
+    #[default]
+    Auto,
+    /// Always decode the whole file once. Slow, but right even for files whose
+    /// packets are misleading.
+    Decode,
+}
+
+/// Where to keep the list of a file's frames.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IndexCache {
+    /// `revontulet/index` in the user's cache folder.
+    #[default]
+    UserFolder,
+    /// This folder.
+    Folder(PathBuf),
+    /// Make the list again each time.
+    Off,
+}

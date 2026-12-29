@@ -125,4 +125,6 @@ runs them in Docker.
 - Panics are caught in one place only: the engine's calls into a filter.
 - No filter code runs while the scheduler's lock is held.
 - Decoder output is compared with FFmpeg's software decode, frame by frame.
-- Tests use generated clips or those in the repository, never your own media.
+- Tests use generated clips or those in `testdata/video`, never your own media.
+  `scripts/gen-test-clips.py` makes those clips and their checksums. The tests
+  need `ffmpeg` and `ffprobe` 6 or newer.

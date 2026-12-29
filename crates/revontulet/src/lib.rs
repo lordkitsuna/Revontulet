@@ -1,4 +1,4 @@
-//! What scripts import: the public API and Y4M output.
+//! What scripts import: the public API, video sources and Y4M output.
 
 #![forbid(unsafe_code)]
 
@@ -34,4 +34,5 @@ pub use revontulet_api::Result;
 pub use revontulet_api::Sample;
 pub use revontulet_api::SampleFormat;
 pub use revontulet_api::TransferFunction;
+pub use revontulet_source as source;
 pub use write_y4m::WriteY4mExt;
