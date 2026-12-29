@@ -1,3 +1,52 @@
-//! The public API: clips, frames, formats, errors and the Filter trait.
+//! The public API of Revontulet: clips, frames, formats, errors and the
+//! [`Filter`] trait.
+//!
+//! Scripts and plugins need nothing else. A plugin implements [`Filter`] and
+//! never sees threads, caches or the graph.
 
 #![forbid(unsafe_code)]
+
+mod clip;
+mod clip_info;
+mod colour;
+mod error;
+mod filter;
+mod format;
+mod frame;
+mod frame_properties;
+mod inputs;
+#[doc(hidden)]
+pub mod internals;
+mod rational;
+mod render_context;
+mod requests;
+mod sample;
+
+pub use clip::Clip;
+pub use clip_info::ClipInfo;
+pub use colour::ChromaLocation;
+pub use colour::ColourDescription;
+pub use colour::ColourPrimaries;
+pub use colour::ColourRange;
+pub use colour::MatrixCoefficients;
+pub use colour::TransferFunction;
+pub use error::Error;
+pub use error::Result;
+pub use filter::Filter;
+pub use format::FrameShape;
+pub use format::PlaneLayout;
+pub use format::PlaneSize;
+pub use format::SampleFormat;
+pub use frame::Frame;
+pub use frame::FrameMut;
+pub use frame_properties::Chromaticity;
+pub use frame_properties::ContentLight;
+pub use frame_properties::FieldOrder;
+pub use frame_properties::FrameProperties;
+pub use frame_properties::MasteringDisplay;
+pub use frame_properties::PictureType;
+pub use inputs::Inputs;
+pub use rational::Rational;
+pub use render_context::RenderContext;
+pub use requests::Requests;
+pub use sample::Sample;

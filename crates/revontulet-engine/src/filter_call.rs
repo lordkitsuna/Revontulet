@@ -1,0 +1,92 @@
+//! Calls into a filter. The only place where panics are caught
+//! (docs/decisions/0004).
+
+use std::any::Any;
+use std::panic;
+use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
+
+use revontulet_api::Clip;
+use revontulet_api::Error;
+use revontulet_api::Frame;
+use revontulet_api::Inputs;
+use revontulet_api::Result;
+use revontulet_api::internals;
+use revontulet_api::internals::FrameRequest;
+
+/// The input frames that frame `n` of `clip` needs first.
+///
+/// # Errors
+/// [`Error::InFilter`] if the filter panics or asks for a frame that does not
+/// exist.
+pub fn request(clip: &Clip, n: usize) -> Result<Vec<FrameRequest>> {
+    guarded(clip, n, || {
+        let mut requests = internals::new_requests(clip);
+        internals::filter(clip).request(n, &mut requests);
+        internals::into_frame_requests(requests)
+    })
+}
+
+/// The further input frames that frame `n` of `clip` needs, without those
+/// already in `ready`.
+///
+/// # Errors
+/// [`Error::InFilter`] if the filter fails, panics or asks for a frame that
+/// does not exist.
+pub fn request_more(clip: &Clip, n: usize, ready: &Inputs) -> Result<Vec<FrameRequest>> {
+    guarded(clip, n, || {
+        let mut requests = internals::new_requests(clip);
+        internals::filter(clip).request_more(n, ready, &mut requests)?;
+        let mut wanted = internals::into_frame_requests(requests)?;
+        wanted.retain(|&request| !internals::contains(ready, request));
+        Ok(wanted)
+    })
+}
+
+/// Makes frame `n` of `clip`, whose output info must be valid.
+///
+/// # Errors
+/// [`Error::InFilter`] if the filter fails, panics or makes a frame that does
+/// not match its output info.
+pub fn render(clip: &Clip, n: usize, inputs: &Inputs) -> Result<Frame> {
+    guarded(clip, n, || {
+        let context = internals::new_render_context(clip.info());
+        let frame = internals::filter(clip).render(n, inputs, &context)?;
+        let expected = clip.info().shape();
+        let found = frame.shape();
+        if found != expected {
+            return Err(Error::WrongOutput { expected, found });
+        }
+        Ok(frame)
+    })
+}
+
+/// Runs `call`, turns a panic into an error, and adds the filter and frame to
+/// any error.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a broken plugin must not take the program down (docs/decisions/0004)"
+)]
+fn guarded<T>(clip: &Clip, n: usize, call: impl FnOnce() -> Result<T>) -> Result<T> {
+    let result = match panic::catch_unwind(AssertUnwindSafe(call)) {
+        Ok(result) => result,
+        Err(payload) => Err(Error::Panicked {
+            message: panic_message(payload.as_ref()),
+        }),
+    };
+    result.map_err(|error| Error::InFilter {
+        filter: internals::name(clip),
+        frame: n,
+        source: Arc::new(error),
+    })
+}
+
+fn panic_message(payload: &(dyn Any + Send)) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "no message".to_owned()
+    }
+}
