@@ -4,9 +4,13 @@ description = "Matroska and MP4 readers and the frame index"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Partly files from Foxden, which is GPL-3.0-only.
+license = "GPL-3.0-only"
 repository.workspace = true
 publish.workspace = true
+
+[dev-dependencies]
+revontulet-testkit = { workspace = true }
 
 [lints]
 workspace = true

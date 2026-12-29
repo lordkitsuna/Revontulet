@@ -152,6 +152,9 @@ version = "0.1.0"
 [[package]]
 name = "revontulet-demux"
 version = "0.1.0"
+dependencies = [
+ "revontulet-testkit",
+]
 
 [[package]]
 name = "revontulet-engine"

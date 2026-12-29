@@ -54,3 +54,17 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   the group before it. Starting at that keyframe, they cannot be decoded.
 - An AV1 sample in MP4 may leave out the sequence header, which is in `av1C`.
 - x264 at small sizes codes interlaced video as MBAFF frames.
+
+## Containers
+
+- **MP4 edit lists.** FFmpeg shows the first frame of a video track right after
+  the list's delay, even if the edit starts a little before that frame. Frames
+  outside the edit are decoded but dropped. `revontulet-demux` does the first and
+  refuses files that need the second.
+- **MP4 steps near 2^32.** FFmpeg reads `stts` steps above 2^32 - 480000 as
+  corrections backwards. Such files are refused.
+- **MP4 keyframes.** FFmpeg also counts samples in `stps` and in `sbgp` groups of
+  the type `rap `. We only read `stss`, so seeks in such files start earlier.
+- **Truncated or crafted files.** Every element must lie inside its parent, and
+  samples must fit in the file. Otherwise a few bytes can claim millions of
+  packets, or make the reader visit the same bytes again and again.
