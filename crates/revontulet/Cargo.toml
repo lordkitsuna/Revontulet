@@ -10,3 +10,10 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+revontulet-api.workspace = true
+revontulet-engine.workspace = true
+
+[dev-dependencies]
+revontulet-testkit.workspace = true
