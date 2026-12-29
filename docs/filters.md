@@ -111,6 +111,25 @@ Differences from the originals, on purpose:
   TCanny rounding decides then whether an edge is one or two samples wide.
 - TCanny without edge detection, as a plain blur, is missing.
 
+## The descale plugin
+
+`plugins/descale` has `descale`, after Descale (MIT). The original solves for one
+sample after the other. Here each sample is a weighted sum, whose weights are
+worked out once, when the filter is made.
+
+On 2026-12-29, from 320x180 to 214x120 in floats, compared with the original's
+plain C code: seven kernels with each kind of edge, and with a shifted area, are at
+most 0.000004 apart.
+
+Differences from the original, on purpose:
+
+- What cannot be undone is an error. The original gives noise then.
+- Samples outside of the area, or hardly inside, repeat the nearest known one. In
+  the original they are 0 or can be noise.
+- It does not take 4:2:0 and 4:2:2, or black edges in integer YUV.
+- There is no way to force a direction that keeps its size, and no kernel made by
+  the script.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).
@@ -201,6 +220,14 @@ And with the edges plugin, default settings:
 | `deblock` | 30 | 3.1 |
 | `edge_mask` | 24 | 3.2 |
 | `canny`, from 8 to 1 | 39 | 4.5 |
+
+And with the descale plugin, on the luma alone, over 480 frames, the best of three:
+
+| 1080p H.264 to 720p with | CPU | GPU |
+|---|---|---|
+| no filter | 2.9 | 2.7 |
+| `descale` with bilinear | 3.1 | 3.0 |
+| `descale` with Lanczos and 3 taps | 3.1 | 3.1 |
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24

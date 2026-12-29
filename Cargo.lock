@@ -386,6 +386,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "revontulet-descale"
+version = "0.1.0"
+dependencies = [
+ "revontulet-api",
+ "revontulet-testkit",
+]
+
+[[package]]
 name = "revontulet-edges"
 version = "0.1.0"
 dependencies = [

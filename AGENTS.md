@@ -108,6 +108,7 @@ replaces an old one and says so.
 | `plugins/sharpen` | Sharpening without halos: CAS and aWarpSharp2 |
 | `plugins/grain` | Film grain, and removing banding |
 | `plugins/edges` | Edge masks and deblocking |
+| `plugins/descale` | Undoing an enlargement |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
 Which crate may depend on which is in `scripts/check_layers.py`.
