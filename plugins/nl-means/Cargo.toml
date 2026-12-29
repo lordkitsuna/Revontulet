@@ -1,0 +1,18 @@
+[package]
+name = "revontulet-nl-means"
+description = "A denoiser that averages similar patches, as a plugin for Revontulet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+revontulet-api.workspace = true
+
+[dev-dependencies]
+revontulet-testkit.workspace = true

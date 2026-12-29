@@ -203,6 +203,7 @@ version = "0.1.0"
 dependencies = [
  "revontulet-api",
  "revontulet-engine",
+ "revontulet-filters",
  "revontulet-source",
  "revontulet-testkit",
  "revontulet-vulkan",
@@ -230,6 +231,18 @@ dependencies = [
 [[package]]
 name = "revontulet-filters"
 version = "0.1.0"
+dependencies = [
+ "revontulet-api",
+ "revontulet-testkit",
+]
+
+[[package]]
+name = "revontulet-nl-means"
+version = "0.1.0"
+dependencies = [
+ "revontulet-api",
+ "revontulet-testkit",
+]
 
 [[package]]
 name = "revontulet-source"

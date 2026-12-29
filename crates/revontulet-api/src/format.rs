@@ -12,7 +12,9 @@ pub enum SampleFormat {
     U12,
     /// 16-bit integers, stored as `u16`.
     U16,
-    /// 32-bit floats, stored as `f32`.
+    /// 32-bit floats, stored as `f32`. Black is 0 and white is 1, whatever the
+    /// range property says. U and V go from -0.5 to 0.5. Values beyond these are
+    /// allowed.
     F32,
 }
 

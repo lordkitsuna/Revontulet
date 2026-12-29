@@ -12,6 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 UNSAFE_CRATE = "revontulet-vulkan"
 
+# What the crates in plugins/ may depend on.
+PLUGIN_ALLOWED = {"revontulet-api"}
+
 # Crate: the internal crates it may depend on. Tests may use the testkit too.
 ALLOWED = {
     "revontulet-api": set(),
@@ -38,10 +41,11 @@ def internal(table):
     return names
 
 
-def check(manifest, library):
+def check(manifest, library, is_plugin):
     name = manifest["package"]["name"]
-    if name not in ALLOWED:
+    if not is_plugin and name not in ALLOWED:
         return [f"{name}: not in the layer table"]
+    allowed = PLUGIN_ALLOWED if is_plugin else ALLOWED[name]
     problems = []
     tables = [manifest, *manifest.get("target", {}).values()]
     for table in tables:
@@ -50,7 +54,7 @@ def check(manifest, library):
             ("build-dependencies", set()),
             ("dev-dependencies", {"revontulet-testkit"}),
         ):
-            for found in sorted(internal(table.get(kind, {})) - ALLOWED[name] - extra):
+            for found in sorted(internal(table.get(kind, {})) - allowed - extra):
                 problems.append(f"{name}: may not depend on {found} ({kind})")
     if name != UNSAFE_CRATE and "#![forbid(unsafe_code)]" not in library.splitlines():
         problems.append(f"{name}: lib.rs lacks #![forbid(unsafe_code)]")
@@ -58,11 +62,12 @@ def check(manifest, library):
 
 
 def main():
-    manifests = sorted((ROOT / "crates").glob("*/Cargo.toml"))
+    manifests = sorted(ROOT.glob("crates/*/Cargo.toml")) + sorted(ROOT.glob("plugins/*/Cargo.toml"))
     problems = []
     for path in manifests:
         library = (path.parent / "src/lib.rs").read_text(encoding="utf-8")
-        problems += check(tomllib.loads(path.read_text(encoding="utf-8")), library)
+        is_plugin = path.parent.parent.name == "plugins"
+        problems += check(tomllib.loads(path.read_text(encoding="utf-8")), library, is_plugin)
     for problem in problems:
         print(f"  - {problem}")
     print(f"layers: {f'{len(problems)} problem(s)' if problems else 'OK'} ({len(manifests)} crates)")

@@ -21,14 +21,22 @@ pub struct Frame {
 /// A new frame that a filter is still writing.
 #[derive(Debug)]
 pub struct FrameMut {
-    content: Content,
+    shape: FrameShape,
+    properties: FrameProperties,
+    samples: Samples,
+}
+
+#[derive(Debug)]
+struct Content {
+    shape: FrameShape,
+    properties: FrameProperties,
+    // Shared because frames may differ in their properties alone.
+    samples: Arc<Samples>,
 }
 
 #[derive(Clone, Debug)]
-struct Content {
-    shape: FrameShape,
+struct Samples {
     planes: Vec<Plane>,
-    properties: FrameProperties,
     /// Counts the planes. Last, so that they are freed first.
     #[expect(dead_code, reason = "held for its Drop")]
     allocation: Allocation,
@@ -55,9 +63,10 @@ impl Frame {
     pub fn rows<T: Sample>(&self, plane: usize) -> Result<impl Iterator<Item = &[T]>> {
         let content = &*self.content;
         let found = content
+            .samples
             .planes
             .get(plane)
-            .ok_or_else(|| content.no_such_plane(plane))?;
+            .ok_or_else(|| content.samples.no_such_plane(plane))?;
         let samples = T::slice(&found.data).ok_or_else(|| wrong_sample_type::<T>(content.shape))?;
         Ok(samples.chunks_exact(found.width))
     }
@@ -72,7 +81,22 @@ impl Frame {
     #[must_use]
     pub fn to_mut(&self) -> FrameMut {
         FrameMut {
-            content: Content::clone(&self.content),
+            shape: self.content.shape,
+            properties: self.content.properties.clone(),
+            samples: Samples::clone(&self.content.samples),
+        }
+    }
+
+    /// The same picture with other properties. The samples are shared, not
+    /// copied.
+    #[must_use]
+    pub fn with_properties(&self, properties: FrameProperties) -> Frame {
+        Self {
+            content: Arc::new(Content {
+                shape: self.content.shape,
+                properties,
+                samples: Arc::clone(&self.content.samples),
+            }),
         }
     }
 }
@@ -97,19 +121,16 @@ impl FrameMut {
             });
         }
         Self {
-            content: Content {
-                shape,
-                planes,
-                properties,
-                allocation,
-            },
+            shape,
+            properties,
+            samples: Samples { planes, allocation },
         }
     }
 
     /// The format and size.
     #[must_use]
     pub fn shape(&self) -> FrameShape {
-        self.content.shape
+        self.shape
     }
 
     /// The writable rows of one plane, from top to bottom.
@@ -117,28 +138,32 @@ impl FrameMut {
     /// # Errors
     /// If there is no such plane, or its samples are not stored as `T`.
     pub fn rows_mut<T: Sample>(&mut self, plane: usize) -> Result<impl Iterator<Item = &mut [T]>> {
-        let missing = self.content.no_such_plane(plane);
-        let shape = self.content.shape;
-        let found = self.content.planes.get_mut(plane).ok_or(missing)?;
+        let missing = self.samples.no_such_plane(plane);
+        let shape = self.shape;
+        let found = self.samples.planes.get_mut(plane).ok_or(missing)?;
         let samples = T::slice_mut(&mut found.data).ok_or_else(|| wrong_sample_type::<T>(shape))?;
         Ok(samples.chunks_exact_mut(found.width))
     }
 
     /// What is known about the frame besides its samples, to change.
     pub fn properties_mut(&mut self) -> &mut FrameProperties {
-        &mut self.content.properties
+        &mut self.properties
     }
 
     /// Ends writing.
     #[must_use]
     pub fn finish(self) -> Frame {
         Frame {
-            content: Arc::new(self.content),
+            content: Arc::new(Content {
+                shape: self.shape,
+                properties: self.properties,
+                samples: Arc::new(self.samples),
+            }),
         }
     }
 }
 
-impl Content {
+impl Samples {
     fn no_such_plane(&self, plane: usize) -> Error {
         Error::NoSuchPlane {
             plane,
@@ -158,6 +183,7 @@ fn wrong_sample_type<T: Sample>(shape: FrameShape) -> Error {
 mod tests {
     use super::*;
     use crate::PlaneLayout;
+    use crate::Rational;
     use crate::SampleFormat;
 
     fn blank(sample: SampleFormat) -> FrameMut {
@@ -231,6 +257,25 @@ mod tests {
         assert_eq!(memory.live(), 32, "one owner is left");
         drop(shared);
         assert_eq!((memory.live(), memory.peak()), (0, 64), "all are gone");
+    }
+
+    #[test]
+    fn other_properties_share_the_samples() {
+        let memory = Arc::new(MemoryUse::default());
+        let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 4, 4);
+        let frame = FrameMut::new(shape, FrameProperties::default(), &memory).finish();
+        let properties = FrameProperties {
+            timestamp: Some(Rational::new(1, 25)),
+            ..FrameProperties::default()
+        };
+        let changed = frame.with_properties(properties.clone());
+        assert_eq!(changed.properties(), &properties);
+        assert_eq!(frame.properties(), &FrameProperties::default());
+        assert_eq!(memory.live(), 16, "the samples are not copied");
+        drop(frame);
+        assert_eq!(memory.live(), 16, "the changed frame still holds them");
+        drop(changed);
+        assert_eq!(memory.live(), 0, "all are gone");
     }
 
     #[test]

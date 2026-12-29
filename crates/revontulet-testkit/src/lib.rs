@@ -6,6 +6,7 @@ mod blend_previous;
 mod checksum;
 mod difference;
 mod generated;
+mod painted;
 mod reference;
 
 pub use blend_previous::BlendPrevious;
@@ -14,4 +15,6 @@ pub use checksum::checksum;
 pub use checksum::crc_32;
 pub use difference::first_difference;
 pub use generated::generated_clip;
+pub use painted::Position;
+pub use painted::painted_clip;
 pub use reference::render_frame;

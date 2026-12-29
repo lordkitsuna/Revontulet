@@ -1,0 +1,132 @@
+//! Scaling.
+
+use revontulet_api::Clip;
+use revontulet_api::ClipInfo;
+use revontulet_api::Error;
+use revontulet_api::FieldOrder;
+use revontulet_api::Filter;
+use revontulet_api::Frame;
+use revontulet_api::FrameShape;
+use revontulet_api::Inputs;
+use revontulet_api::RenderContext;
+use revontulet_api::Requests;
+use revontulet_api::Result;
+
+use crate::ResizeKernel;
+use crate::chroma_grid::Grid;
+use crate::plane_rows::Coding;
+use crate::resampler;
+use crate::resampler::PLAIN_ROUNDING;
+use crate::resampler::Plane;
+use crate::resampler::PlaneSource;
+use crate::resampler::PlaneWeights;
+
+const NAME: &str = "resize";
+
+pub(crate) fn resize(
+    clip: Clip,
+    width: usize,
+    height: usize,
+    kernel: ResizeKernel,
+) -> Result<Clip> {
+    kernel.check(NAME, "kernel")?;
+    let input = clip.info().shape();
+    let mut output = clip.info().clone();
+    output.width = width;
+    output.height = height;
+    output.validate()?;
+    let luma = Plane::new(input, 0, Grid::LUMA);
+    let filter = Resize {
+        weights: PlaneWeights::new(kernel, luma, Plane::new(output.shape(), 0, Grid::LUMA)),
+        input,
+        output,
+        kernel,
+    };
+    Ok(Clip::from_filter(vec![clip], filter))
+}
+
+struct Resize {
+    input: FrameShape,
+    output: ClipInfo,
+    kernel: ResizeKernel,
+    /// For planes of full size.
+    weights: PlaneWeights,
+}
+
+/// Whether a frame is known to hold two fields.
+pub(crate) fn is_interlaced(frame: &Frame) -> bool {
+    matches!(
+        frame.properties().field_order,
+        FieldOrder::TopFirst | FieldOrder::BottomFirst
+    )
+}
+
+fn invalid(reason: &str) -> Error {
+    Error::InvalidArgument {
+        filter: NAME,
+        argument: "clip",
+        reason: reason.to_owned(),
+    }
+}
+
+impl Resize {
+    /// The weights for the chroma planes. `None` if they are those for luma.
+    fn chroma_weights(&self, frame: &Frame) -> Result<Option<PlaneWeights>> {
+        if self.input.layout.plane_count() == 1 {
+            return Ok(None);
+        }
+        let location = frame.properties().colour.chroma_location;
+        let grid = Grid::of_chroma(self.input.layout, location)
+            .ok_or_else(|| invalid("its chroma location is not known: state it with set_colour"))?;
+        if grid == Grid::LUMA {
+            return Ok(None);
+        }
+        Ok(Some(PlaneWeights::new(
+            self.kernel,
+            Plane::new(self.input, 1, grid),
+            Plane::new(self.output.shape(), 1, grid),
+        )))
+    }
+}
+
+impl Filter for Resize {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.output
+    }
+
+    fn request(&self, n: usize, requests: &mut Requests) {
+        requests.frame(0, n);
+    }
+
+    fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
+        let frame = inputs.get(0, n)?;
+        if self.input == self.output.shape() {
+            return Ok(frame.clone());
+        }
+        if self.input.height != self.output.height && is_interlaced(frame) {
+            return Err(invalid(
+                "it is interlaced: scaling its height would mix two moments",
+            ));
+        }
+        let chroma = self.chroma_weights(frame)?;
+        let coding = Coding::plain(self.output.sample);
+        let mut output = context.new_frame_like(frame);
+        for plane in 0..self.output.plane_count() {
+            let weights = match &chroma {
+                Some(chroma) if plane > 0 => chroma,
+                _ => &self.weights,
+            };
+            let source = PlaneSource {
+                frame,
+                plane,
+                coding,
+            };
+            resampler::resample_plane(source, weights, &mut output, coding, |_| PLAIN_ROUNDING)?;
+        }
+        Ok(output.finish())
+    }
+}

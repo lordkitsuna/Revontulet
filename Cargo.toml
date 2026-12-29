@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "plugins/*"]
 # Patched, and only until upstream has the fixes: see its FOXDEN.md.
 exclude = ["vendor"]
 
@@ -26,6 +26,7 @@ loom = "0.7.3"
 revontulet-api = { path = "crates/revontulet-api" }
 revontulet-demux = { path = "crates/revontulet-demux" }
 revontulet-engine = { path = "crates/revontulet-engine" }
+revontulet-filters = { path = "crates/revontulet-filters" }
 revontulet-source = { path = "crates/revontulet-source" }
 revontulet-testkit = { path = "crates/revontulet-testkit" }
 revontulet-vulkan = { path = "crates/revontulet-vulkan" }

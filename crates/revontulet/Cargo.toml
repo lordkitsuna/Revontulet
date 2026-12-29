@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 revontulet-api.workspace = true
 revontulet-engine.workspace = true
+revontulet-filters.workspace = true
 revontulet-source.workspace = true
 
 [dev-dependencies]
