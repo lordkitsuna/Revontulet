@@ -1,8 +1,8 @@
 # Rust CPU decoders
 
 The candidates for decoding on the CPU without FFmpeg, tested in December 2026
-(milestone 5). This records measurements. Which crates are used is a separate
-decision.
+(milestone 5). This records measurements. Which crates are used is
+decision 0013.
 
 ## How they were tested
 
@@ -201,6 +201,10 @@ AddressSanitizer.
 - `rav1d` 1.1.0 failed in every run. With one thread it aborts the process: it
   panics inside an `extern "C"` function, which cannot be caught
   (`src/decode.rs:4997`). With four threads it hangs.
+- `rust_h264` leaves out a damaged slice without an error if another slice of the
+  picture is good. The picture and those that lean on it are then wrong.
+- VP8 and VP9 packets that are cut short decode to wrong pictures without an
+  error, with these crates and with FFmpeg. The formats have no check.
 - None of the others panicked, crashed or hung, and AddressSanitizer found
   nothing. `rusty_vp9` took up to a second and 530 MiB for one small stream.
 
@@ -209,3 +213,17 @@ AddressSanitizer.
 The H.264 and HEVC candidates start correctly at closed and open groups of
 pictures. None starts at an H.264 intra refresh: `rust_h264` returns wrong frames
 without an error, the others none. FFmpeg does start there.
+
+## In Revontulet
+
+`Decoder::Cpu` was compared with `Decoder::Ffmpeg` on about 100 of the made
+clips and some more formats, frame by frame. All frames it gave were the same,
+except where FFmpeg 7.1 is wrong itself (HEVC with 16-pixel blocks, see
+`pitfalls.md`).
+
+Not covered: HEVC film grain that starts at a frame which is no keyframe, after a
+seek to a later open group of pictures. The frames then come without grain, as
+they do with Vulkan. `later.md` has more.
+
+The main benchmark (decision 0012, 1080p H.264) takes 2.9 ms per frame with
+Vulkan, 1.9 with FFmpeg and 5.6 with `Decoder::Cpu`.

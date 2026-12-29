@@ -9,10 +9,12 @@ use revontulet_api::FrameProperties;
 use revontulet_api::MasteringDisplay;
 use revontulet_api::Rational;
 use revontulet_demux::VideoTrack;
+use revontulet_vulkan::FrameRate;
 use revontulet_vulkan::PictureInfo;
 
 use crate::colour_codes;
 use crate::frame_index::FrameIndex;
+use crate::video_packets::VideoPackets;
 
 /// H.273's code for "unspecified".
 const UNSPECIFIED: u8 = 2;
@@ -55,7 +57,7 @@ pub(crate) fn properties(track: &VideoTrack, picture: &PictureInfo) -> FrameProp
     if let Some(location) = location {
         colour.chroma_location = colour_codes::chroma_location(location);
     }
-    // Vulkan only decodes progressive video.
+    // The files with fields go to FFmpeg.
     properties.field_order = FieldOrder::Progressive;
     properties.mastering_display = stream_display(picture).or_else(|| container_display(track));
     let stream_light = picture
@@ -118,19 +120,16 @@ fn in_steps(value: f64, steps: i64) -> Rational {
 }
 
 /// The clip's constant frame rate, if every frame's time agrees with one.
-pub(crate) fn frame_rate(
-    track: &VideoTrack,
-    picture: &PictureInfo,
-    frames: &FrameIndex,
-    time_base: Rational,
-) -> Option<Rational> {
+/// `stated` is what the video itself says.
+pub(crate) fn frame_rate(source: &VideoPackets, stated: Option<FrameRate>) -> Option<Rational> {
+    let (frames, time_base) = (&source.frames, source.time_base);
     let mut rates = Vec::new();
-    if let Some(nanoseconds) = track.frame_nanoseconds {
+    if let Some(nanoseconds) = source.track.frame_nanoseconds {
         let exact = Rational::new(1_000_000_000, i64::try_from(nanoseconds).ok()?);
         rates.extend(common_rate(exact));
         rates.extend(exact.reduced());
     }
-    if let Some(rate) = picture.frame_rate {
+    if let Some(rate) = stated {
         let stated = Rational::new(
             i64::try_from(rate.numerator).ok()?,
             i64::try_from(rate.denominator).ok()?,

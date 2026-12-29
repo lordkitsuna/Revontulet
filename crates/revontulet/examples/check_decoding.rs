@@ -1,5 +1,5 @@
-//! Decodes the test clips on the GPU and prints a report to send in, from the
-//! folder of this repository:
+//! Decodes the test clips on the GPU and on the CPU, and prints a report to send
+//! in, from the folder of this repository:
 //! `cargo run --release -p revontulet --example check_decoding`
 //!
 //! It names the GPU and its driver, but no files of yours.
@@ -28,18 +28,19 @@ enum Outcome {
     Exact,
     /// With the number of frames that differ.
     Wrong(usize),
-    /// Vulkan does not take it. That is right for many of the clips.
+    /// The decoder does not take it. That is right for many of the clips.
     NotDecoded(String),
     Failed(String),
 }
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     println!("Revontulet {} decoding report", env!("CARGO_PKG_VERSION"));
+    let mut decoders = vec![("GPU", Decoder::Vulkan), ("CPU", Decoder::Cpu)];
     match VideoDevice::open() {
         Ok(device) => println!("GPU: {} ({})", device.name(), device.driver()),
         Err(error) => {
             println!("no usable GPU: {error}");
-            return Ok(ExitCode::FAILURE);
+            decoders.remove(0);
         }
     }
     let mut clips = Vec::new();
@@ -51,8 +52,11 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     }
     clips.sort();
     let mut has_fault = false;
-    for clip in &clips {
-        let text = match check(clip)? {
+    let pairs = clips
+        .iter()
+        .flat_map(|clip| decoders.iter().map(move |decoder| (clip, decoder)));
+    for (clip, (device, decoder)) in pairs {
+        let text = match check(clip, *decoder)? {
             Outcome::Exact => "exact".to_owned(),
             Outcome::NotDecoded(reason) => format!("not decoded: {reason}"),
             Outcome::Wrong(count) => {
@@ -65,7 +69,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
             }
         };
         let name = clip.file_name().unwrap_or_default();
-        println!("{:<30} {text}", name.display().to_string());
+        println!("{:<30} {device} {text}", name.display().to_string());
     }
     println!(
         "{}",
@@ -82,8 +86,8 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     })
 }
 
-fn check(file: &Path) -> Result<Outcome, Box<dyn Error>> {
-    // Grain is never applied on the GPU, so its clips are compared without.
+fn check(file: &Path, decoder: Decoder) -> Result<Outcome, Box<dyn Error>> {
+    // Few decoders add film grain, so its clips are compared without.
     let mut without_grain = file.as_os_str().to_owned();
     without_grain.push(".nograin.crc");
     let mut checksums = PathBuf::from(without_grain);
@@ -98,7 +102,7 @@ fn check(file: &Path) -> Result<Outcome, Box<dyn Error>> {
     }
 
     let mut settings = SourceSettings::default();
-    settings.decoder = Decoder::Vulkan;
+    settings.decoder = decoder;
     settings.film_grain = FilmGrain::Remove;
     settings.index_cache = IndexCache::Off;
     settings.messages = Messages::Off;

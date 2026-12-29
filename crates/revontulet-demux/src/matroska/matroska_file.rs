@@ -57,6 +57,7 @@ impl MatroskaFile {
                     denominator: NANOSECONDS,
                 },
                 frame_nanoseconds: Some(track.default_duration).filter(|time| *time > 0),
+                stated_size: track.size,
                 colour: track.colour,
                 prefix: track.prefix,
             },

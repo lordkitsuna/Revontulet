@@ -2,8 +2,8 @@
 
 mod av1_picture;
 mod av1_stream;
-mod metadata_obu;
-mod obu_framing;
+pub(crate) mod metadata_obu;
+pub(crate) mod obu_framing;
 
 pub use crate::dpb_slot::DpbSlot;
 pub use crate::picture_id::PictureId;

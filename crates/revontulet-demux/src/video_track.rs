@@ -7,6 +7,8 @@ pub enum Codec {
     Hevc,
     Av1,
     Vp9,
+    Vp8,
+    Ffv1,
 }
 
 /// What the header of a file says about its first video track.
@@ -15,16 +17,26 @@ pub struct VideoTrack {
     /// How the packets are coded.
     pub codec: Codec,
     /// The codec's setup record, without a box header: `avcC`, `hvcC`, `av1C`
-    /// or `vpcC`. It may be empty.
+    /// or `vpcC`, or FFV1's configuration record. It may be empty.
     pub setup: Vec<u8>,
     /// The unit of all times.
     pub time_base: TimeBase,
     /// How long one frame is shown, in nanoseconds, if the header says so.
     pub frame_nanoseconds: Option<u64>,
+    /// The size of the pictures, if the container is one that some codec
+    /// depends on for it: FFV1 in Matroska.
+    pub stated_size: Option<PixelSize>,
     /// The colour the container states. The video may state it as well.
     pub colour: ContainerColour,
     /// Bytes that every packet starts with and the file leaves out.
     pub(crate) prefix: Vec<u8>,
+}
+
+/// The size of a picture in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PixelSize {
+    pub width: u32,
+    pub height: u32,
 }
 
 /// A unit of time in seconds, as a fraction. Neither part is 0.

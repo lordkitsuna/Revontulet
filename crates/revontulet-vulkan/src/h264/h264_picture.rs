@@ -56,6 +56,8 @@ pub struct H264Picture {
     pub idr_pic_id: Option<u16>,
     /// Its picture order counts.
     pub order: OrderCounts,
+    /// `PicOrderCnt` as later pictures see it.
+    pub output_order: i32,
     /// Later pictures may predict from this one.
     pub is_reference: bool,
     /// Every slice is an I (or SI) slice.

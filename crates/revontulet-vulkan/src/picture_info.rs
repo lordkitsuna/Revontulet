@@ -14,12 +14,12 @@ use crate::vp9::FrameHeader;
 /// H.273's code for "unspecified".
 const UNSPECIFIED: u8 = 2;
 
-/// What a video says about one of its pictures. The chroma is always 4:2:0.
+/// What a video says about one of its pictures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PictureInfo {
     /// The part of the decoded picture to show.
     pub visible: VisibleRect,
-    /// 8 or 10.
+    /// 8 to 14. The Vulkan decoders take 8 and 10.
     pub bit_depth: u8,
     pub colour: StreamColour,
     pub hdr: HdrMetadata,
@@ -99,10 +99,13 @@ impl PictureInfo {
                 transfer: code(vui.transfer_characteristics),
                 matrix: code(vui.matrix_coeffs),
                 is_full_range: Some(has_signal && vui.video_full_range_flag),
-                chroma_location: u8::try_from(vui.chroma_sample_loc_type_top_field)
-                    .ok()
-                    .filter(|_| has_vui && vui.chroma_loc_info_present_flag)
-                    .or(Some(0)),
+                // Only 4:2:0 has one.
+                chroma_location: (sps.chroma_format_idc == 1).then(|| {
+                    u8::try_from(vui.chroma_sample_loc_type_top_field)
+                        .ok()
+                        .filter(|_| has_vui && vui.chroma_loc_info_present_flag)
+                        .unwrap_or(0)
+                }),
             },
             hdr,
             frame_rate: rate(
@@ -128,7 +131,11 @@ impl PictureInfo {
                 width: u32::from(sequence.max_frame_width_minus_1) + 1,
                 height: u32::from(sequence.max_frame_height_minus_1) + 1,
             },
-            bit_depth: if config.high_bitdepth { 10 } else { 8 },
+            bit_depth: match (config.high_bitdepth, config.twelve_bit) {
+                (false, _) => 8,
+                (true, false) => 10,
+                (true, true) => 12,
+            },
             colour: StreamColour {
                 primaries: code(config.color_primaries as u32),
                 transfer: code(config.transfer_characteristics as u32),
@@ -159,6 +166,8 @@ impl PictureInfo {
             3 => 6,
             4 => 7,
             5 => 9,
+            // RGB, stored as green, blue and red.
+            7 => 0,
             _ => UNSPECIFIED,
         };
         Self {

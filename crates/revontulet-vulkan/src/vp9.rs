@@ -2,8 +2,8 @@
 
 mod bit_reader;
 mod frame_header;
-mod header_parser;
-mod superframe;
+pub(crate) mod header_parser;
+pub(crate) mod superframe;
 mod vp9_picture;
 mod vp9_stream;
 

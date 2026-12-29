@@ -101,7 +101,7 @@ impl Running {
             // Nothing can be read on from here, so the first read starts.
             all_fed: true,
             start: 0,
-            next_frame: video.frames.frame_count(),
+            next_frame: video.source.frames.frame_count(),
             last_read: None,
             ready: VecDeque::new(),
             failure: None,
@@ -117,7 +117,7 @@ impl Running {
             .ready
             .front()
             .map_or(self.next_frame, |ready| ready.number);
-        let start = video.frames.start_for(n);
+        let start = video.source.frames.start_for(n);
         let reads_on = position <= n
             && match start {
                 Start::Beginning => true,
@@ -130,7 +130,10 @@ impl Running {
             .checked_sub(1)
             .is_some_and(|before| self.last_read == Some(before));
         let ahead = if in_order { FRAMES_AHEAD } else { 0 };
-        while self.next_frame <= n.saturating_add(ahead).min(video.frames.frame_count() - 1) {
+        while self.next_frame
+            <= n.saturating_add(ahead)
+                .min(video.source.frames.frame_count() - 1)
+        {
             let is_ready = self.next_frame > n;
             let result = match self.failure.take() {
                 Some(error) => Err(error),
@@ -156,18 +159,13 @@ impl Running {
     fn start_at(&mut self, video: &Video, start: Start) -> Result<(), ReadError> {
         self.ready.clear();
         self.failure = None;
-        self.start = match start {
-            Start::Beginning => 0,
-            Start::Keyframe(keyframe) => keyframe,
-        };
-        self.next_frame = self.start;
-        self.next_packet = match start {
-            Start::Beginning => 0,
-            Start::Keyframe(keyframe) => video.packet_of(keyframe),
-        };
+        let point = video.source.start(start);
+        self.start = point.frame;
+        self.next_frame = point.frame;
+        self.next_packet = point.packet;
         self.all_fed = false;
         self.decoder.restart();
-        if let Some(header) = video.format.header() {
+        if let Some(header) = video.source.format.header() {
             self.decoder.push(0, header)?;
         }
         Ok(())
@@ -191,14 +189,16 @@ impl Running {
                     "the video ends before frame {next}"
                 )));
             }
-            match video.packets.get(self.next_packet) {
+            match video.source.packets.get(self.next_packet) {
                 Some(packet) => {
                     self.file.read_packet(packet, &mut self.packet)?;
                     video
+                        .source
                         .format
                         .convert(&self.packet, &mut self.converted)
                         .map_err(|reason| ReadError::Other(reason.to_owned()))?;
-                    let number = video.numbers[self.next_packet];
+                    let number = video.source.numbers[self.next_packet];
+                    let number = number.expect("only VP8 has hidden packets");
                     self.next_packet += 1;
                     self.decoder.push(number as u64, &self.converted)?;
                 }

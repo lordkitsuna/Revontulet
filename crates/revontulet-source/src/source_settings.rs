@@ -40,12 +40,16 @@ impl Default for SourceSettings {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Decoder {
-    /// The first one that supports the file: Vulkan, then FFmpeg.
+    /// The first one that supports the file: Vulkan, then the CPU, then
+    /// FFmpeg.
     #[default]
     Auto,
     /// The GPU, through Vulkan Video: progressive 4:2:0 H.264, HEVC, AV1 and
     /// VP9 in Matroska, WebM and MP4 files.
     Vulkan,
+    /// Decoders written in Rust, on the CPU: H.264, HEVC, AV1 and VP9 in
+    /// Matroska, WebM and MP4 files, VP8 and FFV1 in Matroska and WebM.
+    Cpu,
     /// The user's FFmpeg.
     Ffmpeg,
 }

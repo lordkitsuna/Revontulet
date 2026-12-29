@@ -34,23 +34,29 @@ CLIPS = {
     # Close to a common frame rate, but not equal.
     "h264_odd_rate.mp4": ("yuv420p", ["-vf", "settb=1/2398,setpts=N*100", "-r", "2398/100", "-c:v", "libx264", "-x264-params", X264]),
     "h264_high10.mkv": ("yuv420p10le", ["-c:v", "libx264", "-bf", "2", "-x264-params", X264]),
+    "h264_slices.mkv": ("yuv420p", ["-c:v", "libx264", "-bf", "2", "-x264-params", X264 + ":slices=3"]),
+    "h264_gray.mkv": ("gray", ["-c:v", "libx264", "-bf", "2", "-x264-params", X264]),
     "h264_422.mkv": ("yuv422p", ["-c:v", "libx264", "-x264-params", X264]),
     "h264_444.mkv": ("yuv444p", ["-c:v", "libx264", "-x264-params", X264]),
     "h264_rgb.mkv": ("gbrp", ["-c:v", "libx264rgb", "-x264-params", X264]),
     "h264_full_range.mp4": ("yuvj420p", ["-c:v", "libx264", "-x264-params", X264]),
     "hevc_open_gop.mkv": ("yuv420p", ["-c:v", "libx265", "-x265-params", X265 + ":bframes=3:open-gop=1"]),
     "hevc_hdr10.mp4": ("yuv420p10le", ["-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", f"{X265}:bframes=2:{HDR10}"]),
+    "hevc_422_10bit.mkv": ("yuv422p10le", ["-c:v", "libx265", "-x265-params", X265 + ":bframes=2"]),
     "vp8_altref.webm": ("yuv420p", ["-c:v", "libvpx", "-g", "12", "-auto-alt-ref", "1", "-lag-in-frames", "10", "-b:v", "200k", "-threads", "1"]),
     "vp9_altref.webm": ("yuv420p", ["-c:v", "libvpx-vp9", "-g", "12", "-auto-alt-ref", "1", "-lag-in-frames", "10", "-b:v", "200k", "-threads", "1"]),
     "vp9_10bit.webm": ("yuv420p10le", ["-c:v", "libvpx-vp9", "-profile:v", "2", "-g", "12", "-b:v", "200k", "-threads", "1"]),
     "av1_grain.mkv": ("yuv420p", ["-c:v", "libsvtav1", "-g", "12", "-preset", "8", "-svtav1-params", "film-grain=20:lp=1"]),
     "av1_plain.mkv": ("yuv420p", ["-c:v", "libsvtav1", "-g", "12", "-preset", "8", "-svtav1-params", "lp=1"]),
     "ffv1_10bit.mkv": ("yuv422p10le", ["-c:v", "ffv1", "-level", "3", "-g", "1"]),
+    "ffv1_interlaced.mkv": ("yuv420p", ["-vf", "setfield=bff", "-c:v", "ffv1", "-level", "3", "-g", "6"]),
     "mpeg2.ts": ("yuv420p", ["-c:v", "mpeg2video", "-g", "12", "-bf", "2", "-b:v", "500k"]),
     # B-frames in AVI have no presentation times.
     "mpeg4_bframes.avi": ("yuv420p", ["-c:v", "mpeg4", "-g", "12", "-bf", "2", "-b:v", "500k"]),
 }
 
+# What FFmpeg decodes a clip to, if not to the pixel format it was made from.
+DECODED_AS = {"h264_gray.mkv": "yuvj420p"}
 
 # Copies of those above, with other parameters or another container.
 CONTAINER_COLOUR = ["-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
@@ -77,7 +83,7 @@ def source(size="96x64"):
 
 
 def checksums(clip, name, decoder=()):
-    pixel_format = CLIPS.get(clip.name, ["yuv420p"])[0]
+    pixel_format = DECODED_AS.get(clip.name) or CLIPS.get(clip.name, ["yuv420p"])[0]
     command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-copyts", "-noautorotate", *decoder, "-i", str(clip),
                "-map", "0:V:0", "-fps_mode", "passthrough", "-pix_fmt", pixel_format, "-f", "framehash", "-hash", "CRC32", "-"]
     lines = subprocess.run(command, check=True, capture_output=True, text=True).stdout.splitlines()

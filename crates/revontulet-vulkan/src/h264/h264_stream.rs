@@ -57,6 +57,8 @@ pub struct H264Stream {
     sei: SeiMessages,
     next_id: u64,
     events: VecDeque<StreamEvent>,
+    /// Chroma formats and bit depths the GPU does not decode are fine.
+    takes_any_format: bool,
 }
 
 /// A decoded picture as the DPB holds it.
@@ -99,10 +101,35 @@ impl SequenceFormat {
     }
 }
 
+/// `PicOrderCnt` once the picture is decoded: operation 5 starts over from the
+/// picture itself (8.2.1).
+fn output_order(data: &PictureData) -> i32 {
+    let marking = &data.ref_pic_marking;
+    let starts_over = marking.adaptive_ref_pic_marking_mode_flag
+        && marking
+            .inner
+            .iter()
+            .any(|step| step.memory_management_control_operation == 5);
+    if starts_over { 0 } else { data.pic_order_cnt }
+}
+
 impl H264Stream {
     /// An empty stream state, waiting for the first parameter sets.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The same for a decoder elsewhere, which takes more formats.
+    pub(crate) fn new_for_any_format() -> Self {
+        Self {
+            takes_any_format: true,
+            ..Self::default()
+        }
+    }
+
+    /// The picture whose slices are being gathered.
+    pub(crate) fn current_picture(&self) -> Option<&H264Picture> {
+        self.current.as_ref().map(|current| &current.picture)
     }
 
     /// Feeds Annex B data holding whole NAL units (a demuxed packet, or a
@@ -275,6 +302,7 @@ impl H264Stream {
                 top: data.top_field_order_cnt,
                 bottom: data.bottom_field_order_cnt,
             },
+            output_order: output_order(&data),
             is_reference: data.is_ref(),
             is_intra: true,
             references: self.references(),
@@ -326,10 +354,11 @@ impl H264Stream {
         if !sps.frame_mbs_only_flag {
             return Err(DecodeError::Unsupported("interlaced coding"));
         }
-        if sps.chroma_format_idc != 1 || sps.separate_colour_plane_flag {
+        if self.takes_any_format {
+            // Its decoder checks them.
+        } else if sps.chroma_format_idc != 1 || sps.separate_colour_plane_flag {
             return Err(DecodeError::Unsupported("chroma other than 4:2:0"));
-        }
-        if sps.bit_depth_luma_minus8 != 0 || sps.bit_depth_chroma_minus8 != 0 {
+        } else if sps.bit_depth_luma_minus8 != 0 || sps.bit_depth_chroma_minus8 != 0 {
             return Err(DecodeError::Unsupported("bit depths above 8"));
         }
         let format = SequenceFormat::from_sps(sps);

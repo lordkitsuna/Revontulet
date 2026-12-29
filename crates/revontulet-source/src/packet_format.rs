@@ -16,7 +16,7 @@ pub(crate) struct PacketFormat {
     codec: Codec,
     /// The parameter sets, as the decoder reads them.
     header: Vec<u8>,
-    /// Bytes of each NAL unit's length. AV1 and VP9 have none.
+    /// Bytes of each NAL unit's length. The other codecs have none.
     length_bytes: usize,
 }
 
@@ -40,7 +40,7 @@ impl PacketFormat {
                 header: setup.get(4..).unwrap_or_default().to_vec(),
                 length_bytes: 0,
             },
-            Codec::Vp9 => SetupRecord {
+            Codec::Vp9 | Codec::Vp8 | Codec::Ffv1 => SetupRecord {
                 header: Vec::new(),
                 length_bytes: 0,
             },
@@ -78,12 +78,24 @@ impl PacketFormat {
         Ok(())
     }
 
+    /// Whether some packets may show no frame. Other codecs keep hidden
+    /// frames in the packets of shown ones.
+    pub(crate) fn may_hide_packets(&self) -> bool {
+        self.codec == Codec::Vp8
+    }
+
+    /// Whether a packet that starts like this shows no frame.
+    pub(crate) fn is_hidden(&self, start: &[u8]) -> bool {
+        // `show_frame` in the frame tag (RFC 6386, 9.1).
+        self.may_hide_packets() && start.first().is_some_and(|byte| byte & 0x10 == 0)
+    }
+
     /// Looks at the first part of a packet that the container calls a
     /// keyframe.
     pub(crate) fn keyframe_details(&self, mut start: &[u8]) -> KeyframeDetails {
         let mut details = KeyframeDetails {
-            // The containers' marks are right for AV1 and VP9.
-            is_start: matches!(self.codec, Codec::Av1 | Codec::Vp9),
+            // The containers' marks are right for the others.
+            is_start: !matches!(self.codec, Codec::H264 | Codec::Hevc),
             has_film_grain: false,
         };
         if self.length_bytes == 0 {
@@ -311,6 +323,14 @@ mod tests {
         }
         let hevc = PacketFormat::from_setup(Codec::Hevc, &AVCC);
         assert!(hevc.is_err(), "too short for HEVC");
+    }
+
+    #[test]
+    fn vp8_packets_can_be_hidden() {
+        let vp8 = PacketFormat::from_setup(Codec::Vp8, &[]).expect("nothing to read");
+        assert!(vp8.is_hidden(&[0x81, 1]), "a hidden frame");
+        assert!(!vp8.is_hidden(&[0x91, 1]), "a shown frame");
+        assert!(!format().is_hidden(&[0x81]), "another codec");
     }
 
     #[test]

@@ -3,7 +3,8 @@
 //! The stream types (`H264Stream` and its siblings) follow a video stream and
 //! say which picture to decode where, and which one to show next. The decoder
 //! types carry that out on a [`VideoDevice`]. [`FrameDecoder`] joins the two:
-//! packets in, frames out.
+//! packets in, frames out. [`StreamFollower`] only reads what a video says about
+//! itself, for decoders elsewhere, and needs no GPU.
 
 pub mod av1;
 mod codec_profile;
@@ -20,6 +21,7 @@ mod p010_frame;
 mod picture_id;
 mod picture_info;
 mod sei_messages;
+mod stream_follower;
 mod video_error;
 pub mod vp9;
 #[allow(unsafe_code)]
@@ -43,6 +45,8 @@ pub use picture_id::PictureId;
 pub use picture_info::FrameRate;
 pub use picture_info::PictureInfo;
 pub use picture_info::StreamColour;
+pub use stream_follower::MAX_PIXELS;
+pub use stream_follower::StreamFollower;
 pub use video_error::VideoError;
 pub use vulkan::Av1Decoder;
 pub use vulkan::FrameView;

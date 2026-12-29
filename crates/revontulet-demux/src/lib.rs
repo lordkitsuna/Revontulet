@@ -21,5 +21,6 @@ pub use video_track::ContainerColour;
 pub use video_track::ContentLight;
 pub use video_track::MasteringDisplay;
 pub use video_track::Packet;
+pub use video_track::PixelSize;
 pub use video_track::TimeBase;
 pub use video_track::VideoTrack;

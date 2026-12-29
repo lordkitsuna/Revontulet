@@ -81,6 +81,7 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   out, but not alike: H.264 takes everything except the chroma location, AV1 all
   but the range, VP9 only primaries, transfer and chroma location, and HEVC
   nothing. An explicit "unspecified" in the video counts as said.
+  FFmpeg 7.1 takes nothing for AV1; 8.1 does.
 - **Left crops in ffprobe.** Without `-flags unaligned` it reports a wider frame
   than ffmpeg writes.
 - **Visible size in cros-codecs.** `visible_rectangle().max` is the size, not the

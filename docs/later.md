@@ -25,3 +25,12 @@ engine):
 
 - Tests on Intel (Mesa's ANV) and on an integrated GPU, and a benchmark target
   for the latter (decision 0012).
+
+## HEVC film grain across seeks
+
+A film grain message holds until its sequence ends. One that comes with a frame
+that is no keyframe is not known after a seek to a later clean random access
+picture, so the frames come without grain and without an error. This affects
+Vulkan and the CPU decoders, and only files with open groups of pictures. The
+index would have to note every such message, which means reading the start of
+every packet when a file is opened first.

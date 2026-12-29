@@ -8,6 +8,7 @@ use crate::video_track::Codec;
 use crate::video_track::ContainerColour;
 use crate::video_track::ContentLight;
 use crate::video_track::MasteringDisplay;
+use crate::video_track::PixelSize;
 
 const TYPE_VIDEO: u64 = 1;
 /// The longest prefix that is put back in front of every packet.
@@ -20,6 +21,7 @@ pub struct MatroskaTrack {
     pub setup: Vec<u8>,
     /// In nanoseconds.
     pub default_duration: u64,
+    pub size: Option<PixelSize>,
     pub colour: ContainerColour,
     pub prefix: Vec<u8>,
 }
@@ -41,6 +43,8 @@ impl MatroskaTrack {
             Some(b"V_MPEGH/ISO/HEVC") => Codec::Hevc,
             Some(b"V_AV1") => Codec::Av1,
             Some(b"V_VP9") => Codec::Vp9,
+            Some(b"V_VP8") => Codec::Vp8,
+            Some(b"V_FFV1") => Codec::Ffv1,
             other => {
                 let name = String::from_utf8_lossy(other.unwrap_or_default()).into_owned();
                 return Err(DemuxError::not_supported(format!("the codec {name}")));
@@ -66,6 +70,11 @@ impl MatroskaTrack {
                 return Err(DemuxError::not_supported("cropping by the container"));
             }
         }
+        let length = |id| {
+            let length = element::last(&video, id).map(element::unsigned)?;
+            u32::try_from(length).ok()
+        };
+        let size = length(ids::PIXEL_WIDTH).zip(length(ids::PIXEL_HEIGHT));
         let colour = match element::last(&video, ids::COLOUR) {
             Some(colour) => read_colour(&element::elements(colour)?)?,
             None => ContainerColour::default(),
@@ -77,6 +86,7 @@ impl MatroskaTrack {
                 .unwrap_or_default()
                 .to_vec(),
             default_duration: number(ids::DEFAULT_DURATION, 0),
+            size: size.map(|(width, height)| PixelSize { width, height }),
             colour,
             prefix: read_prefix(&children)?,
         }))
@@ -223,6 +233,19 @@ mod tests {
         let video = element(&[0xE0], &element(&[0x54, 0xBB], &[2]));
         let refused = MatroskaTrack::parse(&track(&video));
         assert!(matches!(refused, Err(DemuxError::NotSupported(_))));
+    }
+
+    #[test]
+    fn the_picture_size_is_read() {
+        let sizes = [element(&[0xB0], &[2, 0x80]), element(&[0xBA], &[1, 0x68])];
+        let video = element(&[0xE0], &sizes.concat());
+        let found = MatroskaTrack::parse(&track(&video));
+        let found = found.expect("readable").expect("a video track");
+        let size = PixelSize {
+            width: 640,
+            height: 360,
+        };
+        assert_eq!(found.size, Some(size));
     }
 
     #[test]

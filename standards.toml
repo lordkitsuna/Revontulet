@@ -11,6 +11,15 @@ approved = [
     # 2026-12-29).
     "cros-codecs",
     "patch:cros-codecs",
+    # Decoders on the CPU, for revontulet-source, at the exact versions in
+    # Cargo.toml (approved 2026-12-29, decision 0013). oxideav-ffv1 came with
+    # the 13 crates it builds.
+    "heifer-av1-dec",
+    "heifer-hevc-dec",
+    "oxideav-ffv1",
+    "rust_h264",
+    "rusty_vp9",
+    "vp8-decoder",
 ]
 
 # Uses of unsafe code per file: the `vulkan` module of revontulet-vulkan and the

@@ -80,6 +80,7 @@ fn read_video(
                 denominator: scale,
             },
             frame_nanoseconds: None,
+            stated_size: None,
             colour: entry.colour,
             prefix: Vec::new(),
         },

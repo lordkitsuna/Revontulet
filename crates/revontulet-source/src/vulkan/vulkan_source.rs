@@ -1,10 +1,5 @@
 //! A video file decoded on the GPU.
 
-use std::fs;
-use std::fs::File;
-use std::io::BufReader;
-use std::path::Path;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -15,13 +10,10 @@ use revontulet_api::FrameMut;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
-use revontulet_api::Rational;
 use revontulet_api::RenderContext;
 use revontulet_api::SampleFormat;
 use revontulet_api::Source;
 use revontulet_api::SourceReader;
-use revontulet_demux::Packet;
-use revontulet_demux::VideoFile;
 use revontulet_vulkan::Codec;
 use revontulet_vulkan::FrameDecoder;
 use revontulet_vulkan::FrameView;
@@ -32,17 +24,13 @@ use revontulet_vulkan::VisibleRect;
 
 use super::running::ReadError;
 use super::running::Running;
-use super::stream_description;
 use crate::FilmGrain;
-use crate::Indexing;
 use crate::Messages;
 use crate::SourceSettings;
-use crate::frame_index::FrameIndex;
-use crate::index_cache;
 use crate::message;
-use crate::packet_format::PacketFormat;
-use crate::video_index;
-use crate::video_index::VideoIndex;
+use crate::stream_description;
+use crate::video_packets::OwnVideo;
+use crate::video_packets::VideoPackets;
 
 const DECODER: &str = "Vulkan";
 
@@ -60,84 +48,52 @@ pub(crate) struct VulkanSource {
 /// What stays the same while a video is read.
 #[derive(Debug)]
 pub(crate) struct Video {
-    file: PathBuf,
+    pub(crate) source: Arc<VideoPackets>,
     messages: Messages,
     pub(crate) film_grain: FilmGrain,
     pub(crate) codec: Codec,
-    pub(crate) format: PacketFormat,
-    pub(crate) packets: Vec<Packet>,
-    /// The number of the frame that each packet shows.
-    pub(crate) numbers: Vec<usize>,
-    pub(crate) frames: FrameIndex,
     /// The first picture. All others have to match it.
     pub(crate) picture: PictureInfo,
-    time_base: Rational,
     properties: FrameProperties,
     output: ClipInfo,
 }
 
 impl VulkanSource {
     /// Fails with the reason why Vulkan cannot decode the file here.
-    pub(crate) fn try_new(path: &Path, settings: &SourceSettings) -> Result<Self, String> {
-        if settings.indexing == Indexing::Decode {
-            return Err("Indexing::Decode needs FFmpeg".to_owned());
-        }
-        let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
-        if !metadata.is_file() {
-            return Err("it is not a file".to_owned());
-        }
-        let mut file = VideoFile::open(path).map_err(|error| error.to_string())?;
-        let track = file.track().clone();
-        let format = PacketFormat::from_setup(track.codec, &track.setup)?;
-        // Before the index, which can take longer.
-        let device = VideoDevice::open().map_err(|error| error.to_string())?;
-        let index = index_cache::load_or_build(
-            path,
-            &metadata,
-            settings,
-            || Ok(video_index::VERSION.to_owned()),
-            || VideoIndex::build(&mut file, &format).map_err(|error| error.to_string()),
-        )?;
-        let frames = index
-            .frames()
-            .ok_or("its packets do not tell which frames come out")?;
-        if index.has_film_grain && settings.film_grain == FilmGrain::Keep {
-            return Err("it needs film grain".to_owned());
-        }
-        let codec = match track.codec {
+    pub(crate) fn try_new(file: &mut OwnVideo, settings: &SourceSettings) -> Result<Self, String> {
+        let codec = match file.codec() {
             revontulet_demux::Codec::H264 => Codec::H264,
             revontulet_demux::Codec::Hevc => Codec::Hevc,
             revontulet_demux::Codec::Av1 => Codec::Av1,
             revontulet_demux::Codec::Vp9 => Codec::Vp9,
+            revontulet_demux::Codec::Vp8 => return Err("GPUs do not decode VP8".to_owned()),
+            revontulet_demux::Codec::Ffv1 => return Err("GPUs do not decode FFV1".to_owned()),
         };
+        // Before the list, which can take longer.
+        let device = VideoDevice::open().map_err(|error| error.to_string())?;
+        let source = file.list(settings)?;
+        if source.has_film_grain && settings.film_grain == FilmGrain::Keep {
+            return Err("it needs film grain".to_owned());
+        }
         let device = Rc::new(device);
         // Decoding a frame is the only sure sign that the GPU can do it.
-        let picture = first_picture(&device, codec, &mut file, &format, &index.packets)?;
+        let picture = first_picture(&device, codec, &source)?;
         if picture.allows_film_grain && settings.film_grain == FilmGrain::Keep {
             return Err("it needs film grain".to_owned());
         }
         let shape = frame_shape(&picture)?;
-        let base = track.time_base;
-        let time_base = Rational::new(base.numerator.into(), base.denominator.into());
-        let time_base = time_base.reduced().ok_or("it has no time base")?;
-        let mut output =
-            ClipInfo::try_new(shape, frames.frame_count()).map_err(|error| error.to_string())?;
-        output.frame_rate = stream_description::frame_rate(&track, &picture, &frames, time_base);
-        let numbers = numbers(&index.packets, &frames);
+        let count = source.frames.frame_count();
+        let mut output = ClipInfo::try_new(shape, count).map_err(|error| error.to_string())?;
+        output.frame_rate = stream_description::frame_rate(&source, picture.frame_rate);
         Ok(Self {
             device: describe_device(&device),
             video: Arc::new(Video {
-                file: path.to_owned(),
                 messages: settings.messages,
                 film_grain: settings.film_grain,
                 codec,
-                format,
-                packets: index.packets,
-                numbers,
-                frames,
+                properties: stream_description::properties(&source.track, &picture),
+                source,
                 picture,
-                time_base,
-                properties: stream_description::properties(&track, &picture),
                 output,
             }),
         })
@@ -162,16 +118,15 @@ fn describe_device(device: &VideoDevice) -> String {
 fn first_picture(
     device: &Rc<VideoDevice>,
     codec: Codec,
-    file: &mut VideoFile<BufReader<File>>,
-    format: &PacketFormat,
-    packets: &[Packet],
+    source: &VideoPackets,
 ) -> Result<PictureInfo, String> {
+    let mut file = source.open_file()?;
     let mut decoder = FrameDecoder::new(device, codec);
-    if let Some(header) = format.header() {
+    if let Some(header) = source.format.header() {
         decoder.push(0, header).map_err(|error| error.to_string())?;
     }
     let (mut data, mut converted) = (Vec::new(), Vec::new());
-    let mut packets = packets.iter();
+    let mut packets = source.packets.iter();
     let mut is_finished = false;
     loop {
         let found = decoder
@@ -187,7 +142,7 @@ fn first_picture(
             Some(packet) => {
                 file.read_packet(packet, &mut data)
                     .map_err(|error| error.to_string())?;
-                format.convert(&data, &mut converted)?;
+                source.format.convert(&data, &mut converted)?;
                 decoder.push(0, &converted)
             }
             None if is_finished => return Err("no frame comes out".to_owned()),
@@ -225,22 +180,6 @@ fn frame_shape(picture: &PictureInfo) -> Result<FrameShape, String> {
     ))
 }
 
-/// The number of the frame that each packet shows.
-fn numbers(packets: &[Packet], frames: &FrameIndex) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..packets.len()).collect();
-    order.sort_unstable_by_key(|&packet| packets[packet].time);
-    debug_assert_eq!(
-        order.len(),
-        frames.frame_count(),
-        "one frame for each packet"
-    );
-    let mut numbers = vec![0; packets.len()];
-    for (number, packet) in order.into_iter().enumerate() {
-        numbers[packet] = number;
-    }
-    numbers
-}
-
 impl Source for VulkanSource {
     fn name(&self) -> &'static str {
         "source.vulkan"
@@ -273,7 +212,7 @@ impl SourceReader for VulkanReader {
             self.was_reopened = true;
             message::tell(
                 self.video.messages,
-                &self.video.file,
+                &self.video.source.file,
                 "the GPU was reset, opening it again",
             );
             result = self.read_frame(n, context);
@@ -284,7 +223,7 @@ impl SourceReader for VulkanReader {
             Err(ReadError::Other(reason)) => reason,
         };
         Err(Error::Decode {
-            file: self.video.file.clone(),
+            file: self.video.source.file.clone(),
             decoder: DECODER,
             frame: n,
             reason: format!("{reason}; Decoder::Ffmpeg uses another decoder"),
@@ -312,16 +251,11 @@ impl VulkanReader {
 }
 
 impl Video {
-    /// The packet that shows this frame.
-    pub(crate) fn packet_of(&self, frame: usize) -> usize {
-        let place = self.numbers.iter().position(|&number| number == frame);
-        place.expect("every frame has a packet")
-    }
-
     /// Opens the GPU and the file on this thread.
     fn start(&self) -> Result<Running, ReadError> {
         let device = Rc::new(VideoDevice::open()?);
-        Ok(Running::new(&device, VideoFile::open(&self.file)?, self))
+        let file = self.source.open_file().map_err(ReadError::Other)?;
+        Ok(Running::new(&device, file, self))
     }
 
     fn to_frame(
@@ -337,14 +271,8 @@ impl Video {
         }
         let properties = frame.properties_mut();
         *properties = self.properties.clone();
-        properties.timestamp = self.frames.time(n).and_then(|time| self.seconds(time));
-        properties.duration = self.frames.duration(n).and_then(|time| self.seconds(time));
+        self.source.set_times(n, properties);
         Ok(Ok(frame.finish()))
-    }
-
-    fn seconds(&self, time: i64) -> Option<Rational> {
-        let base = self.time_base;
-        Rational::new(time.checked_mul(base.numerator)?, base.denominator).reduced()
     }
 }
 

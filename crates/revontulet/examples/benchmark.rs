@@ -6,7 +6,7 @@
 //! cargo run --release -p revontulet --example benchmark -- target/benchmark.mkv vulkan > /dev/null
 //! ```
 //!
-//! The second argument is the decoder: `vulkan`, `ffmpeg` or `auto`.
+//! The second argument is the decoder: `vulkan`, `cpu`, `ffmpeg` or `auto`.
 
 #![forbid(unsafe_code)]
 
@@ -30,10 +30,11 @@ fn main() -> Result<()> {
     settings.index_cache = IndexCache::Off;
     settings.decoder = match arguments.next().as_ref().and_then(|name| name.to_str()) {
         Some("vulkan") => Decoder::Vulkan,
+        Some("cpu") => Decoder::Cpu,
         Some("ffmpeg") => Decoder::Ffmpeg,
         Some("auto") | None => Decoder::Auto,
         Some(_) => {
-            return Err(invalid("decoder", "it is not vulkan, ffmpeg or auto"));
+            return Err(invalid("decoder", "it is not vulkan, cpu, ffmpeg or auto"));
         }
     };
 
