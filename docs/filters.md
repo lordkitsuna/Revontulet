@@ -32,6 +32,9 @@ to a filter:
    `GpuWork` have examples. `plugins/nl-means/src/shaders.rs` is a larger one.
 2. Compare it with `render` in a test, with `check_gpu` from the testkit.
 
+Video that Vulkan decodes goes to such filters without passing through main
+memory. On the Radeon that saves 0.3 to 0.5 ms per 1080p frame.
+
 Tests skip this without a GPU. `REVONTULET_REQUIRE_GPU=1` makes them fail instead,
 and `REVONTULET_SOFTWARE_GPU=1` lets them use Mesa's software driver, lavapipe.
 

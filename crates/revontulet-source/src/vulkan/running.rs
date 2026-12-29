@@ -3,17 +3,15 @@
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::BufReader;
-use std::sync::Arc;
 
 use revontulet_demux::DemuxError;
 use revontulet_demux::VideoFile;
 use revontulet_vulkan::DecodeError;
+use revontulet_vulkan::DecodedPicture;
 use revontulet_vulkan::FrameDecoder;
 use revontulet_vulkan::GpuError;
 use revontulet_vulkan::OutputFrame;
-use revontulet_vulkan::PendingFrame;
 use revontulet_vulkan::PictureInfo;
-use revontulet_vulkan::VideoDevice;
 use revontulet_vulkan::VideoError;
 
 use super::vulkan_source::Video;
@@ -62,7 +60,7 @@ impl From<DemuxError> for ReadError {
 /// A frame that the decoder has handed out.
 struct ReadyFrame {
     number: usize,
-    picture: PendingFrame,
+    picture: DecodedPicture,
 }
 
 /// A decoder at work somewhere in a video.
@@ -90,13 +88,13 @@ pub(crate) struct Running {
 impl Running {
     /// Gets ready to decode, without decoding anything yet.
     pub(crate) fn new(
-        device: &Arc<VideoDevice>,
+        decoder: FrameDecoder,
         file: VideoFile<BufReader<File>>,
         video: &Video,
     ) -> Self {
         Self {
             file,
-            decoder: FrameDecoder::new(device, video.codec),
+            decoder,
             next_packet: 0,
             // Nothing can be read on from here, so the first read starts.
             all_fed: true,
@@ -111,7 +109,7 @@ impl Running {
     }
 
     /// Decodes up to frame `n`.
-    pub(crate) fn read(&mut self, video: &Video, n: usize) -> Result<PendingFrame, ReadError> {
+    pub(crate) fn read(&mut self, video: &Video, n: usize) -> Result<DecodedPicture, ReadError> {
         self.ready.retain(|ready| ready.number >= n);
         let position = self
             .ready

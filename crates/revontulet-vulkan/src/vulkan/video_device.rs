@@ -67,7 +67,7 @@ impl VideoDevice {
         // Held while opening, so that threads that start together share one.
         let mut shared = SHARED.lock().expect("opening a device does not panic");
         if let Some(device) = shared.upgrade()
-            && !device.is_lost.load(Ordering::Relaxed)
+            && !device.is_lost()
         {
             return Ok(device);
         }
@@ -175,6 +175,11 @@ impl VideoDevice {
 
     pub(crate) fn decode_queue(&self) -> Result<Queue, GpuError> {
         self.decode_queue.clone()
+    }
+
+    /// Whether the GPU was reset, so that the device does nothing any more.
+    pub(crate) fn is_lost(&self) -> bool {
+        self.is_lost.load(Ordering::Relaxed)
     }
 
     pub(crate) fn general_queue(&self) -> Queue {

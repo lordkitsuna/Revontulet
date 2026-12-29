@@ -6,11 +6,24 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use revontulet::Clip;
+use revontulet::ClipInfo;
 use revontulet::Error;
+use revontulet::Filter;
+use revontulet::Frame;
+use revontulet::GpuFilter;
+use revontulet::GpuInputs;
+use revontulet::GpuWork;
+use revontulet::Inputs;
+use revontulet::RenderContext;
+use revontulet::RenderSettings;
+use revontulet::Requests;
+use revontulet::Result;
 use revontulet::source;
 use revontulet::source::Decoder;
 use revontulet::source::FilmGrain;
 use revontulet::source::IndexCache;
+use revontulet_engine::Output;
 use revontulet_vulkan::GpuError;
 use revontulet_vulkan::VideoDevice;
 
@@ -107,6 +120,68 @@ fn clips_decode_exactly() {
             error.to_string().contains("not supported by the GPU"),
             "{error}"
         ),
+    }
+}
+
+/// Hands on the frames of a clip, on the GPU if there is one.
+struct Unchanged {
+    output: ClipInfo,
+}
+
+impl Filter for Unchanged {
+    fn name(&self) -> &'static str {
+        "test.unchanged"
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.output
+    }
+
+    fn request(&self, n: usize, requests: &mut Requests) {
+        requests.frame(0, n);
+    }
+
+    fn render(&self, _n: usize, _inputs: &Inputs, _context: &RenderContext<'_>) -> Result<Frame> {
+        unreachable!("this test needs the GPU")
+    }
+
+    fn gpu(&self) -> Option<&dyn GpuFilter> {
+        Some(self)
+    }
+}
+
+impl GpuFilter for Unchanged {
+    fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
+        let frame = inputs.get(0, n)?;
+        Ok(GpuWork::same(&frame, frame.properties().clone()))
+    }
+}
+
+/// Behind a GPU filter, pictures do not pass through main memory on their way
+/// out of the decoder.
+#[test]
+fn clips_decode_exactly_for_filters_on_the_gpu() {
+    if !has_gpu() {
+        return;
+    }
+    let settings = common::settings(Decoder::Vulkan);
+    let mut names = DECODED.to_vec();
+    if source::open_with(common::clip_file(REFUSED_BY_SOME), &settings).is_ok() {
+        names.push(REFUSED_BY_SOME);
+    }
+    for name in names {
+        let clip = common::open(name, &settings);
+        let filter = Unchanged {
+            output: clip.info().clone(),
+        };
+        let clip = Clip::from_filter(vec![clip], filter);
+        let mut output =
+            Output::start(&clip, vec![0], &RenderSettings::default()).expect("the graph is valid");
+        output.next().expect("one frame").expect("it decodes");
+        // The filter makes nothing there, so the decoder did.
+        let memory = output.gpu_memory().expect("there is a GPU filter");
+        assert!(memory.peak() > 0, "{name} came from main memory");
+        common::check_clip(name, &format!("{name}.crc"), &clip);
     }
 }
 

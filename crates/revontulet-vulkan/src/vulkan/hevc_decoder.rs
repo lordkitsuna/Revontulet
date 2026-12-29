@@ -15,12 +15,14 @@ use crate::decoded_frame::DecodedFrame;
 use crate::dpb_slot::DpbSlot;
 use crate::gpu_error::GpuError;
 use crate::hevc::HevcPicture;
+use crate::vulkan::compute_queue::ComputeQueue;
 use crate::vulkan::decode_limits::DecodeLimits;
 use crate::vulkan::decode_session;
 use crate::vulkan::decode_session::DecodeCommand;
 use crate::vulkan::decode_session::DecodeSession;
 use crate::vulkan::decode_session::SessionShape;
 use crate::vulkan::driver_quirks;
+use crate::vulkan::frame_readback::GpuPicture;
 use crate::vulkan::frame_readback::PendingFrame;
 use crate::vulkan::h265_decode_info::H265DecodeInfo;
 use crate::vulkan::h265_session_parameters::H265ParameterSets;
@@ -119,6 +121,20 @@ impl HevcDecoder {
     /// The slot does not exist, or a Vulkan call fails.
     pub fn start_readback(&mut self, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
         self.session.start_readback(slot)
+    }
+
+    /// Starts copying the picture decoded into `slot` to memory from `queue`,
+    /// for shaders. The slot may be decoded into again at once.
+    ///
+    /// # Errors
+    /// The slot does not exist, `queue` is of another device, or a Vulkan call
+    /// fails.
+    pub fn copy_on_gpu(
+        &mut self,
+        slot: DpbSlot,
+        queue: &ComputeQueue,
+    ) -> Result<GpuPicture, GpuError> {
+        self.session.copy_on_gpu(slot, queue)
     }
 
     /// Copies the picture decoded into `slot` to the host and waits: NV12 for

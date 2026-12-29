@@ -294,7 +294,11 @@ impl Scheduler {
             next = frame + 1;
             drop(state);
 
-            let gpu_memory = self.gpu.as_ref().map(Gpu::memory);
+            // Otherwise the frame would only have to come back.
+            let gpu = self.gpu.as_ref();
+            let gpu_memory = gpu
+                .filter(|_| self.graph.is_read_on_gpu(*node))
+                .map(Gpu::memory);
             let result =
                 filter_call::read(clip, source, &mut reader, frame, &self.memory, gpu_memory);
 

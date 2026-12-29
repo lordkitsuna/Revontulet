@@ -13,14 +13,20 @@ use revontulet_api::RenderContext;
 use revontulet_api::SampleFormat;
 use revontulet_api::Source;
 use revontulet_api::SourceReader;
+use revontulet_api::internals;
+use revontulet_api::internals::MemoryUse;
 use revontulet_vulkan::Codec;
+use revontulet_vulkan::DecodedPicture;
 use revontulet_vulkan::FrameDecoder;
 use revontulet_vulkan::FrameView;
+use revontulet_vulkan::GpuError;
+use revontulet_vulkan::GpuPicture;
 use revontulet_vulkan::PendingFrame;
 use revontulet_vulkan::PictureInfo;
 use revontulet_vulkan::VideoDevice;
 use revontulet_vulkan::VisibleRect;
 
+use super::gpu_frames::GpuFrames;
 use super::running::ReadError;
 use super::running::Running;
 use crate::FilmGrain;
@@ -34,7 +40,7 @@ use crate::video_packets::VideoPackets;
 const DECODER: &str = "Vulkan";
 
 /// 10-bit samples are stored in the upper bits of 16.
-const P010_SHIFT: u32 = 6;
+pub(crate) const P010_SHIFT: u32 = 6;
 
 /// A video file decoded on the GPU.
 #[derive(Clone, Debug)]
@@ -134,7 +140,7 @@ fn first_picture(
             .next_frame(&|_| true)
             .map_err(|error| error.to_string())?;
         if let Some(frame) = found {
-            if let Some(picture) = &frame.picture {
+            if let Some(DecodedPicture::InMainMemory(picture)) = &frame.picture {
                 picture.wait().map_err(|error| error.to_string())?;
             }
             return Ok(*frame.info);
@@ -199,9 +205,16 @@ impl Source for VulkanSource {
     }
 }
 
+/// A decoder at work, and what makes frames of its pictures if they stay on the
+/// GPU.
+struct OpenVideo {
+    running: Running,
+    gpu_frames: Option<GpuFrames>,
+}
+
 struct VulkanReader {
     video: Arc<Video>,
-    running: Option<Running>,
+    running: Option<OpenVideo>,
     /// The device was lost once already.
     was_reopened: bool,
 }
@@ -209,7 +222,12 @@ struct VulkanReader {
 impl SourceReader for VulkanReader {
     fn read(&mut self, n: usize, context: &RenderContext<'_>) -> revontulet_api::Result<Frame> {
         let mut result = self.read_frame(n, context);
-        if matches!(result, Err(ReadError::DeviceLost)) && !self.was_reopened {
+        let is_lost = matches!(result, Err(ReadError::DeviceLost));
+        if is_lost && internals::gpu_memory(context).is_some() {
+            // Those who want the frame use the same device.
+            return Err(Error::GpuReset);
+        }
+        if is_lost && !self.was_reopened {
             self.was_reopened = true;
             message::tell(
                 self.video.messages,
@@ -239,24 +257,63 @@ impl VulkanReader {
         n: usize,
         context: &RenderContext<'_>,
     ) -> Result<revontulet_api::Result<Frame>, ReadError> {
-        let mut running = match self.running.take() {
-            Some(running) => running,
-            None => self.video.start()?,
+        let gpu_memory = internals::gpu_memory(context);
+        let mut open = match self.running.take() {
+            Some(open) => open,
+            None => self.video.start(gpu_memory.is_some())?,
         };
-        let picture = running.read(&self.video, n)?;
-        let frame = self.video.to_frame(n, &picture, context)?;
+        let frame = match (open.running.read(&self.video, n)?, &open.gpu_frames) {
+            (DecodedPicture::InMainMemory(picture), _) => {
+                self.video.to_frame(n, &picture, context)?
+            }
+            (DecodedPicture::OnGpu(picture), Some(frames)) if let Some(memory) = gpu_memory => {
+                Ok(self.video.to_gpu_frame(n, &picture, frames, memory)?)
+            }
+            (DecodedPicture::OnGpu(_), _) => {
+                unreachable!("a render wants all frames of a source in the same place")
+            }
+        };
         // Kept only if all went well: a failed decoder starts afresh.
-        self.running = Some(running);
+        self.running = Some(open);
         Ok(frame)
     }
 }
 
 impl Video {
     /// Opens the file on this thread, and the GPU unless it is open already.
-    fn start(&self) -> Result<Running, ReadError> {
-        let device = VideoDevice::shared()?;
+    fn start(&self, stays_on_gpu: bool) -> Result<OpenVideo, ReadError> {
         let file = self.source.open_file().map_err(ReadError::Other)?;
-        Ok(Running::new(&device, file, self))
+        let gpu_frames = if stays_on_gpu {
+            let sample_bytes = self.output.sample.bytes_per_sample();
+            Some(GpuFrames::new(sample_bytes)?)
+        } else {
+            None
+        };
+        let decoder = match &gpu_frames {
+            Some(frames) => FrameDecoder::on_gpu(frames.queue(), self.codec),
+            None => FrameDecoder::new(&VideoDevice::shared()?, self.codec),
+        };
+        Ok(OpenVideo {
+            running: Running::new(decoder, file, self),
+            gpu_frames,
+        })
+    }
+
+    fn properties(&self, n: usize) -> FrameProperties {
+        let mut properties = self.properties.clone();
+        self.source.set_times(n, &mut properties);
+        properties
+    }
+
+    fn to_gpu_frame(
+        &self,
+        n: usize,
+        picture: &GpuPicture,
+        frames: &GpuFrames,
+        memory: &Arc<MemoryUse>,
+    ) -> Result<Frame, GpuError> {
+        let (visible, shape) = (self.picture.visible, self.output.shape());
+        frames.frame(picture, visible, shape, self.properties(n), memory)
     }
 
     fn to_frame(
@@ -270,9 +327,7 @@ impl Video {
         if let Err(error) = copy_picture(&view, self.picture.visible, &mut frame) {
             return Ok(Err(error));
         }
-        let properties = frame.properties_mut();
-        *properties = self.properties.clone();
-        self.source.set_times(n, properties);
+        *frame.properties_mut() = self.properties(n);
         Ok(Ok(frame.finish()))
     }
 }

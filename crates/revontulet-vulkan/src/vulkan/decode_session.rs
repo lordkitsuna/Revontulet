@@ -8,9 +8,11 @@ use vulkanalia::vk;
 
 use crate::dpb_slot::DpbSlot;
 use crate::gpu_error::GpuError;
+use crate::vulkan::compute_queue::ComputeQueue;
 use crate::vulkan::decode_images::DecodeImages;
 use crate::vulkan::decode_limits::DecodeLimits;
 use crate::vulkan::frame_readback::FrameReadback;
+use crate::vulkan::frame_readback::GpuPicture;
 use crate::vulkan::frame_readback::PendingFrame;
 use crate::vulkan::frame_readback::PictureSource;
 use crate::vulkan::gpu_buffer::GpuBuffer;
@@ -222,6 +224,25 @@ impl<C> DecodeSession<C> {
 
     /// Starts copying the picture decoded into `slot` to the host.
     pub(crate) fn start_readback(&mut self, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
+        self.start_copy(slot, FrameReadback::start)
+    }
+
+    /// Starts copying the picture decoded into `slot` to memory from `queue`.
+    pub(crate) fn copy_on_gpu(
+        &mut self,
+        slot: DpbSlot,
+        queue: &ComputeQueue,
+    ) -> Result<GpuPicture, GpuError> {
+        self.start_copy(slot, |copies, source, decodes| {
+            copies.start_on_gpu(source, decodes, queue)
+        })
+    }
+
+    fn start_copy<P>(
+        &mut self,
+        slot: DpbSlot,
+        start: impl FnOnce(&mut FrameReadback, &PictureSource, WaitFor<'_>) -> Result<P, GpuError>,
+    ) -> Result<P, GpuError> {
         self.check_slot(slot)?;
         let (image, layout) = self.images.output(slot);
         let source = PictureSource {
@@ -236,7 +257,7 @@ impl<C> DecodeSession<C> {
             semaphore: self.decodes.done(),
             value: self.decodes.done().promised(),
         };
-        let frame = self.copies.start(&source, decodes)?;
+        let frame = start(&mut self.copies, &source, decodes)?;
         self.copied_from[usize::from(slot.0)] = self.copies.done().promised();
         Ok(frame)
     }

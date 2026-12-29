@@ -78,18 +78,21 @@ pub(crate) fn one_by_one() -> RenderSettings {
     settings
 }
 
+pub(crate) fn check(name: &str, checksum_file: &str, settings: &SourceSettings) {
+    check_clip(name, checksum_file, &open(name, settings));
+}
+
 /// Checks a clip in order, then with jumps over all frames, then reading on
 /// and skipping.
-pub(crate) fn check(name: &str, checksum_file: &str, settings: &SourceSettings) {
-    let clip = open(name, settings);
+pub(crate) fn check_clip(name: &str, checksum_file: &str, clip: &Clip) {
     let sums = expected(checksum_file);
     assert_eq!(clip.info().frame_count, FRAMES, "{name}: number of frames");
-    let in_order = checksums(&clip, (0..FRAMES).collect(), &RenderSettings::default());
+    let in_order = checksums(clip, (0..FRAMES).collect(), &RenderSettings::default());
     assert_eq!(in_order, sums, "{name} in order");
     let mut order: Vec<usize> = (0..FRAMES).map(|n| (n * 29 + 47) % FRAMES).collect();
     order.extend([10, 11, 12, 13, 15, 40, 41, 0, 1]);
     let jumps: Vec<u32> = order.iter().map(|&n| sums[n]).collect();
-    let found = checksums(&clip, order, &one_by_one());
+    let found = checksums(clip, order, &one_by_one());
     assert_eq!(found, jumps, "{name} out of order");
 }
 

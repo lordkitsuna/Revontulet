@@ -57,6 +57,7 @@ pub use compute_queue::RANGE_ALIGNMENT;
 pub use compute_queue::ShaderRun;
 pub use compute_shader::ComputeShader;
 pub use frame_readback::FrameView;
+pub use frame_readback::GpuPicture;
 pub use frame_readback::PendingFrame;
 pub use h264_decoder::H264Decoder;
 pub use hevc_decoder::HevcDecoder;

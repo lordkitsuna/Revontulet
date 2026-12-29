@@ -1,5 +1,6 @@
-//! `FrameReadback`: copies decoded two-plane 4:2:0 images (NV12 or P010) to
-//! host memory on the general queue, into buffers it uses again.
+//! `FrameReadback`: copies decoded two-plane 4:2:0 images (NV12 or P010) out of
+//! the decoder on the general queue, to host memory or to where shaders read
+//! them.
 
 use std::sync::Arc;
 
@@ -9,8 +10,13 @@ use crate::decoded_frame::DecodedFrame;
 use crate::gpu_error::GpuError;
 use crate::nv12_frame::Nv12Frame;
 use crate::p010_frame::P010Frame;
+use crate::vulkan::compute_queue::ComputeQueue;
+use crate::vulkan::compute_queue::MemoryRange;
+use crate::vulkan::compute_queue::RANGE_ALIGNMENT;
 use crate::vulkan::gpu_buffer::GpuBuffer;
 use crate::vulkan::picture_format::PictureFormat;
+use crate::vulkan::shared_memory::GpuMemory;
+use crate::vulkan::submission_ring::RING_SIZE;
 use crate::vulkan::submission_ring::SubmissionRing;
 use crate::vulkan::submission_ring::WaitFor;
 use crate::vulkan::timeline_semaphore::TimelineSemaphore;
@@ -29,6 +35,21 @@ pub struct PendingFrame {
     copies: Arc<TimelineSemaphore>,
     /// What `copies` reaches when the picture has arrived.
     arrived: u64,
+}
+
+/// A decoded picture in the GPU's memory, where shaders can read it. Work
+/// submitted to a [`ComputeQueue`] from now on sees it.
+pub struct GpuPicture {
+    /// The coded width in samples. More than what is shown, if it was cropped.
+    pub width: usize,
+    /// The coded height in samples.
+    pub height: usize,
+    /// 1, or 2 for 10-bit samples: little-endian, in the upper bits.
+    pub sample_bytes: usize,
+    /// `width * height` samples. Rows have no padding.
+    pub luma: MemoryRange,
+    /// Half as many: Cb and Cr alternate. The range may be a little longer.
+    pub chroma: MemoryRange,
 }
 
 /// A picture in host memory: a luma plane, and a chroma plane in which Cb and
@@ -105,6 +126,9 @@ pub(crate) struct FrameReadback {
     /// Before `buffers`: dropping it waits for the copies into them.
     copies: SubmissionRing,
     buffers: Vec<PooledBuffer>,
+    /// What the last copy of each entry of `copies` writes, if it stays on the
+    /// GPU. Also after `copies`.
+    targets: [Option<Arc<GpuMemory>>; RING_SIZE],
 }
 
 struct PooledBuffer {
@@ -119,6 +143,7 @@ impl FrameReadback {
             device: Arc::clone(device),
             copies: SubmissionRing::new(device, device.general_queue())?,
             buffers: Vec::new(),
+            targets: Default::default(),
         })
     }
 
@@ -132,7 +157,7 @@ impl FrameReadback {
         self.copies.wait_for_all()
     }
 
-    /// Starts copying `source` once `decoded` is done.
+    /// Starts copying `source` to the host once `decoded` is done.
     pub(crate) fn start(
         &mut self,
         source: &PictureSource,
@@ -162,6 +187,49 @@ impl FrameReadback {
         })
     }
 
+    /// Starts copying `source` to memory from `queue` once `decoded` is done.
+    pub(crate) fn start_on_gpu(
+        &mut self,
+        source: &PictureSource,
+        decoded: WaitFor<'_>,
+        queue: &ComputeQueue,
+    ) -> Result<GpuPicture, GpuError> {
+        queue.check_device(&self.device)?;
+        let (width, height) = (source.extent.width as usize, source.extent.height as usize);
+        let sample_bytes = source.format.sample_bytes();
+        let luma_size = width * height * sample_bytes;
+        let chroma_offset = luma_size.next_multiple_of(RANGE_ALIGNMENT);
+        let chroma_size = (luma_size / 2).next_multiple_of(4);
+        let memory = Arc::new(queue.allocate(chroma_offset + chroma_size)?);
+        let command_buffer = self.copies.begin()?;
+        let entry = self.copies.wait_for_entry()?;
+        record_copy(
+            &self.device,
+            command_buffer,
+            source,
+            chroma_offset as vk::DeviceSize,
+            memory.block().buffer(),
+        );
+        // The entry's last copy is done, so this lets go of its target.
+        self.targets[entry] = Some(Arc::clone(&memory));
+        self.copies.submit(decoded)?;
+        Ok(GpuPicture {
+            width,
+            height,
+            sample_bytes,
+            luma: MemoryRange {
+                memory: Arc::clone(&memory),
+                offset: 0,
+                size: luma_size,
+            },
+            chroma: MemoryRange {
+                memory,
+                offset: chroma_offset,
+                size: chroma_size,
+            },
+        })
+    }
+
     /// The number of a buffer of at least `size` bytes that nobody holds and
     /// no copy writes.
     fn free_buffer(&mut self, size: usize) -> Result<usize, GpuError> {
@@ -184,13 +252,13 @@ impl FrameReadback {
 }
 
 /// Layout to transfer, both planes into `buffer` (luma, then the
-/// interleaved chroma at `luma_size`), layout back, and the copy made
+/// interleaved chroma at `chroma_offset`), layout back, and the copy made
 /// visible to the host.
 fn record_copy(
     device: &VideoDevice,
     command_buffer: vk::CommandBuffer,
     source: &PictureSource,
-    luma_size: vk::DeviceSize,
+    chroma_offset: vk::DeviceSize,
     buffer: vk::Buffer,
 ) {
     use vulkanalia::vk::DeviceV1_0;
@@ -236,7 +304,7 @@ fn record_copy(
         ),
         plane_copy(
             vk::ImageAspectFlags::PLANE_1,
-            luma_size,
+            chroma_offset,
             extent.width / 2,
             extent.height / 2,
         ),

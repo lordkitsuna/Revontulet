@@ -126,8 +126,9 @@ pub enum Error {
         reason: String,
     },
     /// The GPU was reset, by its driver or by another program. The frames on it
-    /// are gone. Rendering again may work. Sources that decode on the GPU open it
-    /// again by themselves, and report [`Decode`](Self::Decode) if that fails.
+    /// are gone. Rendering again may work. Sources that decode on the GPU for
+    /// filters on the CPU open it again by themselves, and report
+    /// [`Decode`](Self::Decode) if that fails.
     GpuReset,
     /// Samples were read in
     /// [`Filter::request_more`](crate::Filter::request_more) of a filter that

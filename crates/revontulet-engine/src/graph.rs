@@ -23,6 +23,8 @@ struct Node {
     inputs: Vec<usize>,
     /// Whether its filter offers to work on the GPU.
     is_for_gpu: bool,
+    /// Whether such a filter reads its frames.
+    is_read_on_gpu: bool,
 }
 
 impl Graph {
@@ -74,12 +76,22 @@ impl Graph {
         for node in &mut self.nodes {
             node.is_for_gpu = filter_call::has_gpu(&node.clip)?;
         }
+        let readers = self.nodes.iter().filter(|node| node.is_for_gpu);
+        let read: Vec<usize> = readers.flat_map(|node| node.inputs.clone()).collect();
+        for node in read {
+            self.nodes[node].is_read_on_gpu = true;
+        }
         Ok(())
     }
 
     /// Whether the node's filter works on the GPU, if the render has one.
     pub(crate) fn is_for_gpu(&self, node: usize) -> bool {
         self.nodes[node].is_for_gpu
+    }
+
+    /// Whether a filter that works on the GPU reads the node's frames.
+    pub(crate) fn is_read_on_gpu(&self, node: usize) -> bool {
+        self.nodes[node].is_read_on_gpu
     }
 
     pub(crate) fn has_gpu_filter(&self) -> bool {
@@ -119,6 +131,7 @@ impl Node {
             clip: clip.clone(),
             inputs: Vec::new(),
             is_for_gpu: false,
+            is_read_on_gpu: false,
         })
     }
 }

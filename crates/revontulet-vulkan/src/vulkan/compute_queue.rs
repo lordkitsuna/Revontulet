@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::Weak;
 
 use vulkanalia::vk;
 
@@ -106,7 +107,32 @@ impl MemoryRange {
     }
 }
 
+/// What [`ComputeQueue::shared`] hands out while somebody uses it.
+static SHARED: Mutex<Weak<ComputeQueue>> = Mutex::new(Weak::new());
+
 impl ComputeQueue {
+    /// The one that the whole program shares, on [`VideoDevice::shared`], so that
+    /// memory that one user gives back serves the others. Opens it unless it is
+    /// open. After a reset, that is a new one.
+    ///
+    /// # Errors
+    /// There is no GPU, or it cannot do the work.
+    ///
+    /// # Panics
+    /// If an earlier call panicked, which is a bug.
+    pub fn shared() -> Result<Arc<Self>, GpuError> {
+        let device = VideoDevice::shared()?;
+        let mut shared = SHARED.lock().expect("nothing panics while opening it");
+        if let Some(queue) = shared.upgrade()
+            && Arc::ptr_eq(&queue.device, &device)
+        {
+            return Ok(queue);
+        }
+        let queue = Arc::new(Self::new(&device)?);
+        *shared = Arc::downgrade(&queue);
+        Ok(queue)
+    }
+
     /// Gets ready to run work on `device`.
     ///
     /// # Errors
@@ -265,18 +291,14 @@ impl ComputeQueue {
                 if from.size() > to.block().size() || from.size() == 0 {
                     return wrong("an upload does not fit its target");
                 }
-                if !Arc::ptr_eq(from.buffer().device(), &self.device) {
-                    return wrong("an upload is for another device");
-                }
-                self.check_device(to)
+                self.check_device(from.buffer().device())?;
+                self.check_device(to.device())
             }
             GpuCommand::Run(run) => {
                 if run.memory.is_empty() || run.memory.len() + 1 != run.shader.binding_count() {
                     return wrong("a shader gets the wrong number of ranges");
                 }
-                if !Arc::ptr_eq(run.shader.device(), &self.device) {
-                    return wrong("a shader belongs to another device");
-                }
+                self.check_device(run.shader.device())?;
                 if run.groups.iter().any(|&count| count > MAX_GROUPS) {
                     return wrong("a shader runs too many workgroups");
                 }
@@ -305,17 +327,24 @@ impl ComputeQueue {
         }
     }
 
-    fn check_device(&self, memory: &GpuMemory) -> Result<(), GpuError> {
-        if Arc::ptr_eq(memory.device(), &self.device) {
+    /// Fails if something was made for `other` and that is not this queue's
+    /// device.
+    pub(crate) fn check_device(&self, other: &Arc<VideoDevice>) -> Result<(), GpuError> {
+        if Arc::ptr_eq(other, &self.device) {
             Ok(())
+        } else if other.is_lost() || self.device.is_lost() {
+            // One was opened after a reset, the other before it.
+            Err(GpuError::DeviceLost {
+                call: "using something from before a reset",
+            })
         } else {
-            let reason = "memory belongs to another device";
+            let reason = "it uses something from another device";
             Err(GpuError::InvalidCommand(reason.to_owned()))
         }
     }
 
     fn check_range(&self, range: &MemoryRange) -> Result<(), GpuError> {
-        self.check_device(&range.memory)?;
+        self.check_device(range.memory.device())?;
         let end = range.offset.checked_add(range.size);
         let is_inside = end.is_some_and(|end| end <= range.memory.block().size());
         let is_aligned =

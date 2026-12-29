@@ -20,7 +20,6 @@ use revontulet_vulkan::GpuCommand;
 use revontulet_vulkan::MAX_BINDINGS;
 use revontulet_vulkan::PlanarMemory;
 use revontulet_vulkan::ShaderRun;
-use revontulet_vulkan::VideoDevice;
 
 use crate::gpu::failure::failed;
 use crate::gpu::failure::wrong;
@@ -80,9 +79,8 @@ impl std::fmt::Debug for Gpu {
 
 impl Gpu {
     pub(crate) fn open() -> Result<Self> {
-        let open = || ComputeQueue::new(&VideoDevice::shared()?);
         Ok(Self {
-            queue: Arc::new(open().map_err(|error| failed(&error))?),
+            queue: ComputeQueue::shared().map_err(|error| failed(&error))?,
             shaders: Mutex::new(HashMap::new()),
             scratch: Mutex::default(),
             memory: Arc::default(),

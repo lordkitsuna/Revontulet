@@ -1,5 +1,6 @@
 //! Decoding on the GPU with Vulkan Video.
 
+mod gpu_frames;
 mod running;
 mod vulkan_source;
 

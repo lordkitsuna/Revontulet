@@ -13,7 +13,8 @@ pub struct RenderSettings {
     /// started. Frames already started may go over it.
     pub memory_budget: usize,
     /// The same for the GPU's memory. The pictures that filters use between
-    /// passes count as well. If they alone go over it, one output frame is made
+    /// passes count as well, but not what decoders need, nor up to 512 MiB that
+    /// are kept for the next frames. If they alone go over it, one output frame is made
     /// at a time.
     pub gpu_memory_budget: usize,
     /// Whether to keep frames that may be needed again.

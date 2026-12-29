@@ -17,6 +17,8 @@ use crate::video_error::VideoError;
 use crate::vp9;
 use crate::vp9::Vp9Stream;
 use crate::vulkan::Av1Decoder;
+use crate::vulkan::ComputeQueue;
+use crate::vulkan::GpuPicture;
 use crate::vulkan::H264Decoder;
 use crate::vulkan::HevcDecoder;
 use crate::vulkan::PendingFrame;
@@ -39,8 +41,16 @@ pub struct OutputFrame {
     pub info: Rc<PictureInfo>,
     /// The video wants film grain added to it. It has none.
     pub has_film_grain: bool,
-    /// The frame on its way to host memory. `None` if it was not wanted.
-    pub picture: Option<PendingFrame>,
+    /// `None` if it was not wanted.
+    pub picture: Option<DecodedPicture>,
+}
+
+/// A decoded picture, which may still be in work.
+pub enum DecodedPicture {
+    /// On its way there.
+    InMainMemory(PendingFrame),
+    /// From a decoder made with [`FrameDecoder::on_gpu`].
+    OnGpu(GpuPicture),
 }
 
 /// Decodes one video on the GPU. Several pictures are in work at a time, so
@@ -50,16 +60,27 @@ pub struct FrameDecoder {
 }
 
 impl FrameDecoder {
-    /// A decoder that waits for its first packet.
+    /// A decoder that waits for its first packet. It copies the frames to main
+    /// memory.
     #[must_use]
     pub fn new(device: &Arc<VideoDevice>, codec: Codec) -> Self {
-        let device = Arc::clone(device);
+        Self::with_target(Target::MainMemory(Arc::clone(device)), codec)
+    }
+
+    /// The same, but the frames stay on the GPU, for shaders that `queue` or
+    /// any other queue of its device runs.
+    #[must_use]
+    pub fn on_gpu(queue: &Arc<ComputeQueue>, codec: Codec) -> Self {
+        Self::with_target(Target::Gpu(Arc::clone(queue)), codec)
+    }
+
+    fn with_target(target: Target, codec: Codec) -> Self {
         Self {
             steps: match codec {
-                Codec::H264 => Box::new(CodecSteps::<H264Stream>::new(device)),
-                Codec::Hevc => Box::new(CodecSteps::<HevcStream>::new(device)),
-                Codec::Av1 => Box::new(CodecSteps::<Av1Stream>::new(device)),
-                Codec::Vp9 => Box::new(CodecSteps::<Vp9Stream>::new(device)),
+                Codec::H264 => Box::new(CodecSteps::<H264Stream>::new(target)),
+                Codec::Hevc => Box::new(CodecSteps::<HevcStream>::new(target)),
+                Codec::Av1 => Box::new(CodecSteps::<Av1Stream>::new(target)),
+                Codec::Vp9 => Box::new(CodecSteps::<Vp9Stream>::new(target)),
             },
         }
     }
@@ -85,7 +106,7 @@ impl FrameDecoder {
 
     /// Decodes until the next frame comes out; `None` if that takes another
     /// packet. Frames that `is_wanted` turns down by their timestamp are
-    /// decoded but not copied to the host.
+    /// decoded but not copied out of the decoder.
     ///
     /// # Errors
     /// The GPU cannot decode the video, or failed.
@@ -100,6 +121,22 @@ impl FrameDecoder {
     /// can start at, after the parameter sets. Memory on the GPU is kept.
     pub fn restart(&mut self) {
         self.steps.restart();
+    }
+}
+
+/// Where a decoder leaves its frames.
+enum Target {
+    MainMemory(Arc<VideoDevice>),
+    /// In memory of this queue.
+    Gpu(Arc<ComputeQueue>),
+}
+
+impl Target {
+    fn device(&self) -> &Arc<VideoDevice> {
+        match self {
+            Self::MainMemory(device) => device,
+            Self::Gpu(queue) => queue.device(),
+        }
     }
 }
 
@@ -165,10 +202,15 @@ trait CodecStream: Default {
     fn decode(decoder: &mut Self::Decoder, picture: &Self::Picture) -> Result<(), GpuError>;
     fn start_readback(decoder: &mut Self::Decoder, slot: DpbSlot)
     -> Result<PendingFrame, GpuError>;
+    fn copy_on_gpu(
+        decoder: &mut Self::Decoder,
+        slot: DpbSlot,
+        queue: &ComputeQueue,
+    ) -> Result<GpuPicture, GpuError>;
 }
 
 struct CodecSteps<S: CodecStream> {
-    device: Arc<VideoDevice>,
+    target: Target,
     stream: S,
     decoder: Option<S::Decoder>,
     /// What `decoder` holds in each slot. Only these may be used.
@@ -176,9 +218,9 @@ struct CodecSteps<S: CodecStream> {
 }
 
 impl<S: CodecStream> CodecSteps<S> {
-    fn new(device: Arc<VideoDevice>) -> Self {
+    fn new(target: Target) -> Self {
         Self {
-            device,
+            target,
             stream: S::default(),
             decoder: None,
             slots: Vec::new(),
@@ -232,7 +274,7 @@ impl<S: CodecStream> CodecSteps<S> {
             old => {
                 drop(old);
                 self.slots.clear();
-                S::new_decoder(&self.device, picture, count)?
+                S::new_decoder(self.target.device(), picture, count)?
             }
         };
         let is_empty = |slot: &DpbSlot| {
@@ -267,7 +309,12 @@ impl<S: CodecStream> CodecSteps<S> {
             return Err(DecodeError::InvalidStream("an empty slot is shown".to_owned()).into());
         };
         let picture = if is_wanted(timestamp) {
-            Some(S::start_readback(decoder, slot)?)
+            Some(match &self.target {
+                Target::MainMemory(_) => {
+                    DecodedPicture::InMainMemory(S::start_readback(decoder, slot)?)
+                }
+                Target::Gpu(queue) => DecodedPicture::OnGpu(S::copy_on_gpu(decoder, slot, queue)?),
+            })
         } else {
             None
         };
@@ -341,6 +388,14 @@ impl CodecStream for H264Stream {
     fn start_readback(decoder: &mut H264Decoder, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
         decoder.start_readback(slot)
     }
+
+    fn copy_on_gpu(
+        decoder: &mut H264Decoder,
+        slot: DpbSlot,
+        queue: &ComputeQueue,
+    ) -> Result<GpuPicture, GpuError> {
+        decoder.copy_on_gpu(slot, queue)
+    }
 }
 
 impl CodecStream for HevcStream {
@@ -404,6 +459,14 @@ impl CodecStream for HevcStream {
     fn start_readback(decoder: &mut HevcDecoder, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
         decoder.start_readback(slot)
     }
+
+    fn copy_on_gpu(
+        decoder: &mut HevcDecoder,
+        slot: DpbSlot,
+        queue: &ComputeQueue,
+    ) -> Result<GpuPicture, GpuError> {
+        decoder.copy_on_gpu(slot, queue)
+    }
 }
 
 impl CodecStream for Av1Stream {
@@ -466,6 +529,14 @@ impl CodecStream for Av1Stream {
     fn start_readback(decoder: &mut Av1Decoder, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
         decoder.start_readback(slot)
     }
+
+    fn copy_on_gpu(
+        decoder: &mut Av1Decoder,
+        slot: DpbSlot,
+        queue: &ComputeQueue,
+    ) -> Result<GpuPicture, GpuError> {
+        decoder.copy_on_gpu(slot, queue)
+    }
 }
 
 impl CodecStream for Vp9Stream {
@@ -523,5 +594,13 @@ impl CodecStream for Vp9Stream {
 
     fn start_readback(decoder: &mut Vp9Decoder, slot: DpbSlot) -> Result<PendingFrame, GpuError> {
         decoder.start_readback(slot)
+    }
+
+    fn copy_on_gpu(
+        decoder: &mut Vp9Decoder,
+        slot: DpbSlot,
+        queue: &ComputeQueue,
+    ) -> Result<GpuPicture, GpuError> {
+        decoder.copy_on_gpu(slot, queue)
     }
 }
