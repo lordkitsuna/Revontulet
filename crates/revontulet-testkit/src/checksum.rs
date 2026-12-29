@@ -41,7 +41,9 @@ pub fn checksum(frame: &Frame) -> Result<u32> {
     Ok(crc_32(&bytes))
 }
 
-fn crc_32(bytes: &[u8]) -> u32 {
+/// The CRC-32 of some bytes, as FFmpeg's `framehash` makes it.
+#[must_use]
+pub fn crc_32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for &byte in bytes {
         crc ^= u32::from(byte);

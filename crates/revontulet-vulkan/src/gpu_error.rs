@@ -1,0 +1,58 @@
+//! `GpuError`: why decoding on the GPU is not available or failed.
+
+use std::error::Error;
+use std::fmt;
+
+/// Why the GPU cannot decode, or the Vulkan call that failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GpuError {
+    /// The Vulkan loader library could not be opened.
+    NoLoader(String),
+    /// The loader implements an older Vulkan than this crate needs.
+    VersionTooOld { found: String, needed: String },
+    /// No device has a queue that decodes video.
+    NoVideoDevice,
+    /// No device decodes video, and a device's driver keeps it switched
+    /// off (`switch` says how to turn it on).
+    VideoSwitchedOff {
+        device: String,
+        switch: &'static str,
+    },
+    /// A Vulkan call failed.
+    Vulkan { call: &'static str, code: String },
+    /// The GPU was reset or removed: the device has to be opened again.
+    DeviceLost { call: &'static str },
+    /// The device cannot do what the video needs (a profile, a size, a
+    /// memory type).
+    NotSupported(String),
+    /// A picture handed to a decoder breaks what the stream state
+    /// guarantees (a bug in the caller).
+    InvalidPicture(String),
+}
+
+impl fmt::Display for GpuError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoLoader(reason) => write!(formatter, "no Vulkan loader: {reason}"),
+            Self::VersionTooOld { found, needed } => {
+                write!(
+                    formatter,
+                    "Vulkan {found} is older than the {needed} needed"
+                )
+            }
+            Self::NoVideoDevice => formatter.write_str("no Vulkan device decodes video"),
+            Self::VideoSwitchedOff { device, switch } => write!(
+                formatter,
+                "no Vulkan device decodes video: {device} has it switched off ({switch})"
+            ),
+            Self::Vulkan { call, code } => write!(formatter, "{call} failed: {code}"),
+            Self::DeviceLost { call } => write!(formatter, "{call} failed: the GPU was lost"),
+            Self::NotSupported(what) => write!(formatter, "not supported by the GPU: {what}"),
+            Self::InvalidPicture(why) => {
+                write!(formatter, "invalid picture for the GPU decoder: {why}")
+            }
+        }
+    }
+}
+
+impl Error for GpuError {}

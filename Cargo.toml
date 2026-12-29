@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Patched, and only until upstream has the fixes: see its FOXDEN.md.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,11 +13,16 @@ repository = "https://github.com/lordkitsuna/Revontulet"
 publish = false
 
 [workspace.dependencies]
+cros-codecs = { version = "0.0.6", default-features = false }
 loom = "0.7.3"
 revontulet-api = { path = "crates/revontulet-api" }
 revontulet-engine = { path = "crates/revontulet-engine" }
 revontulet-source = { path = "crates/revontulet-source" }
 revontulet-testkit = { path = "crates/revontulet-testkit" }
+vulkanalia = { version = "0.35.0", default-features = false, features = ["std", "libloading"] }
+
+[patch.crates-io]
+cros-codecs = { path = "vendor/cros-codecs" }
 
 [workspace.lints.rust]
 # "deny" only so that revontulet-vulkan can allow one module (ADR 0002). Every

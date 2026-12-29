@@ -1,0 +1,22 @@
+# Cut down from the published manifest: see FOXDEN.md.
+[package]
+edition = "2021"
+name = "cros-codecs"
+version = "0.0.6"
+authors = ["The ChromiumOS Authors"]
+description = "The bitstream parsers of cros-codecs"
+readme = "README.md"
+license = "BSD-3-Clause"
+repository = "https://github.com/chromeos/cros-codecs"
+publish = false
+
+[dependencies.log]
+version = "0"
+features = ["release_max_level_debug"]
+
+# Cargo does not cap the lints of path dependencies, and newer compilers flag
+# elided lifetimes that this 2021-edition code writes.
+[lints.rust]
+mismatched_lifetime_syntaxes = "allow"
+# A few helpers served only the removed parts.
+dead_code = "allow"

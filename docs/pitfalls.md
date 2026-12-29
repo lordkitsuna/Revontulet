@@ -1,0 +1,56 @@
+# Pitfalls
+
+What drivers, libraries and formats get wrong. The Vulkan and stream notes come
+from Foxden's `docs/pitfalls.md` (commit b0d540c).
+
+## Vulkan drivers
+
+- Mesa's ANV (Intel) hides Vulkan Video unless `ANV_DEBUG` names `video-decode`
+  (Mesa 26.3.1). Without it the device has no video extension and no video queue.
+  Mesa reads the variable once, when the driver loads. H.265 also needs the HuC
+  firmware. Mesa can be built without H.264 and H.265.
+- RADV (Mesa 26.3) decodes every inter frame of 10-bit VP9 (profile 2) wrong, in
+  FFmpeg's Vulkan decoder too. `driver_quirks` refuses it. Try again with newer
+  Mesa versions, using `vp9_profile2.ivf`.
+- RADV H.264: the output images are separate from the reference images, which
+  cannot be read back. Sizes 64x64 to 4096x4096. The decode queue cannot copy, so
+  copy on another queue.
+- VP9 needs the `videoDecodeVP9` device feature, not only its extension.
+- AV1: `LoopRestorationSize` is log2 of the unit size less 5. In samples, frames
+  decode wrong and some hang the video engine. CDEF secondary strengths go as
+  coded (3, not the specification's 4).
+- An unsupported profile answers `vkGetPhysicalDeviceVideoCapabilitiesKHR` with
+  `VK_ERROR_VIDEO_PROFILE_*_NOT_SUPPORTED_KHR` or `FORMAT_NOT_SUPPORTED`.
+- In `vkCmdBeginVideoCodingKHR` the picture being decoded has slot index -1. In
+  `vkCmdDecodeVideoKHR` its setup slot has the real index.
+- A loader without any driver answers `vkCreateInstance` with
+  `VK_ERROR_INCOMPATIBLE_DRIVER`.
+
+## vulkanalia
+
+- A pointer in a create info must point to something that outlives the call.
+  Looping over a `const` array copies each element, so its pointer dangles. Keep
+  such tables `static` and loop by reference.
+- Wrappers that return arrays of extensible structures give the driver
+  uninitialised memory. Call the raw command with `Default` structures.
+- `get_physical_device_queue_family_properties2` leaves `pNext` unset. Use the raw
+  command.
+- The `StdVideo*` structures have no `Default`. `StdZeroedExt::zeroed` makes them.
+
+## cros-codecs
+
+- `Nalu::next` takes the rest of the buffer as the last NAL unit, so streams want
+  whole units.
+- Its H.264 picture order count type 1 is wrong. `PictureOrder` follows 8-9.
+- It rejects H.264 types 17, 18 and 22 to 31, and H.265 types 48 to 63 (Dolby
+  Vision uses 62). The streams skip them first.
+- Its AV1 parser panics on several damaged OBUs. `Av1Stream` checks the framing
+  first. `ref_frame_sign_bias` starts at `LAST_FRAME`, unlike `order_hints`.
+- `h265::Sps::max_dpb_size` is the level's maximum, not what the stream needs.
+
+## Formats
+
+- Open GOPs: pictures shown before a keyframe may follow it in the file and need
+  the group before it. Starting at that keyframe, they cannot be decoded.
+- An AV1 sample in MP4 may leave out the sequence header, which is in `av1C`.
+- x264 at small sizes codes interlaced video as MBAFF frames.

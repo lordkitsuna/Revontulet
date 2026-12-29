@@ -5,10 +5,33 @@
 approved = [
     # Test only, for the engine (approved 2026-12-29).
     "loom",
+    # Vulkan bindings, for revontulet-vulkan (approved 2026-12-29).
+    "vulkanalia",
+    # Video header parsers, Foxden's patched copy in vendor/ (approved
+    # 2026-12-29).
+    "cros-codecs",
+    "patch:cros-codecs",
 ]
 
-# Uses of unsafe code per file.
+# Uses of unsafe code per file: the `vulkan` module of revontulet-vulkan and the
+# line that allows it (approved 2026-12-29, decision 0002).
 [unsafe.approved]
+"crates/revontulet-vulkan/src/lib.rs" = 1
+"crates/revontulet-vulkan/src/vulkan/av1_session_parameters.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/decode_limits.rs" = 3
+"crates/revontulet-vulkan/src/vulkan/decode_session.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/device_choice.rs" = 5
+"crates/revontulet-vulkan/src/vulkan/frame_readback.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/gpu_buffer.rs" = 8
+"crates/revontulet-vulkan/src/vulkan/gpu_image.rs" = 5
+"crates/revontulet-vulkan/src/vulkan/gpu_memory.rs" = 1
+"crates/revontulet-vulkan/src/vulkan/h265_session_parameters.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/one_time_commands.rs" = 8
+"crates/revontulet-vulkan/src/vulkan/session_parameters.rs" = 2
+"crates/revontulet-vulkan/src/vulkan/std_zeroed.rs" = 52
+"crates/revontulet-vulkan/src/vulkan/video_device.rs" = 6
+"crates/revontulet-vulkan/src/vulkan/video_session.rs" = 5
+"crates/revontulet-vulkan/src/vulkan/vulkan_instance.rs" = 4
 
 # Shared lints this project sets differently.
 [lints.unsafe_code]

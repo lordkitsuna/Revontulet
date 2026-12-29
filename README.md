@@ -21,4 +21,7 @@ No human has audited it yet.
 
 ## Licence
 
-GPL-3.0-or-later. See `LICENSE`.
+GPL-3.0-or-later, except `crates/revontulet-vulkan` and `testdata/streams`: they
+come from Foxden, which is GPL-3.0-only. The program as a whole is therefore
+GPL-3.0-only for now. See `LICENSE`. `vendor/cros-codecs` has its own licence
+(BSD-3-Clause).

@@ -127,4 +127,10 @@ runs them in Docker.
 - Decoder output is compared with FFmpeg's software decode, frame by frame.
 - Tests use generated clips or those in `testdata/video`, never your own media.
   `scripts/gen-test-clips.py` makes those clips and their checksums. The tests
-  need `ffmpeg` and `ffprobe` 6 or newer.
+  need `ffmpeg` and `ffprobe` 6 or newer. `testdata/streams` holds Foxden's bare
+  streams, for the decoders alone.
+- Tests that need a GPU are skipped without one. Set `REVONTULET_REQUIRE_GPU=1`
+  on a machine that has one. Run them there after any change to
+  `revontulet-vulkan`.
+- `docs/pitfalls.md` lists what drivers and libraries get wrong. Read it before
+  changing a decoder, and add to it.
