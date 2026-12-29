@@ -48,6 +48,13 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   first. `ref_frame_sign_bias` starts at `LAST_FRAME`, unlike `order_hints`.
 - `h265::Sps::max_dpb_size` is the level's maximum, not what the stream needs.
 
+## FFmpeg's software decoders
+
+- HEVC with 16-pixel coding tree blocks, deblocking and SAO: some frames have
+  wrong chroma in FFmpeg 7.1 and 8.1, at every CPU level. They do not match the
+  hashes x265 writes (`hash=1`). FFmpeg 9.1 is right. A decoder that differs from
+  FFmpeg only there is not at fault.
+
 ## Formats
 
 - Open GOPs: pictures shown before a keyframe may follow it in the file and need
