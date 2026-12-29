@@ -104,6 +104,7 @@ replaces an old one and says so.
 | `revontulet-filters` | Built-in filters, using only the public API |
 | `revontulet` | What scripts import, plus Y4M output |
 | `plugins/nl-means` | A denoiser, using only the public API |
+| `plugins/smooth` | Classic smoothing filters, such as RemoveGrain |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
 Which crate may depend on which is in `scripts/check_layers.py`.

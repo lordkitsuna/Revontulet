@@ -22,6 +22,31 @@ of a fractal with noise, without dithering:
 - zimg also applies its kernel to planes that keep their size, so Mitchell's
   bicubic blurs them. `resize` and `convert` leave such planes alone.
 
+## The smoothing plugin
+
+`plugins/smooth` rebuilds filters known from VapourSynth. Licences of what it
+follows: RemoveGrain (WTFPL), FluxSmooth (public domain), TemporalMedian (ISC),
+TTempSmooth (GPL-3.0-or-later). `bilateral` and `median` follow the textbook.
+
+On 2026-12-29, on one frame of a pattern with noise in 8 bits:
+
+- `remove_grain`, all modes, and `median`: equal to FFmpeg 8.1's filters.
+- `repair`: equal to the original's plain C++ code, except for modes 20 and 23.
+  There that code and its SSE version disagree. `repair` does what the SSE
+  version does, which nearly everyone has used.
+- `bilateral`: equal to its formula in double precision. FFmpeg's is a fast
+  approximation and up to 9 steps away.
+
+Differences from the originals, on purpose:
+
+- Filters over time use the current frame where one is missing at the ends of a
+  clip. The original of `temporal_median` leaves such frames unfiltered, and
+  TTempSmooth repeats the first or last one.
+- Mode 2 of `vertical_cleaner` also works on the two rows at the top and bottom.
+- In floats, TTempSmooth's thresholds are 1/256 for each step, here 1/255.
+- They look at most 6 frames to each side, because a shader reads 14 pictures.
+- TTempSmooth's guide clip and scene detection are missing.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).
@@ -70,6 +95,20 @@ milliseconds per frame:
 | `convert` to the matrix of BT.601 | 3.1 | 2.9 |
 | `convert` to BT.2020 through light, 10 bits | 7.6 | 3.0 |
 | `crop`, 16 bits, `nl_means`, `resize`, 10 bits | 35.6 | 12.4 |
+
+The same with the smoothing plugin:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 3.6 | 3.1 |
+| `remove_grain`, mode 2 | 11 | 3.0 |
+| `temporal_median(1)`, then `repair`, mode 6 | 10 | 3.9 |
+| `flux_smooth(7, 7)` | 6.4 | 2.9 |
+| `temporal_median(2)` | 8.4 | 3.4 |
+| `temporal_smooth`, default settings | 11 | 3.0 |
+| `median(2)` | 31 | 3.0 |
+| `median(7)` | 146 | 34 |
+| `bilateral(1.5, 5)` | 47 | 3.5 |
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24

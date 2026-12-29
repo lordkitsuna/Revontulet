@@ -1,0 +1,179 @@
+//! The trait that adds the filters to clips.
+
+use revontulet_api::Clip;
+use revontulet_api::Result;
+
+use crate::ClenseFrames;
+use crate::TemporalSmoothSettings;
+use crate::average_frames;
+use crate::bilateral;
+use crate::clense;
+use crate::flux_smooth;
+use crate::median;
+use crate::remove_grain;
+use crate::repair;
+use crate::temporal_median;
+use crate::temporal_smooth;
+use crate::vertical_cleaner;
+
+/// Adds the smoothing filters to [`Clip`].
+///
+/// - `modes` are the numbers known from the filters' originals, one for each
+///   plane. Planes without one take the last. 0 leaves a plane as it is.
+/// - Thresholds, and `range` of `bilateral`, are in steps of 8-bit video,
+///   whatever the sample format.
+/// - Filters over time use the current frame in place of one that does not
+///   exist or states other colours. They know nothing of scene changes.
+/// - Filters that would mix the rows of a frame known to be interlaced refuse
+///   it when rendering. `remove_grain` accepts it if every plane has one of the
+///   modes 0 and 13 to 16, which are made for fields.
+pub trait SmoothExt: Sized {
+    /// Holds each sample to what the eight around it allow. The outermost rows
+    /// and columns stay as they are.
+    ///
+    /// | Mode | Result |
+    /// |---|---|
+    /// | 1 | held between the least and the greatest neighbour |
+    /// | 2, 3, 4 | the same with the second, third and fourth of each |
+    /// | 5 | held between two opposite neighbours, those that change it least |
+    /// | 6, 7, 8 | the same, but prefers opposite neighbours that are alike, more with each mode |
+    /// | 9 | held between the two opposite neighbours most alike |
+    /// | 10 | the neighbour nearest in value |
+    /// | 11, 12 | a blur with weights 1 2 1 |
+    /// | 13, 14 | fills in even or odd rows, counted from 0, from those around, along edges |
+    /// | 15, 16 | the same, smoother |
+    /// | 17 | held to the range that all four pairs of opposite neighbours share, or to the gap if they share none |
+    /// | 18 | held between the two opposite neighbours whose further one is nearest |
+    /// | 19 | the mean of the neighbours |
+    /// | 20 | the mean of all nine |
+    /// | 21, 22 | held between the means of opposite neighbours, 22 rounding both up |
+    /// | 23, 24 | removes small edges and halos, 24 more carefully |
+    ///
+    /// # Errors
+    /// If a mode does not exist, or there are none or more than planes.
+    fn remove_grain(self, modes: &[u8]) -> Result<Clip>;
+
+    /// Limits how far this clip may differ from `reference`, to undo damage
+    /// done by a filter: give the filtered clip here and the original as
+    /// `reference`. The outermost rows and columns stay as they are.
+    ///
+    /// | Mode | Result |
+    /// |---|---|
+    /// | 1 to 4 | held like `remove_grain` does, to the nine samples of the reference |
+    /// | 5 to 9 | held like `remove_grain` does, with the middle one part of each pair |
+    /// | 10 | the nearest of the nine |
+    /// | 11 | the same as 1 |
+    /// | 12 to 18 | held to the range that modes 2, 3, 4, 5, 6, 17 and 18 of `remove_grain` find in the reference, and its middle sample |
+    /// | 19, 20 | as far from the reference as its nearest or second nearest neighbour is |
+    /// | 21 | the same with the pair of opposite neighbours that allows least |
+    /// | 22 to 24 | like 19 to 21, with this clip and the middle of the reference exchanged |
+    ///
+    /// # Errors
+    /// If a mode does not exist, there are none or more than planes, or the clips
+    /// differ in format, size or length. Also, when rendering, if they state different
+    /// colours or one is interlaced.
+    fn repair(self, reference: Clip, modes: &[u8]) -> Result<Clip>;
+
+    /// Removes thin horizontal lines and rests of combing: mode 1 is the median
+    /// of each sample and the ones above and below. Mode 2 is more careful and
+    /// looks at two on each side.
+    ///
+    /// # Errors
+    /// If a mode does not exist, or there are none or more than planes.
+    fn vertical_cleaner(self, modes: &[u8]) -> Result<Clip>;
+
+    /// Holds each sample to a range that two other frames give, against spots
+    /// that last one frame. [`ClenseFrames`] says which.
+    ///
+    /// # Errors
+    /// None at present.
+    fn clense(self, frames: ClenseFrames) -> Result<Clip>;
+
+    /// Smooths samples that are above those of the frames before and after, or
+    /// below both: it takes the mean with those of the two that differ by no
+    /// more than `temporal`. With `spatial`, neighbours in the same frame that
+    /// differ by no more than that are part of the mean, and the outermost rows
+    /// and columns stay as they are. 7 is a good start for both.
+    ///
+    /// # Errors
+    /// If a threshold is not from 0 to 255.
+    fn flux_smooth(self, temporal: f32, spatial: Option<f32>) -> Result<Clip>;
+
+    /// The median of each sample over up to `radius` frames before and after,
+    /// from 1 to 6.
+    ///
+    /// # Errors
+    /// If `radius` is something else.
+    fn temporal_median(self, radius: usize) -> Result<Clip>;
+
+    /// The mean over time of samples that stay alike. It stops at the first
+    /// frame that differs too much.
+    ///
+    /// # Errors
+    /// If a setting is out of its range.
+    fn temporal_smooth(self, settings: &TemporalSmoothSettings) -> Result<Clip>;
+
+    /// The mean over several frames. `weights` go from the earliest to the
+    /// latest, with the current frame in the middle, and need not add up to 1.
+    ///
+    /// # Errors
+    /// If their number is even or above 13, or they add up to 0 or nearly.
+    fn average_frames(self, weights: &[f32]) -> Result<Clip>;
+
+    /// The median of the square that reaches `radius` samples to each side,
+    /// from 1 to 7.
+    ///
+    /// # Errors
+    /// If `radius` is something else.
+    fn median(self, radius: usize) -> Result<Clip>;
+
+    /// Blurs while keeping edges. `spatial` is the strength of the blur in
+    /// samples, up to 6: the standard deviation of a bell curve. `range` is the
+    /// same for the differences that still count as alike.
+    ///
+    /// # Errors
+    /// If `spatial` is not from 0.1 to 6, or `range` not from 0.1 to 255.
+    fn bilateral(self, spatial: f32, range: f32) -> Result<Clip>;
+}
+
+impl SmoothExt for Clip {
+    fn remove_grain(self, modes: &[u8]) -> Result<Clip> {
+        remove_grain::remove_grain(self, modes)
+    }
+
+    fn repair(self, reference: Clip, modes: &[u8]) -> Result<Clip> {
+        repair::repair(self, reference, modes)
+    }
+
+    fn vertical_cleaner(self, modes: &[u8]) -> Result<Clip> {
+        vertical_cleaner::vertical_cleaner(self, modes)
+    }
+
+    fn clense(self, frames: ClenseFrames) -> Result<Clip> {
+        clense::clense(self, frames)
+    }
+
+    fn flux_smooth(self, temporal: f32, spatial: Option<f32>) -> Result<Clip> {
+        flux_smooth::flux_smooth(self, temporal, spatial)
+    }
+
+    fn temporal_median(self, radius: usize) -> Result<Clip> {
+        temporal_median::temporal_median(self, radius)
+    }
+
+    fn temporal_smooth(self, settings: &TemporalSmoothSettings) -> Result<Clip> {
+        temporal_smooth::temporal_smooth(self, settings)
+    }
+
+    fn average_frames(self, weights: &[f32]) -> Result<Clip> {
+        average_frames::average_frames(self, weights)
+    }
+
+    fn median(self, radius: usize) -> Result<Clip> {
+        median::median(self, radius)
+    }
+
+    fn bilateral(self, spatial: f32, range: f32) -> Result<Clip> {
+        bilateral::bilateral(self, spatial, range)
+    }
+}
