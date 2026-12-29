@@ -9,9 +9,10 @@ everything else with your FFmpeg (version 6 or newer). It renders filter graphs
 on all cores and writes Y4M. Built-in filters trim, splice, crop, resize, and
 convert bit depth and colours. `plugins/nl-means` is a denoiser,
 `plugins/smooth` has classic smoothing filters such as RemoveGrain,
-`plugins/sharpen` has CAS and aWarpSharp2, and `plugins/grain` adds grain and
-removes banding. All of them work on the GPU if there is one, and on the CPU
-otherwise.
+`plugins/sharpen` has CAS and aWarpSharp2, `plugins/grain` adds grain and removes
+banding, and `plugins/edges` finds edges and removes those between blocks. All of
+them work on the GPU if there is one, and on the CPU otherwise. Only the last step
+of `canny` always runs on the CPU.
 
 ## Development
 

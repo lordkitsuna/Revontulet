@@ -88,6 +88,29 @@ Differences from the originals, on purpose:
   pattern. Sample modes 5 to 7 and `keep_tv_range` are missing.
 - `grain_mask` measures the mean of the frame itself.
 
+## The edges plugin
+
+`plugins/edges` has `deblock`, after Deblock (GPL-2.0-or-later), and `edge_mask`
+and `canny`, after TCanny (GPL-3.0-or-later).
+
+On 2026-12-29, on a pattern with blocks and noise whose size is no multiple of 4,
+in 8 and 10 bits, compared with the originals' plain C++ code:
+
+- `deblock`: equal at three strengths.
+- `canny`: equal with all six operators it takes, but for one sample with Kroon,
+  where two slopes are nearly the same.
+- `edge_mask`: equal with five of the seven operators. With Sobel and Kroon, 6 of
+  57,000 samples are one step off.
+
+Differences from the originals, on purpose:
+
+- `blur` is in luma samples. TCanny also takes one for each direction and plane.
+- Following edges in `canny` runs on the CPU: an edge can wind through the whole
+  picture, and each sample depends on the one before.
+- `canny` treats slopes as equal if they differ by less than 1 in 100,000. In
+  TCanny rounding decides then whether an edge is one or two samples wide.
+- TCanny without edge detection, as a plain blur, is missing.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).
@@ -169,6 +192,15 @@ And with the grain plugin:
 | `add_grain`, on all planes | 3.1 | 2.8 |
 | the same with correlations of 0.5 and `luma_scaling` | 9.4 | 2.9 |
 | `deband`, default settings | 4.1 | 2.8 |
+
+And with the edges plugin, default settings:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 3.0 | 3.0 |
+| `deblock` | 30 | 3.1 |
+| `edge_mask` | 24 | 3.2 |
+| `canny`, from 8 to 1 | 39 | 4.5 |
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24
