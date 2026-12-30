@@ -1,11 +1,8 @@
 //! Making frames between others.
 //!
-//! The motion is known for the blocks of both frames, but not for those of the new one, which
-//! things pass halfway. So each block of the new frame tries the vectors of the blocks around
-//! it, from both frames. It takes the one along which both frames are most alike. Then blocks try
-//! the vectors of their neighbours, a few times over, so that they agree with each other.
+//! Vectors are chosen for the moment of the new frame. Along them the blocks of both others are
+//! moved to it and mixed.
 
-mod candidates;
 mod interpolated;
 mod settings;
 mod shaders;

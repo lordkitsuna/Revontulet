@@ -10,9 +10,12 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
+use revontulet_motion::BlurSettings;
 use revontulet_motion::CompensateSettings;
 use revontulet_motion::DegrainSettings;
 use revontulet_motion::InterpolateSettings;
+use revontulet_motion::MaskKind;
+use revontulet_motion::MaskSettings;
 use revontulet_motion::MotionExt;
 use revontulet_motion::NewRate;
 use revontulet_motion::Precision;
@@ -696,4 +699,336 @@ fn samples_stay_within_their_bits() {
         let most = frame.rows::<u16>(0).expect("16 bits").flatten().max();
         assert_eq!(most, Some(&1023), "{n}");
     }
+}
+
+fn mask(kind: MaskKind, change: impl FnOnce(&mut MaskSettings)) -> MaskSettings {
+    let mut settings = MaskSettings::default();
+    settings.kind = kind;
+    change(&mut settings);
+    settings
+}
+
+/// The mean of a mask away from the edges, from 0 to 1.
+fn brightness(frame: &Frame, edge: usize) -> f32 {
+    let rows: Vec<_> = frame.rows::<u8>(0).expect("8 bits").collect();
+    let rows = rows[edge..rows.len() - edge].iter();
+    let inner = rows.flat_map(|row| &row[edge..row.len() - edge]);
+    let (count, sum) = inner.fold((0.0, 0.0), |(count, sum), &sample| {
+        (count + 1.0, sum + f32::from(sample))
+    });
+    sum / count / 255.0
+}
+
+#[test]
+fn a_mask_shows_how_far_things_move() {
+    let clip = moving(grey(192, 128), 3, 0.0);
+    let motion = clip
+        .clone()
+        .find_motion(&SearchSettings::default())
+        .expect("valid");
+    let length = (RIGHT as f32).hypot(DOWN as f32);
+    for (settings, expected) in [
+        (mask(MaskKind::Length(2.0 * length), |_| {}), 0.5),
+        (mask(MaskKind::Length(0.5 * length), |_| {}), 1.0),
+        (
+            mask(MaskKind::Length(2.0 * length), |settings| {
+                settings.gamma = 2.0
+            }),
+            0.25,
+        ),
+        (mask(MaskKind::Difference(1000.0), |_| {}), 0.0),
+        (mask(MaskKind::Covered(1.0), |_| {}), 0.0),
+        (mask(MaskKind::OtherScene, |_| {}), 0.0),
+    ] {
+        let made = clip.clone().motion_mask(&motion, &settings).expect("valid");
+        let found = brightness(&render(&made, 1), 40);
+        assert!((found - expected).abs() < 0.01, "{settings:?}: {found}");
+        // There is no frame before the first one.
+        let missing = if settings.kind == MaskKind::OtherScene {
+            1.0
+        } else {
+            0.0
+        };
+        assert_eq!(brightness(&render(&made, 0), 0), missing);
+        revontulet_testkit::check_gpu(&made, 1.0);
+    }
+    let settings = mask(MaskKind::Length(1.0), |settings| settings.other_scene = 0.4);
+    let made = clip.motion_mask(&motion, &settings).expect("valid");
+    assert_eq!(brightness(&render(&made, 0), 0), 0.4);
+}
+
+/// The right half moves over the left one, or away from it.
+#[test]
+fn a_mask_shows_what_gets_covered() {
+    let halves = |way: isize| {
+        let info = ClipInfo::try_new(grey(192, 128), 3).expect("a valid clip");
+        revontulet_testkit::painted_clip(info, FrameProperties::default(), move |at| {
+            let (x, y, frame) = (at.x as isize, at.y as isize, at.frame as isize);
+            let is_right = x >= 96 + way * 8 * frame;
+            spots(
+                if is_right {
+                    x - way * 8 * frame
+                } else {
+                    x + 5000
+                },
+                y,
+            )
+        })
+    };
+    // Back in time, what moves away comes closer.
+    for (way, offset, expected) in [(-1, 1, true), (1, 1, false), (-1, -1, false), (1, -1, true)] {
+        let clip = halves(way);
+        let motion = clip
+            .clone()
+            .find_motion(&SearchSettings::default())
+            .expect("valid");
+        let settings = mask(MaskKind::Covered(1.0), |settings| settings.offset = offset);
+        let made = clip.motion_mask(&motion, &settings).expect("valid");
+        let frame = render(&made, 1);
+        let row = frame.rows::<u8>(0).expect("8 bits").nth(64).expect("a row");
+        let border = (96 + way * 8) as usize;
+        let most = row[border - 16..border + 16].iter().max().expect("samples");
+        assert_eq!(*most > 200, expected, "{way}, {offset}: {most}");
+        assert_eq!(row[20..60].iter().max(), Some(&0));
+        revontulet_testkit::check_gpu(&made, 1.0);
+    }
+}
+
+#[test]
+fn the_gpu_makes_the_same_masks_and_blur() {
+    let cases = [
+        (SampleFormat::U16, PlaneLayout::Yuv444, 4, 2),
+        (SampleFormat::F32, PlaneLayout::Yuv420, 8, 0),
+        (SampleFormat::U10, PlaneLayout::Grey, 32, 16),
+        (SampleFormat::U12, PlaneLayout::Yuv422, 16, 6),
+        (SampleFormat::U8, PlaneLayout::Yuv420, 8, 4),
+    ];
+    for (sample, layout, block_size, overlap) in cases {
+        let clip = moving(FrameShape::new(sample, layout, 87, 59), 3, 12.0);
+        let settings = search(|settings| {
+            settings.block_size = block_size;
+            settings.overlap = overlap;
+        });
+        let motion = clip.clone().find_motion(&settings).expect("valid");
+        let step = sample
+            .max_value()
+            .map_or(1e-5, |most| (f32::from(most) + 1.0) / 256.0);
+        for kind in [
+            MaskKind::Length(20.0),
+            MaskKind::Difference(900.0),
+            MaskKind::Covered(1.25),
+        ] {
+            let settings = mask(kind, |settings| settings.gamma = 0.7);
+            let made = clip.clone().motion_mask(&motion, &settings).expect("valid");
+            // A power is less exact on GPUs.
+            revontulet_testkit::check_gpu(&made, step.max(1e-4));
+        }
+        for (shutter, step) in [(0.5, 1.0), (2.0, 0.25), (1.3, 3.0)] {
+            let mut settings = BlurSettings::default();
+            settings.shutter = shutter;
+            settings.step = step;
+            let made = clip.clone().motion_blur(&motion, &settings).expect("valid");
+            let tolerance = if sample == SampleFormat::F32 {
+                1e-5
+            } else {
+                1.0
+            };
+            revontulet_testkit::check_gpu(&made, tolerance);
+        }
+    }
+}
+
+/// Stripes that move by 8 samples. An open shutter shows the mean along those.
+#[test]
+fn blur_is_the_mean_along_the_way() {
+    let info = ClipInfo::try_new(
+        FrameShape::new(SampleFormat::F32, PlaneLayout::Grey, 192, 96),
+        3,
+    );
+    let info = info.expect("a valid clip");
+    let paint = |x: f32, y: f32| 0.5 + 0.3 * (x * 0.11).sin() + 0.1 * (y * 0.2 + x * 0.013).cos();
+    let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), move |at| {
+        paint(at.x as f32 - 8.0 * at.frame as f32, at.y as f32)
+    });
+    let motion = clip
+        .clone()
+        .find_motion(&SearchSettings::default())
+        .expect("valid");
+    for (shutter, ways) in [(1.0, 4), (0.5, 2), (2.0, 8)] {
+        let mut settings = BlurSettings::default();
+        settings.shutter = shutter;
+        let made = clip.clone().motion_blur(&motion, &settings).expect("valid");
+        let frame = render(&made, 1);
+        for (y, row) in frame
+            .rows::<f32>(0)
+            .expect("floats")
+            .enumerate()
+            .skip(30)
+            .take(36)
+        {
+            for (x, found) in row.iter().enumerate().skip(40).take(110) {
+                let reads = (-ways..=ways).map(|at| paint((x as i32 - 8 + at) as f32, y as f32));
+                let expected = reads.sum::<f32>() / (2 * ways + 1) as f32;
+                assert!(
+                    (found - expected).abs() < 0.004,
+                    "{shutter}, {x}, {y}: {found}, {expected}"
+                );
+            }
+        }
+        // Without a frame on both sides it stays as it is.
+        assert_eq!(
+            distance_of::<f32>(&render(&made, 0), &render(&clip, 0), 0, 0),
+            0.0
+        );
+        assert_eq!(
+            distance_of::<f32>(&render(&made, 2), &render(&clip, 2), 0, 0),
+            0.0
+        );
+    }
+    let mut settings = BlurSettings::default();
+    settings.shutter = 0.0;
+    let made = clip.clone().motion_blur(&motion, &settings).expect("valid");
+    assert_eq!(
+        distance_of::<f32>(&render(&made, 1), &render(&clip, 1), 0, 0),
+        0.0
+    );
+}
+
+#[test]
+fn masks_and_blur_refuse_what_they_cannot_do() {
+    let clip = moving(grey(64, 48), 2, 0.0);
+    let motion = clip
+        .clone()
+        .find_motion(&SearchSettings::default())
+        .expect("valid");
+    for (settings, part) in [
+        (mask(MaskKind::Length(0.0), |_| {}), "kind"),
+        (mask(MaskKind::Covered(f32::NAN), |_| {}), "kind"),
+        (
+            mask(MaskKind::OtherScene, |settings| settings.gamma = 0.0),
+            "gamma",
+        ),
+        (
+            mask(MaskKind::OtherScene, |settings| settings.other_scene = 1.1),
+            "other_scene",
+        ),
+        (
+            mask(MaskKind::OtherScene, |settings| settings.offset = 2),
+            "offset",
+        ),
+    ] {
+        let error = clip
+            .clone()
+            .motion_mask(&motion, &settings)
+            .expect_err(part);
+        assert!(error.to_string().contains(part), "{error}");
+    }
+    for (shutter, step, part) in [
+        (2.1, 1.0, "shutter"),
+        (-0.1, 1.0, "shutter"),
+        (f32::NAN, 1.0, "shutter"),
+        (0.5, 0.2, "step"),
+        (0.5, 17.0, "step"),
+    ] {
+        let mut settings = BlurSettings::default();
+        settings.shutter = shutter;
+        settings.step = step;
+        let error = clip
+            .clone()
+            .motion_blur(&motion, &settings)
+            .expect_err(part);
+        assert!(error.to_string().contains(part), "{error}");
+    }
+    let other = moving(grey(66, 48), 2, 0.0);
+    assert!(
+        other
+            .clone()
+            .motion_mask(&motion, &MaskSettings::default())
+            .is_err()
+    );
+    assert!(
+        other
+            .motion_blur(&motion, &BlurSettings::default())
+            .is_err()
+    );
+}
+
+/// A bright square moves to the right by 16 samples from frame to frame.
+#[test]
+fn things_blur_over_what_is_around_them() {
+    let info = ClipInfo::try_new(grey(192, 128), 3).expect("a valid clip");
+    let is_inside = |x: isize, y: isize| (64..112).contains(&x) && (40..88).contains(&y);
+    let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), move |at| {
+        let (x, y) = (at.x as isize, at.y as isize);
+        let x_there = x - 16 * (at.frame as isize - 1);
+        if is_inside(x_there, y) {
+            170.0 + 0.3 * spots(x_there, y)
+        } else {
+            0.3 * spots(x + 5000, y)
+        }
+    });
+    let motion = clip
+        .clone()
+        .find_motion(&SearchSettings::default())
+        .expect("valid");
+    let mut settings = BlurSettings::default();
+    settings.shutter = 1.0;
+    let made = clip.motion_blur(&motion, &settings).expect("valid");
+    let frame = render(&made, 1);
+    let mean = |left: usize| {
+        let rows = frame.rows::<u8>(0).expect("8 bits").skip(56).take(16);
+        let samples = rows.flat_map(|row| &row[left..left + 4]);
+        samples.map(|&sample| f32::from(sample)).sum::<f32>() / 64.0
+    };
+    // While the shutter is open, the square goes from 8 samples before its place to 8 after.
+    let (dark, bright) = (mean(20), mean(86));
+    for (left, share) in [
+        (48, 0.0),
+        (58, 0.25),
+        (66, 0.75),
+        (106, 0.75),
+        (114, 0.25),
+        (124, 0.0),
+    ] {
+        let found = (mean(left) - dark) / (bright - dark);
+        assert!((found - share).abs() < 0.15, "{left}: {found}, {share}");
+    }
+    revontulet_testkit::check_gpu(&made, 1.0);
+}
+
+/// Changes that do not make it worse show here. If one is on purpose, take the new numbers.
+#[test]
+fn masks_and_blur_stay_as_they_are() {
+    let clip = moving(
+        FrameShape::new(SampleFormat::U8, PlaneLayout::Yuv420, 87, 59),
+        3,
+        12.0,
+    );
+    let motion = clip
+        .clone()
+        .find_motion(&SearchSettings::default())
+        .expect("valid");
+    let crc = |made: &Clip| {
+        let frame = render(made, 1);
+        let planes = 0..made.info().plane_count();
+        let rows = planes.flat_map(|plane| frame.rows::<u8>(plane).expect("8 bits"));
+        revontulet_testkit::crc_32(&rows.flatten().copied().collect::<Vec<u8>>())
+    };
+    let masks = [
+        MaskKind::Length(12.0),
+        MaskKind::Difference(700.0),
+        MaskKind::Covered(1.25),
+    ];
+    let mut found = Vec::new();
+    for kind in masks {
+        let settings = mask(kind, |_| {});
+        found.push(crc(&clip
+            .clone()
+            .motion_mask(&motion, &settings)
+            .expect("valid")));
+    }
+    let mut settings = BlurSettings::default();
+    settings.shutter = 1.5;
+    found.push(crc(&clip.motion_blur(&motion, &settings).expect("valid")));
+    assert_eq!(found, [0xa793_ec7c, 0x6760_6e3b, 0xd6a6_108f, 0x5f89_2bd1]);
 }

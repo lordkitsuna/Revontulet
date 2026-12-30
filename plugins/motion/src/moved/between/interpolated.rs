@@ -20,14 +20,14 @@ use revontulet_api::Requests;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 
+use super::super::choice::Choice;
+use super::super::choice::Chooser;
+use super::super::choice::Vectors;
+use super::super::choice::Way;
+use super::super::plane::Moved;
 use super::super::plane_rules::PlaneRules;
 use super::super::samples::Number;
 use super::super::settings::NO_LIMIT;
-use super::candidates;
-use super::candidates::Choice;
-use super::candidates::ROUNDS;
-use super::candidates::Vectors;
-use super::candidates::Way;
 use super::settings::InterpolateSettings;
 use super::shaders;
 use super::timing::Place;
@@ -36,7 +36,6 @@ use crate::Motion;
 use crate::blocks::Blocks;
 use crate::frames;
 use crate::search::levels::Level;
-use crate::search::shaders as search;
 
 pub(super) const NAME: &str = "interpolate";
 
@@ -62,10 +61,7 @@ struct Interpolated {
     timing: Timing,
     blocks: Blocks,
     planes: Vec<PlaneRules>,
-    prepared: GpuShader,
-    packed: GpuShader,
-    chosen: GpuShader,
-    agreed: GpuShader,
+    chooser: Chooser,
     moved: GpuShader,
 }
 
@@ -91,15 +87,8 @@ pub(crate) fn interpolate(
         reason: "it gives more frames than can be counted".to_owned(),
     })?;
     info.frame_rate = info.frame_rate.and_then(|rate| timing.rate(rate));
-    let vectors = |offset| {
-        let mut fields = motion.fields.iter();
-        let field = fields.find(|field| field.offset == offset);
-        field
-            .expect("motion is known for the nearest frames")
-            .vectors
-            .clone()
-    };
-    let inputs = vec![clip, vectors(1), vectors(-1)];
+    let [forward, back] = [1, -1].map(|offset| motion.field(offset, NAME));
+    let inputs = vec![clip, forward?.vectors.clone(), back?.vectors.clone()];
     let planes = 0..info.plane_count();
     let filter = Interpolated {
         planes: planes
@@ -108,10 +97,7 @@ pub(crate) fn interpolate(
         frame_count,
         frame_rate,
         timing,
-        prepared: search::prepared(info.sample),
-        packed: search::packed(&motion.blocks, search::WHOLE),
-        chosen: shaders::chosen(&motion.blocks),
-        agreed: shaders::agreed(&motion.blocks),
+        chooser: Chooser::new(&motion.blocks, info.sample, info.width, info.height),
         moved: shaders::moved(),
         blocks: motion.blocks.clone(),
         info,
@@ -155,16 +141,29 @@ impl Interpolated {
         let choice = Choice {
             blocks: &self.blocks,
             levels: [Level::first(before)?, Level::first(after)?],
-            place,
+            steps: place.steps(),
         };
         let chosen = choice.vectors(vectors);
-        let [to_before, to_after] = candidates::moved(&chosen, place);
+        let [to_before, to_after] = moved(&chosen, place);
         for rules in &self.planes {
             let others = [(before, to_before.as_slice()), (after, to_after.as_slice())];
             rules.render::<T>(before, &others, output)?;
         }
         Ok(())
     }
+}
+
+/// Where the blocks of the new frame are in both others, and how much each counts.
+fn moved(chosen: &[[i32; 2]], place: Place) -> [Vec<Moved>; 2] {
+    let share = place.share();
+    [(-share, 1.0 - share), (1.0 - share, share)].map(|(length, share)| {
+        let moved = chosen.iter().map(|vector| Moved {
+            right: vector[0] as f32 * length,
+            down: vector[1] as f32 * length,
+            share,
+        });
+        moved.collect()
+    })
 }
 
 impl Filter for Interpolated {
@@ -252,36 +251,14 @@ impl GpuFilter for Interpolated {
         let forward = inputs.get(FORWARD, place.before)?;
         let back = inputs.get(BACK, after_number)?;
         let mut work = GpuWork::new(properties);
-        let (width, height) = (self.info.width, self.info.height);
-        let [packed_width, packed_height] = search::packed_size(&self.blocks, width, height);
-        let levels = [&before, &after].map(|frame| {
-            let level = work.scratch(width, height);
-            work.run(GpuPass::new(&self.prepared, &level).read(&frame.plane(0)));
-            let packed = work.vector_scratch(packed_width, packed_height);
-            work.run(GpuPass::new(&self.packed, &packed).read(&level));
-            packed
-        });
-        let picture =
-            |work: &mut GpuWork| work.vector_scratch(self.blocks.across, self.blocks.down);
-        let mut chosen = picture(&mut work);
-        let pass = GpuPass::new(&self.chosen, &chosen)
-            .read(&levels[0])
-            .read(&levels[1])
-            .read(&forward.plane(0))
-            .read(&forward.plane(1))
-            .read(&back.plane(0))
-            .read(&back.plane(1));
-        let numbers = [place.steps() as f32, width as f32, height as f32];
-        work.run(numbers.into_iter().fold(pass, GpuPass::number));
-        for _ in 0..ROUNDS {
-            let agreed = picture(&mut work);
-            let pass = GpuPass::new(&self.agreed, &agreed)
-                .read(&levels[0])
-                .read(&levels[1])
-                .read(&chosen);
-            work.run(numbers.into_iter().fold(pass, GpuPass::number));
-            chosen = agreed;
-        }
+        let levels = [&before, &after].map(|frame| self.chooser.level(&mut work, frame));
+        let [from_before, from_after] = &levels;
+        let chosen = self.chooser.run(
+            &mut work,
+            [from_before, from_after],
+            [&forward, &back],
+            place.steps(),
+        );
         let share = place.share();
         let nearer = if place.is_nearer_to_next() { 1.0 } else { 0.0 };
         // How far the vectors lead, how much the frame counts, and how much with another scene.
@@ -290,7 +267,7 @@ impl GpuFilter for Interpolated {
             [1.0 - share, share, nearer],
         ];
         let [to_before, to_after] = ways.map(|numbers| {
-            let moved = picture(&mut work);
+            let moved = work.vector_scratch(self.blocks.across, self.blocks.down);
             let pass = GpuPass::new(&self.moved, &moved)
                 .read(&chosen)
                 .read(&forward.plane(2))

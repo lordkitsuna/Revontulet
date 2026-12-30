@@ -315,8 +315,8 @@ the system resets it.
 
 ## The motion plugin
 
-`plugins/motion` does what `Analyse`, `Degrain1` to `Degrain6` and `Compensate` of MVTools
-do. Its search is its own (decision 0020), and the filters after it follow vapoursynth-mvtools
+`plugins/motion` does what `Analyse`, `Degrain1` to `Degrain6`, `Compensate` and more of
+MVTools do. Its search is its own (decision 0020), and the filters after it follow vapoursynth-mvtools
 (GPL-2.0-or-later). `find_motion` gives the motion to and from up to six frames around each
 one, `degrain` removes noise with it, and `compensate` shows another frame with each block
 moved to its place. `Super` has no counterpart, as everything needed is made on the way.
@@ -358,8 +358,8 @@ Differences from the original:
 - There is one limit for all planes, and no `limitc`. What counts as another scene is a setting
   of the search. No motion is looked for between fields.
 - `compensate` always moves blocks all the way, and has no `time`.
-- Other filters of MVTools are missing: `Recalculate`, `Mask`, `SCDetection`, `Finest`,
-  `Flow`, `FlowBlur`, `FlowInter` and those for Depan.
+- Other filters of MVTools are missing: `Recalculate`, `Finest`, `Flow`, `FlowInter` and those
+  for Depan.
 
 `interpolate` changes the frame rate, as `FlowFPS` and `BlockFPS` do, and makes the frames in
 between. Its way is its own. Each block of the new frame tries the vectors of blocks around it,
@@ -397,6 +397,63 @@ Differences from the original:
 - There a float of the frame that is not shown can reach the new one on the GPU, if
   it is infinite, no number, or far beyond white.
 - There are no modes, and no `ml`.
+
+`motion_blur` blurs things along their motion, as `FlowBlur` does. Every sample becomes the mean
+of what passes it while the shutter is open. `shutter` is a share of the time from one frame to
+the next, so 1 is `blur=100`, and `step` takes the place of `prec`.
+
+For numbers, three of every four frames were taken out of the clips above, and those left were
+blurred with a shutter that is always open. This is how near they came to the mean of the real
+frames around them:
+
+| Measure | Not blurred | `FlowBlur` | `motion_blur` |
+|---|---|---|---|
+| SSIMULACRA2 (more is better) | -24.7 | -6.7 | 10.3 |
+| Butteraugli, 3-norm (less is better) | 16.9 | 11.9 | 9.8 |
+| XPSNR in dB (more is better) | 34.4 | 35.7 | 37.6 |
+| PSNR of the brightness in dB | 29.6 | 33.4 | 35.5 |
+
+Again the numbers are low because so much time is between those frames. Both used blocks of 8
+that share 4. `motion_blur` is ahead in each of the clips by each measure, but for Butteraugli
+in `old_town_cross`. The same clips also helped to choose between ways of doing it.
+
+Differences from the original:
+
+- Vectors are chosen as for `interpolate`, for the middle of the time that the shutter is open
+  before the frame, and for that after it. The original takes those of the frames before and
+  after as they are.
+- The time before the frame and that after it count the same. In the original, a sample that
+  something passes only in one of them gets too much of that.
+- `step` is the most that reads are apart. The original rounds their number down, so they can be
+  almost twice as far apart, and colours can stay sharp where the brightness is blurred. At most
+  64 samples are read each way.
+- Samples between others are on a straight line from one to the next.
+- RGB is refused.
+- A float that is no number, infinite or far beyond white spreads along the way. Next to an
+  infinite one, the CPU and the GPU can differ.
+
+`motion_mask` shows the motion as a grey picture in the format of the clip. In between the
+middles of blocks it changes evenly. It does what `Mask` and `SCDetection` do:
+
+| `MaskKind` | Original | What gives white by default there |
+|---|---|---|
+| `Length` | `kind=0` | 100 samples |
+| `Difference` | `kind=1` | 1600 over 64 samples, so 16 times `ml`, without colours |
+| `Covered` | `kind=2` | 1.25 of the way between blocks, so `ml` / 80 |
+| `OtherScene` | `SCDetection` | another scene |
+
+Differences from the original:
+
+- The kinds 3 to 5, which show the vectors themselves, are missing. So is `time`.
+- `Difference` is the mean over the samples of all planes. The original adds those of the
+  colours, but divides by the number of the first plane alone. So 4:2:0 needs 1067 for the same,
+  4:2:2 800 and 4:4:4 533.
+- `Covered` shows the blocks on both sides of a place where things come together. Which ones
+  the original shows depends on how far they move, and on whether its vectors are backward.
+- `SCDetection` writes frame properties, for which there are no fields here. So `OtherScene`
+  makes a mask: white if the frame at `offset` is of another scene.
+- It takes all sample formats. The original repeats its last column and row where it has no
+  blocks.
 
 ## The frequency plugin
 
@@ -654,6 +711,9 @@ And with the motion plugin, for one frame before and after unless it says otherw
 | the same, three frames before and after | - | 21 |
 | `find_motion` and `interpolate`, for each frame of twice as many | 84 | 6.1 |
 | the same, blocks of 16 that share 8 | 80 | 7.2 |
+| `find_motion` and `motion_blur` | 253 | 11 |
+| the same, blocks of 16 that share 8 | - | 13 |
+| `find_motion` and `motion_mask` | 37 | 4.9 |
 
 The times of `eedi2` were taken on their own. Then no filter took 5.3 ms on the GPU. Some
 hours before it was 3.9 ms, and `eedi2` took from 9 to 11.

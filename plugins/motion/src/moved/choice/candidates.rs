@@ -1,11 +1,8 @@
-//! Choosing vectors for the blocks of a new frame, on the CPU. All of it is in whole numbers, so
-//! that the GPU chooses the same.
+//! Choosing vectors on the CPU. All of it is in whole numbers, so that the GPU chooses the same.
 
 use revontulet_api::Frame;
 use revontulet_api::Result;
 
-use super::super::plane::Moved;
-use super::timing::Place;
 use crate::blocks::Blocks;
 use crate::motion::NOTHING_THERE;
 use crate::search::levels::Level;
@@ -41,7 +38,7 @@ const AROUND: [[isize; 2]; 8] = [
 ];
 
 /// Vectors in quarters of a sample, from the frame before to the one after.
-pub(super) struct Vectors {
+pub(crate) struct Vectors {
     right: Vec<i32>,
     down: Vec<i32>,
     /// Whether both frames show the same scene.
@@ -50,13 +47,13 @@ pub(super) struct Vectors {
 
 /// Which way vectors lead in time.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Way {
+pub(crate) enum Way {
     Forward,
     Back,
 }
 
 impl Vectors {
-    pub(super) fn new(frame: &Frame, way: Way) -> Result<Self> {
+    pub(crate) fn new(frame: &Frame, way: Way) -> Result<Self> {
         let sign = if way == Way::Forward { 1.0 } else { -1.0 };
         let plane = |plane| -> Result<Vec<i32>> {
             let samples = frame.rows::<f32>(plane)?.flatten();
@@ -79,12 +76,13 @@ fn sample(level: &Level, x: i32, y: i32) -> i32 {
     (row(y) * (4 - down) + row(y + 1) * down + 8) >> 4
 }
 
-/// The search for the vectors of a new frame.
-pub(super) struct Choice<'frames> {
+/// The search for the vectors of a moment between two frames.
+pub(crate) struct Choice<'frames> {
     pub blocks: &'frames Blocks,
     /// The frame before and the one after.
     pub levels: [Level; 2],
-    pub place: Place,
+    /// How far the moment is on the way to the frame after, in steps of 1/1024.
+    pub steps: i32,
 }
 
 /// The block that a vector is looked for, and the best one yet.
@@ -97,7 +95,7 @@ struct Best {
 
 impl Choice<'_> {
     /// The vector of each block, from the frame before to the one after.
-    pub(super) fn vectors(&self, known: &[Vectors; 2]) -> Vec<[i32; 2]> {
+    pub(crate) fn vectors(&self, known: &[Vectors; 2]) -> Vec<[i32; 2]> {
         let mut chosen = self.for_each_block(|best| self.choose(best, known));
         for _ in 0..ROUNDS {
             chosen = self.for_each_block(|best| self.agree(best, &chosen));
@@ -189,7 +187,7 @@ impl Choice<'_> {
     /// How much both frames differ along a vector. It may stop adding up at `most`.
     fn difference(&self, [column, row]: [isize; 2], vector: [i32; 2], most: i32) -> i32 {
         let corner = [column, row].map(|at| (at * self.blocks.step as isize * 4) as i32);
-        let to_before = vector.map(|length| (length * self.place.steps() + 512) >> 10);
+        let to_before = vector.map(|length| (length * self.steps + 512) >> 10);
         let mut sum = 0;
         for y in 0..self.blocks.size as i32 {
             if sum >= most {
@@ -207,29 +205,14 @@ impl Choice<'_> {
     }
 }
 
-/// Where the blocks of the new frame are in both others, and how much each counts.
-pub(super) fn moved(chosen: &[[i32; 2]], place: Place) -> [Vec<Moved>; 2] {
-    let share = place.share();
-    [(-share, 1.0 - share), (1.0 - share, share)].map(|(length, share)| {
-        let moved = chosen.iter().map(|vector| Moved {
-            right: vector[0] as f32 * length,
-            down: vector[1] as f32 * length,
-            share,
-        });
-        moved.collect()
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use revontulet_api::ClipInfo;
     use revontulet_api::FrameProperties;
     use revontulet_api::FrameShape;
     use revontulet_api::PlaneLayout;
-    use revontulet_api::Rational;
     use revontulet_api::SampleFormat;
 
-    use super::super::timing::Timing;
     use super::*;
 
     /// Squares that move by 6 samples to the right.
@@ -248,9 +231,7 @@ mod tests {
         })
     }
 
-    fn halfway() -> Place {
-        Timing::new(Rational::new(2, 1)).place(1)
-    }
+    const HALFWAY: i32 = 512;
 
     /// No vectors, but for those `change` sets by the number of the block.
     fn known(blocks: &Blocks, change: impl Fn(usize) -> i32) -> [Vectors; 2] {
@@ -268,7 +249,7 @@ mod tests {
         let choice = Choice {
             blocks: &blocks,
             levels: moving(0),
-            place: halfway(),
+            steps: HALFWAY,
         };
         let (column, row) = (15, 7);
         for (distance, is_tried) in [(0, true), (1, true), (2, false), (3, true), (8, true)] {
@@ -293,7 +274,7 @@ mod tests {
         let choice = Choice {
             blocks: &blocks,
             levels: [Level::grey(32, 32), Level::grey(32, 32)],
-            place: halfway(),
+            steps: HALFWAY,
         };
         let agreed = |near: [[i32; 2]; 8]| {
             let mut chosen = vec![[0, 0]; blocks.across * blocks.down];
@@ -324,7 +305,7 @@ mod tests {
         let choice = Choice {
             blocks: &blocks,
             levels: moving(20),
-            place: halfway(),
+            steps: HALFWAY,
         };
         let known_ones = known(&blocks, |at| (at * 37 % 13) as i32 * 4 - 8);
         let vectors = choice.vectors(&known_ones);

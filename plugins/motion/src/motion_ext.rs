@@ -3,9 +3,11 @@
 use revontulet_api::Clip;
 use revontulet_api::Result;
 
+use crate::BlurSettings;
 use crate::CompensateSettings;
 use crate::DegrainSettings;
 use crate::InterpolateSettings;
+use crate::MaskSettings;
 use crate::Motion;
 use crate::SearchSettings;
 use crate::moved;
@@ -54,6 +56,23 @@ pub trait MotionExt: Sized {
     /// [`NewRate::Exactly`](crate::NewRate::Exactly) needs. If the clip is RGB, or `motion` is
     /// of a clip with another size or length. When rendering, if frames are interlaced.
     fn interpolate(self, motion: &Motion, settings: &InterpolateSettings) -> Result<Clip>;
+
+    /// Blurs things along their motion, as a shutter that stays open for longer does. A frame
+    /// stays as it is if the one before or after is not there, shows another scene, is
+    /// interlaced or states other colours.
+    ///
+    /// # Errors
+    /// If a setting is out of range, the clip is RGB, or `motion` is of a clip with another size
+    /// or length. When rendering, if the frame is interlaced, unless `shutter` is 0.
+    fn motion_blur(self, motion: &Motion, settings: &BlurSettings) -> Result<Clip>;
+
+    /// Shows the motion as a grey picture with the sample format of this clip, of which
+    /// nothing else is used.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or `motion` is of a clip with another size or length or
+    /// does not know the frame.
+    fn motion_mask(self, motion: &Motion, settings: &MaskSettings) -> Result<Clip>;
 }
 
 impl MotionExt for Clip {
@@ -71,5 +90,13 @@ impl MotionExt for Clip {
 
     fn interpolate(self, motion: &Motion, settings: &InterpolateSettings) -> Result<Clip> {
         moved::interpolate(self, motion, settings)
+    }
+
+    fn motion_blur(self, motion: &Motion, settings: &BlurSettings) -> Result<Clip> {
+        moved::motion_blur(self, motion, settings)
+    }
+
+    fn motion_mask(self, motion: &Motion, settings: &MaskSettings) -> Result<Clip> {
+        moved::motion_mask(self, motion, settings)
     }
 }

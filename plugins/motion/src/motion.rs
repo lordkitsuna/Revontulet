@@ -1,8 +1,20 @@
 //! What a search finds.
 
 use revontulet_api::Clip;
+#[cfg(test)]
+use revontulet_api::ClipInfo;
 use revontulet_api::Error;
+#[cfg(test)]
+use revontulet_api::FrameProperties;
+#[cfg(test)]
+use revontulet_api::FrameShape;
+#[cfg(test)]
+use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
+#[cfg(test)]
+use revontulet_api::SampleFormat;
+#[cfg(test)]
+use revontulet_testkit::Position;
 
 use crate::blocks::Blocks;
 
@@ -33,10 +45,53 @@ pub(crate) struct Field {
 pub(crate) const NOTHING_THERE: f32 = 1e6;
 
 impl Motion {
+    /// Motion to the frames before and after, as painted. The first number is the offset.
+    #[cfg(test)]
+    pub(crate) fn painted(
+        blocks: Blocks,
+        [width, height]: [usize; 2],
+        frame_count: usize,
+        paint: impl Fn(isize, Position) -> f32 + Clone + Send + Sync + 'static,
+    ) -> Self {
+        let format = SampleFormat::F32;
+        let shape = FrameShape::new(format, PlaneLayout::Rgb, blocks.across, blocks.down);
+        let info = ClipInfo::try_new(shape, frame_count).expect("a valid clip");
+        let fields = [-1, 1].map(|offset| {
+            let paint = paint.clone();
+            let paint = move |at: Position| paint(offset, at);
+            let properties = FrameProperties::default();
+            Field {
+                offset,
+                vectors: revontulet_testkit::painted_clip(info.clone(), properties, paint),
+            }
+        });
+        Self {
+            blocks,
+            width,
+            height,
+            frame_count,
+            fields: fields.into(),
+        }
+    }
+
     /// How many frames before and after each frame it knows.
     #[must_use]
     pub fn frames(&self) -> usize {
         self.fields.len() / 2
+    }
+
+    /// The motion to the frame that is `offset` later. Fails if it was not searched.
+    pub(crate) fn field(&self, offset: isize, filter: &'static str) -> Result<&Field> {
+        let mut fields = self.fields.iter();
+        let field = fields.find(|field| field.offset == offset);
+        field.ok_or_else(|| Error::InvalidArgument {
+            filter,
+            argument: "offset",
+            reason: format!(
+                "it is {offset}, but the motion is known for up to {} frames before and after",
+                self.frames()
+            ),
+        })
     }
 
     /// Fails if `clip` is not like the one that was searched.

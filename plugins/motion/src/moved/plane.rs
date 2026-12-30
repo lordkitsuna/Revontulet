@@ -1,4 +1,4 @@
-//! Adding moved blocks to a plane, on the CPU.
+//! Reading a plane between its samples and adding moved blocks to it, on the CPU.
 
 use revontulet_api::Frame;
 use revontulet_api::Result;
@@ -73,6 +73,20 @@ impl Plane {
     fn row(&self, y: isize) -> &[f32] {
         let y = y.clamp(0, self.height as isize - 1) as usize;
         &self.samples[y * self.width..][..self.width]
+    }
+
+    /// The value at a place that is `way` from the sample at `at`, straight between samples.
+    pub(super) fn between(&self, at: [usize; 2], way: [f32; 2]) -> f32 {
+        let whole = way.map(f32::floor);
+        let [right, down] = [way[0] - whole[0], way[1] - whole[1]];
+        let first = at[0] as isize + whole[0] as isize;
+        let last = self.width as isize - 1;
+        let mix = |y: isize| {
+            let row = self.row(at[1] as isize + whole[1] as isize + y);
+            let sample = |x: isize| row[x.clamp(0, last) as usize];
+            sample(first) + (sample(first + 1) - sample(first)) * right
+        };
+        mix(0) + (mix(1) - mix(0)) * down
     }
 
     /// Adds what the samples of `own` change by if they become those of `other`, for all
