@@ -150,8 +150,9 @@ impl Number for f32 {
 
 impl Centred {
     fn shift(&self, plane: usize, properties: &FrameProperties) -> Result<Shift> {
-        // As `resize` has it, in steps from the edge: luma samples are in the middle of theirs. Chroma samples
-        // cover two of those, and are on the first, between both, or on the second.
+        // In steps from the edge, as `resize` has it: luma samples are in the middle of theirs.
+        // Chroma samples cover two of those, and are on the first, between both, or on the
+        // second.
         const FIRST: f64 = 0.25;
         const MIDDLE: f64 = 0.5;
         const SECOND: f64 = 0.75;
