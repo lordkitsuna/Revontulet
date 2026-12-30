@@ -225,6 +225,57 @@ Differences from the originals, on purpose:
 TIVTC is the older version of the same idea. Its filters that write and read files of
 metrics in two passes are missing.
 
+## The doubling plugin
+
+`plugins/doubling` has filters that fill in every second row. `rows` says which: those
+of a picture of twice the height, one field of each frame, or the rows between those of
+each field of interlaced video.
+
+`sangnom` follows vapoursynth-sangnom (MIT). The original smooths each row of
+differences together with the smoothed row before. A GPU cannot do that, so here eight
+rows count, whose shares fall by 7/16 from one to the next. Tests hold it to pictures of
+the original's own C++ code. On those, a noisy edge, about 93 % of the samples made are
+equal in 8 bits, and 99 % with more. On other pictures it was 89 to 94 % in 8 bits. In the
+others another direction was as good but for a rounding step. The CPU
+and the GPU always choose the same one. Differences on purpose:
+
+- Beyond the right edge the last sample repeats. The original mixes in zeros there, if the
+  width is no multiple of 32, and always in the chroma of 4:2:0 and 4:2:2.
+- A point between samples that would be below 0 is 0. The original makes it the largest
+  number. Between pure black and white that is most of the samples.
+- `strength` is the original's `aa`, which can be any number here. For floats it is in
+  steps of 1/255, and not 1/256.
+
+`nnedi3` follows vapoursynth-nnedi3 (GPL-2.0-or-later), with the weights that all versions
+of nnedi3 share. Tests hold it to numbers of the original's own C++ code, without its
+faster approximations: for 16 mixes of settings, which have every window, every number of
+neurons and every prescreener. All are equal, or off by the last of 16 bits. Differences
+on purpose:
+
+- Weights are not rounded to 16-bit integers, and the exponential function is exact, as
+  with the original's `int16_prescreener` and `int16_predictor` off and `exp=2`. Where the
+  prescreener is just undecided, this can turn the choice for a sample. So can the GPU.
+- In 16 bits the original's newer prescreeners overflow at strong contrast, and take the
+  cubic guess where the network is needed. These do not.
+- All prescreeners also take floats.
+- The cubic guess can give the largest number, which the original keeps for itself.
+- `show_mask` and `combed_only` are missing.
+
+For both:
+
+- The field order comes from the frames or from `rows`, as in `bwdif`, and progressive
+  frames are not deinterlaced. Interlaced frames cannot be doubled: use `separate_fields`
+  first.
+- Doubling moves the picture up or down by a quarter of one of the clip's rows, as in the
+  originals. In 4:2:0 that also moves the colours a little against the luma, as planes are
+  doubled one by one.
+
+`sangnom` uses 64 bytes of the GPU's memory for each sample that it makes. With a window
+of 48 by 6, `nnedi3` takes 3 to 4 times as long on the Radeon as with 32 by 6: such a
+window no longer fits the registers. With both networks, 256 neurons and no prescreener
+that is 2.3 s per 1080p frame. A much slower GPU could then need so long for one plane that
+the system resets it.
+
 ## The frequency plugin
 
 `plugins/frequency` has `dfttest`, `bm3d` and `dct_filter`.
@@ -447,6 +498,19 @@ And with the fields plugin, for each frame of the output:
 Of five decoded frames, `decimate` gives four. `match_fields` takes about 2 ms of the
 GPU's time for each frame. The CPU only counts combs where it has to, and has many
 threads, so on this machine it is faster at undoing telecine if nothing else runs.
+
+And with the doubling plugin:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 3.3 | 3.3 |
+| `sangnom` for one field | 8.9 | 3.8 |
+| `sangnom` for twice the height | 29 | 6.7 |
+| `nnedi3` for one field | 8.8 | 4.3 |
+| the same with both networks | 16 | 6.6 |
+| the same without a prescreener | 98 | 9.3 |
+| `nnedi3` for twice the height | 14 | 6.6 |
+| the same with both networks, 256 neurons, 8 by 6 | 105 | 13 |
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24

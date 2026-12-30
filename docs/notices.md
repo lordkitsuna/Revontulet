@@ -16,6 +16,8 @@ licence file but without email addresses.
 | adaptivegrain | `grain_mask` | Copyright © 2021 kageru |
 | Descale | `descale` | Copyright © 2017-2022 Frechdachs |
 | VapourSynth-DCTFilter | `dct_filter` | Copyright (c) 2017 HolyWu |
+| vapoursynth-sangnom | `sangnom` | Copyright (c) 2013 Victor Efimov |
+| vapoursynth-sangnom | `sangnom` | Copyright (c) 2016 james1201 |
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -40,3 +42,11 @@ SOFTWARE.
 vapoursynth-awarpsharp2 (`warp_sharp`) and vapoursynth-temporalmedian
 (`temporal_median`) name this licence in their readme files. They have no copyright line
 and no copy of its text to keep.
+
+## The weights of nnedi3
+
+`plugins/doubling/data/nnedi3_weights.bin` holds the trained networks of nnedi3, by Kevin
+Stone. The file is the one in vapoursynth-nnedi3, znedi3 and VapourSynth-NNEDI3CL, byte for
+byte. Those are under the GPL, version 2 or later, and say nothing else about the file. Its
+SHA-256 checksum is
+`27f382430435bb7613deb1c52f3c79c300c9869812cfe29079432a9c82251d42`.

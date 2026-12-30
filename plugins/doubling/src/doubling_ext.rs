@@ -1,0 +1,38 @@
+//! The trait that adds the filters to clips.
+
+use revontulet_api::Clip;
+use revontulet_api::Result;
+
+use crate::Nnedi3Settings;
+use crate::SangnomSettings;
+use crate::nnedi3;
+use crate::sangnom;
+
+/// Adds the filters that fill in rows to [`Clip`].
+pub trait DoublingExt: Sized {
+    /// Fills in rows along the direction in which the rows above and below differ least,
+    /// out of nine. Fast, and known for smoothing jagged edges.
+    ///
+    /// # Errors
+    /// If a strength is out of range, the height does not fit what `rows` asks for, or
+    /// `rows` gives the order `Progressive`. When rendering, if frames are interlaced that
+    /// should become twice as high, or do not state an order that is needed.
+    fn sangnom(self, settings: &SangnomSettings) -> Result<Clip>;
+
+    /// Fills in rows with small neural networks. Slower, and the best at keeping fine detail
+    /// and straight edges.
+    ///
+    /// # Errors
+    /// As for [`sangnom`](Self::sangnom), but there are no strengths.
+    fn nnedi3(self, settings: &Nnedi3Settings) -> Result<Clip>;
+}
+
+impl DoublingExt for Clip {
+    fn sangnom(self, settings: &SangnomSettings) -> Result<Clip> {
+        sangnom::sangnom(self, settings)
+    }
+
+    fn nnedi3(self, settings: &Nnedi3Settings) -> Result<Clip> {
+        nnedi3::nnedi3(self, settings)
+    }
+}

@@ -111,6 +111,7 @@ replaces an old one and says so.
 | `plugins/descale` | Undoing an enlargement |
 | `plugins/colour` | Hue, saturation, tone mapping and Retinex |
 | `plugins/fields` | Deinterlacing and undoing telecine |
+| `plugins/doubling` | Filling in every second row along edges: SangNom and nnedi3 |
 | `plugins/frequency` | Removing noise by its frequencies |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 

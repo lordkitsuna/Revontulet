@@ -1,0 +1,176 @@
+//! The filter around each way to fill in rows.
+
+use revontulet_api::Clip;
+use revontulet_api::ClipInfo;
+use revontulet_api::Filter;
+use revontulet_api::Frame;
+use revontulet_api::FrameMut;
+use revontulet_api::GpuFilter;
+use revontulet_api::GpuInputs;
+use revontulet_api::GpuPass;
+use revontulet_api::GpuPicture;
+use revontulet_api::GpuShader;
+use revontulet_api::GpuWork;
+use revontulet_api::Inputs;
+use revontulet_api::RenderContext;
+use revontulet_api::Requests;
+use revontulet_api::Result;
+use revontulet_api::Sample;
+use revontulet_api::SampleFormat;
+
+use crate::Field;
+use crate::Rows;
+use crate::kept::Content;
+use crate::kept::Kept;
+use crate::plan::Plan;
+
+/// A way to fill in rows.
+pub(crate) trait Method: Send + Sync + 'static {
+    /// The name of the filter.
+    const NAME: &'static str;
+    /// The samples that it can calculate with.
+    type Pictures: Default;
+
+    /// Makes all missing rows, one after the other.
+    fn fill_bytes(&self, plane: usize, kept: &Kept<'_, u8>) -> Vec<u8>;
+    /// The same for more than 8 bits.
+    fn fill_words(&self, plane: usize, kept: &Kept<'_, u16>) -> Vec<u16>;
+    /// The same for floats.
+    fn fill_floats(&self, plane: usize, kept: &Kept<'_, f32>) -> Vec<f32>;
+
+    /// Adds the passes that make one plane of the output, all of its rows. `pictures` starts
+    /// empty for each frame, and is for what planes can share.
+    fn run(&self, work: &mut GpuWork, plane: usize, input: &Input, pictures: &mut Self::Pictures);
+}
+
+/// A plane on the GPU, to read with [`kept::text`](crate::kept::text).
+pub(crate) struct Input {
+    pub picture: GpuPicture,
+    pub field: Field,
+    /// Samples in a row, and how many rows are there.
+    pub size: (usize, usize),
+}
+
+struct Filled<M> {
+    plan: Plan,
+    method: M,
+    copy: GpuShader,
+}
+
+/// `method` gets what the output is.
+pub(crate) fn filled<M: Method>(
+    clip: Clip,
+    rows: &Rows,
+    method: impl FnOnce(&ClipInfo) -> M,
+) -> Result<Clip> {
+    let plan = Plan::try_new(M::NAME, clip.info(), rows)?;
+    let filter = Filled {
+        method: method(&plan.output),
+        plan,
+        copy: GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return plane(at); }")
+            .source("plane"),
+    };
+    Ok(Clip::from_filter(vec![clip], filter))
+}
+
+impl<M: Method> Filled<M> {
+    fn fill<T: Sample>(
+        &self,
+        input: &Frame,
+        field: Field,
+        output: &mut FrameMut,
+        fill: impl Fn(&M, usize, &Kept<'_, T>) -> Vec<T>,
+    ) -> Result<()> {
+        let content = if self.plan.is_doubled() {
+            Content::OneField
+        } else {
+            Content::BothFields
+        };
+        for plane in 0..self.plan.output.plane_count() {
+            if !self.plan.changes(plane) {
+                for (to, from) in output.rows_mut::<T>(plane)?.zip(input.rows::<T>(plane)?) {
+                    to.copy_from_slice(from);
+                }
+                continue;
+            }
+            let kept = Kept::read(input, plane, field, content)?;
+            let made = fill(&self.method, plane, &kept);
+            let mut made = made.chunks_exact(kept.rows[0].len());
+            let mut there = kept.rows.iter();
+            for (y, to) in output.rows_mut::<T>(plane)?.enumerate() {
+                let from = if y % 2 == field.first_row() {
+                    there.next().copied()
+                } else {
+                    made.next()
+                };
+                to.copy_from_slice(from.expect("both fields have as many rows"));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<M: Method> Filter for Filled<M> {
+    fn name(&self) -> &'static str {
+        M::NAME
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.plan.output
+    }
+
+    fn request(&self, n: usize, requests: &mut Requests) {
+        requests.frame(0, self.plan.origin(n));
+    }
+
+    fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
+        let input = inputs.get(0, self.plan.origin(n))?;
+        let task = self.plan.task(n, input.properties())?;
+        let Some(field) = task.kept else {
+            return Ok(input.with_properties(task.properties));
+        };
+        let mut output = context.new_frame();
+        *output.properties_mut() = task.properties;
+        match self.plan.output.sample {
+            SampleFormat::U8 => self.fill(input, field, &mut output, M::fill_bytes)?,
+            SampleFormat::F32 => self.fill(input, field, &mut output, M::fill_floats)?,
+            _ => self.fill(input, field, &mut output, M::fill_words)?,
+        }
+        Ok(output.finish())
+    }
+
+    fn gpu(&self) -> Option<&dyn GpuFilter> {
+        Some(self)
+    }
+}
+
+impl<M: Method> GpuFilter for Filled<M> {
+    fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
+        let frame = inputs.get(0, self.plan.origin(n))?;
+        let task = self.plan.task(n, frame.properties())?;
+        let Some(field) = task.kept else {
+            return Ok(GpuWork::same(&frame, task.properties));
+        };
+        let mut work = GpuWork::new(task.properties);
+        let mut pictures = M::Pictures::default();
+        for plane in 0..self.plan.output.plane_count() {
+            let picture = frame.plane(plane);
+            if self.plan.changes(plane) {
+                let size = self
+                    .plan
+                    .output
+                    .plane_size(plane)
+                    .expect("the plane exists");
+                let input = Input {
+                    picture,
+                    field,
+                    size: (size.width, size.height / 2),
+                };
+                self.method.run(&mut work, plane, &input, &mut pictures);
+            } else {
+                work.run(GpuPass::new(&self.copy, &GpuWork::output(plane)).read(&picture));
+            }
+        }
+        Ok(work)
+    }
+}
