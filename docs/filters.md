@@ -228,7 +228,7 @@ metrics in two passes are missing.
 ## The doubling plugin
 
 `plugins/doubling` has filters that fill in every second row. `rows` says which: those
-of a picture of twice the height, one field of each frame, or the rows between those of
+of a picture of twice the height or width, one field of each frame, or the rows between those of
 each field of interlaced video.
 
 `sangnom` follows vapoursynth-sangnom (MIT). The original smooths each row of
@@ -237,7 +237,7 @@ rows count, whose shares fall by 7/16 from one to the next. Tests hold it to pic
 the original's own C++ code. On those, a noisy edge, about 93 % of the samples made are
 equal in 8 bits, and 99 % with more. On other pictures it was 89 to 94 % in 8 bits. In the
 others another direction was as good but for a rounding step. The CPU
-and the GPU always choose the same one. Differences on purpose:
+and the GPU always choose the same one from the same picture. Differences on purpose:
 
 - Beyond the right edge the last sample repeats. The original mixes in zeros there, if the
   width is no multiple of 32, and always in the chroma of 4:2:0 and 4:2:2.
@@ -282,13 +282,28 @@ first four of these differences, and then all are equal. Differences on purpose:
 - Settings have upper limits, and clips can be smaller than 8 by 7 samples.
 - `map`, which shows the steps, is missing. Floats are refused, as in the original.
 
+`enlarge` makes a picture 2, 4 or 8 times as wide and as high with any of these three, as
+`edi_rpow2` and `nnedi3_resample` do for VapourSynth. No code of theirs is in it. Doubling
+alone moves the picture by half a new sample, so at the end Spline36 moves it back. Each
+plane goes back to its own place, for which frames in 4:2:0 have to state their chroma
+location. Tests hold the samples of an even slope to their places, away from the edges and for
+all six locations. In floats `sangnom` can take other directions on the GPU than on the CPU
+from 4 times on: tiny differences of the first doubling can decide in the next one.
+Differences from `nnedi3_resample`:
+
+- It only enlarges. For another size, or another format, use `resize` or `convert` after it.
+  That scales twice where the original scales once, which is a little softer.
+- It works in the clip's own format, and not always in 16 bits. In 8 bits each step rounds,
+  so convert to 16 bits first.
+- It has no `sigmoid` and no conversion to linear light.
+
 For all:
 
 - The field order comes from the frames or from `rows`, as in `bwdif`, and progressive
   frames are not deinterlaced. Interlaced frames cannot be doubled: use `separate_fields`
   first.
-- Doubling moves the picture up or down by a quarter of one of the clip's rows, as in the
-  originals. In 4:2:0 that also moves the colours a little against the luma, as planes are
+- Doubling on its own moves the picture up or down by a quarter of one of the clip's rows, as
+  in the originals, or left or right by a quarter of a column. In 4:2:0 that also moves the colours a little against the luma, as planes are
   doubled one by one.
 
 `sangnom` uses 64 bytes of the GPU's memory for each sample that it makes, and `eedi2` 40, or
@@ -536,6 +551,9 @@ And with the doubling plugin:
 | the same without a prescreener | 98 | 9.3 |
 | `nnedi3` for twice the height | 14 | 6.6 |
 | the same with both networks, 256 neurons, 8 by 6 | 105 | 13 |
+| `enlarge` to 2160p with `nnedi3` | 64 | 30 |
+| `enlarge` to 2160p with `eedi2` | 215 | 37 |
+| `enlarge` to 2160p with `sangnom` | 122 | 36 |
 
 The times of `eedi2` were taken on their own. Then no filter took 5.3 ms on the GPU. Some
 hours before it was 3.9 ms, and `eedi2` took from 9 to 11.

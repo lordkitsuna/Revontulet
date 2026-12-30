@@ -16,7 +16,7 @@ pub enum Field {
 ///
 /// Each field needs as many rows as the other in all planes that change. So the height has to
 /// be a multiple of 2, or of 4 in 4:2:0 unless only the first plane changes. For `Doubled` it
-/// only has to be even in 4:2:0.
+/// only has to be even in 4:2:0, and for `DoubledWidth` the width in 4:2:0 and 4:2:2.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Rows {
@@ -25,6 +25,9 @@ pub enum Rows {
     /// The picture is then not quite where it was: by a quarter of one of the clip's
     /// rows too high with `Top`, and too low with `Bottom`.
     Doubled(Field),
+    /// Makes frames of twice the width, as `Doubled` makes them twice as high. The clip's
+    /// columns become the columns 0, 2, 4 and so on with `Top`, and the others with `Bottom`.
+    DoubledWidth(Field),
     /// Keeps one field of each frame and makes the other one anew. This smooths jagged
     /// edges.
     Replaced {

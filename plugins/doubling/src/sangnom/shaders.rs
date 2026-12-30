@@ -10,13 +10,14 @@ use super::directions::Direction;
 use super::directions::Levels;
 use super::smoothed;
 use crate::kept;
+use crate::kept::Content;
 
 /// A picture holds four directions.
 pub(crate) const GROUPS: usize = DIRECTIONS.len().div_ceil(4);
 
 /// Writes how much rows differ in four directions, plus the same for the next row.
-pub(crate) fn differences(group: usize, is_doubled: bool, levels: &Levels) -> GpuShader {
-    let (kept, level) = (kept::text(is_doubled), levels.text());
+pub(crate) fn differences(group: usize, content: Content, levels: &Levels) -> GpuShader {
+    let (kept, level) = (kept::text(content), levels.text());
     let mut parts = [const { String::new() }; 4];
     for (part, direction) in parts.iter_mut().zip(DIRECTIONS.iter().skip(4 * group)) {
         *part = match direction {
@@ -102,8 +103,8 @@ fn listed(weights: &[i32]) -> String {
 }
 
 /// Takes the direction with the least difference.
-pub(crate) fn finish(is_doubled: bool, levels: &Levels, most: Option<u16>) -> GpuShader {
-    let (kept, pixel) = (kept::text(is_doubled), kept::FINISH);
+pub(crate) fn finish(content: Content, levels: &Levels, most: Option<u16>) -> GpuShader {
+    let (kept, pixel) = (kept::text(content), kept::finish(content));
     let mean = if most.is_none() {
         "(a + b) * 0.5"
     } else {

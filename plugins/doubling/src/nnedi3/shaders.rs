@@ -8,6 +8,7 @@ use super::predictor::Predictor;
 use super::prescreener::Kind;
 use super::prescreener::Prescreener;
 use crate::kept;
+use crate::kept::Content;
 
 /// Reads the rows that are there as [`Wide`](super::wide::Wide) has them.
 const MIRRORED: &str = "
@@ -20,8 +21,8 @@ fn mirrored(place: vec2<i32>) -> f32 {
 
 /// Writes four marks to a sample: 1 for each sample that needs the predictor, and 0 for the
 /// others.
-pub(crate) fn screen(is_doubled: bool, prescreener: &Prescreener) -> GpuShader {
-    let kept = kept::text(is_doubled);
+pub(crate) fn screen(content: Content, prescreener: &Prescreener) -> GpuShader {
+    let kept = kept::text(content);
     let kind = prescreener.kind();
     let (columns, left) = (kind.columns(), kind.left());
     let count = 4 * columns;
@@ -98,11 +99,11 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
 
 /// Makes the missing samples, and copies the others.
 pub(crate) fn finish(
-    is_doubled: bool,
+    content: Content,
     prescreener: Option<&Prescreener>,
     predictors: &[Predictor],
 ) -> GpuShader {
-    let (kept, pixel) = (kept::text(is_doubled), kept::FINISH);
+    let (kept, pixel) = (kept::text(content), kept::finish(content));
     let (columns, rows) = predictors[0].size();
     let (length, neurons) = (columns * rows, predictors[0].count());
     let networks = predictors.len();

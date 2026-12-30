@@ -20,10 +20,10 @@ use revontulet_api::GpuWork;
 use revontulet_api::Result;
 use revontulet_api::Sample;
 
-use crate::Rows;
 use crate::filled;
 use crate::filled::Input;
 use crate::filled::Method;
+use crate::kept::Content;
 use crate::kept::Kept;
 use predictor::Predictor;
 use prescreener::Prescreener;
@@ -63,7 +63,7 @@ struct Marks {
 }
 
 pub(crate) fn nnedi3(clip: Clip, settings: &Nnedi3Settings) -> Result<Clip> {
-    let is_doubled = matches!(settings.rows, Rows::Doubled(_));
+    let content = Content::of(&settings.rows);
     filled::filled(clip, &settings.rows, |output| {
         let most = output.sample.max_value();
         let prescreener = Prescreener::new(settings.prescreen, most);
@@ -71,8 +71,8 @@ pub(crate) fn nnedi3(clip: Clip, settings: &Nnedi3Settings) -> Result<Clip> {
         Nnedi3 {
             screen: prescreener
                 .as_ref()
-                .map(|prescreener| shaders::screen(is_doubled, prescreener)),
-            finish: shaders::finish(is_doubled, prescreener.as_ref(), &predictors),
+                .map(|prescreener| shaders::screen(content, prescreener)),
+            finish: shaders::finish(content, prescreener.as_ref(), &predictors),
             pack: shaders::pack(),
             prescreener,
             predictors,

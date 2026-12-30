@@ -25,6 +25,7 @@ use crate::Rows;
 use crate::filled;
 use crate::filled::Input;
 use crate::filled::Method;
+use crate::kept::Content;
 use crate::kept::Kept;
 use directions::DIRECTIONS;
 use directions::Exact;
@@ -74,18 +75,16 @@ pub(crate) fn sangnom(clip: Clip, settings: &SangnomSettings) -> Result<Clip> {
             reason: format!("one is {strength}, but they must be from 0 to 128"),
         });
     }
-    let is_doubled = matches!(settings.rows, Rows::Doubled(_));
+    let content = Content::of(&settings.rows);
     let strength = settings.strength;
     filled::filled(clip, &settings.rows, |output| {
         let levels = Levels::new(output.sample);
         Sangnom {
             limits: strength.map(|strength| levels.limit(strength)),
             most: output.sample.max_value().unwrap_or(u16::MAX),
-            differences: std::array::from_fn(|group| {
-                shaders::differences(group, is_doubled, &levels)
-            }),
+            differences: std::array::from_fn(|group| shaders::differences(group, content, &levels)),
             sums: [1, 2, 4].map(shaders::sum),
-            finish: shaders::finish(is_doubled, &levels, output.sample.max_value()),
+            finish: shaders::finish(content, &levels, output.sample.max_value()),
             levels,
         }
     })

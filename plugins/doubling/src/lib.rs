@@ -1,5 +1,5 @@
 //! Filters that fill in every second row of a picture along its edges, as a plugin for
-//! Revontulet. They double the height, deinterlace, and smooth jagged edges.
+//! Revontulet. They enlarge, deinterlace, and smooth jagged edges.
 //!
 //! ```
 //! use revontulet_api::Clip;
@@ -20,8 +20,10 @@
 
 #![forbid(unsafe_code)]
 
+mod centred;
 mod doubling_ext;
 mod eedi2;
+mod enlarged;
 mod filled;
 mod kept;
 mod nnedi3;
@@ -32,6 +34,8 @@ mod times;
 
 pub use doubling_ext::DoublingExt;
 pub use eedi2::Eedi2Settings;
+pub use enlarged::EnlargeSettings;
+pub use enlarged::Enlarger;
 pub use nnedi3::Neurons;
 pub use nnedi3::Nnedi3Settings;
 pub use nnedi3::Prescreen;

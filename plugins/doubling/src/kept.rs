@@ -5,6 +5,7 @@ use revontulet_api::Result;
 use revontulet_api::Sample;
 
 use crate::Field;
+use crate::Rows;
 
 /// What the rows of a frame are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +14,19 @@ pub(crate) enum Content {
     OneField,
     /// Also those to make anew.
     BothFields,
+    /// Only the columns that are there. Everything is turned here, so that the filters see
+    /// them as rows.
+    Columns,
+}
+
+impl Content {
+    pub(crate) fn of(rows: &Rows) -> Self {
+        match rows {
+            Rows::Doubled(_) => Self::OneField,
+            Rows::DoubledWidth(_) => Self::Columns,
+            _ => Self::BothFields,
+        }
+    }
 }
 
 /// The rows of a plane that are there. Each missing row is between two of them, except for
@@ -31,10 +45,10 @@ impl<'frame, T: Sample> Kept<'frame, T> {
         content: Content,
     ) -> Result<Self> {
         let rows = frame.rows::<T>(plane)?;
-        let rows = if content == Content::OneField {
-            rows.collect()
-        } else {
+        let rows = if content == Content::BothFields {
             rows.skip(field.first_row()).step_by(2).collect()
+        } else {
+            rows.collect()
         };
         Ok(Self { rows, field })
     }
@@ -48,15 +62,17 @@ impl<'frame, T: Sample> Kept<'frame, T> {
 ///
 /// The shader needs the source `plane` and the number `first_row`: see
 /// [`first_row`](Field::first_row).
-pub(crate) fn text(is_doubled: bool) -> &'static str {
-    if is_doubled {
-        "
+pub(crate) fn text(content: Content) -> &'static str {
+    match content {
+        Content::OneField => {
+            "
 fn kept_size() -> vec2<i32> { return plane_size(); }
 fn kept(at: vec2<i32>) -> f32 { return plane(at); }
 fn is_bottom() -> bool { return first_row() > 0.5; }
 "
-    } else {
-        "
+        }
+        Content::BothFields => {
+            "
 fn kept_size() -> vec2<i32> { return plane_size() / vec2(1, 2); }
 fn kept(at: vec2<i32>) -> f32 {
     let row = clamp(at.y, 0, kept_size().y - 1);
@@ -64,15 +80,33 @@ fn kept(at: vec2<i32>) -> f32 {
 }
 fn is_bottom() -> bool { return first_row() > 0.5; }
 "
+        }
+        Content::Columns => {
+            "
+fn kept_size() -> vec2<i32> { return plane_size().yx; }
+fn kept(at: vec2<i32>) -> f32 { return plane(at.yx); }
+fn is_bottom() -> bool { return first_row() > 0.5; }
+"
+        }
     }
 }
 
 /// The `pixel` of the shader that finishes a plane. The shader also needs a function `made`
 /// for the samples of the missing rows, which are counted on their own.
-pub(crate) const FINISH: &str = "
-fn pixel(at: vec2<i32>) -> f32 {
+pub(crate) fn finish(content: Content) -> String {
+    let turned = if content == Content::Columns {
+        "place.yx"
+    } else {
+        "place"
+    };
+    format!(
+        "
+fn pixel(place: vec2<i32>) -> f32 {{
+    let at = {turned};
     let from_row = vec2(at.x, at.y >> 1u);
-    if ((at.y & 1) == 1) == is_bottom() { return kept(from_row); }
+    if ((at.y & 1) == 1) == is_bottom() {{ return kept(from_row); }}
     return made(from_row);
+}}
+"
+    )
 }
-";

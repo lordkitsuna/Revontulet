@@ -26,10 +26,10 @@ use revontulet_api::Result;
 use revontulet_api::Sample;
 
 use crate::Field;
-use crate::Rows;
 use crate::filled;
 use crate::filled::Input;
 use crate::filled::Method;
+use crate::kept::Content;
 use crate::kept::Kept;
 use grid::Grid;
 use numbers::Numbers;
@@ -53,12 +53,17 @@ pub(crate) fn eedi2(clip: Clip, settings: &Eedi2Settings) -> Result<Clip> {
             reason: "it has floats, but only whole numbers work: convert it first".to_owned(),
         });
     };
-    let is_narrow = matches!(info.layout, PlaneLayout::Yuv420 | PlaneLayout::Yuv422);
-    let is_doubled = matches!(settings.rows, Rows::Doubled(_));
+    let content = Content::of(&settings.rows);
+    // Columns take the place of rows then, and those of 4:2:2 have all their samples.
+    let is_narrow = match info.layout {
+        PlaneLayout::Yuv420 => true,
+        PlaneLayout::Yuv422 => content != Content::Columns,
+        _ => false,
+    };
     let numbers = [false, is_narrow].map(|is_narrow| Numbers::new(settings, most, is_narrow));
     filled::filled(clip, &settings.rows, |_| Eedi2 {
         settings: settings.clone(),
-        shaders: Shaders::new(settings, &numbers[0], is_doubled),
+        shaders: Shaders::new(settings, &numbers[0], content),
         numbers,
     })
 }

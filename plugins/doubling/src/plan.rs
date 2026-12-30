@@ -9,6 +9,7 @@ use revontulet_api::Result;
 
 use crate::Field;
 use crate::Rows;
+use crate::kept::Content;
 use crate::times;
 use crate::times::Moment;
 
@@ -44,6 +45,17 @@ impl Plan {
             }
             // No overflow: the result is checked against the largest height.
             output.height = input.height.saturating_mul(2);
+            output.validate()?;
+        } else if let Rows::DoubledWidth(_) = rows {
+            let is_narrow = matches!(input.layout, PlaneLayout::Yuv420 | PlaneLayout::Yuv422);
+            if is_narrow && !input.width.is_multiple_of(2) {
+                let reason = format!(
+                    "its width is {}, which is odd in {:?}",
+                    input.width, input.layout
+                );
+                return Err(invalid("clip", reason));
+            }
+            output.width = input.width.saturating_mul(2);
             output.validate()?;
         } else {
             // The planes of 4:2:0 with half the height need an even one themselves.
@@ -81,8 +93,8 @@ impl Plan {
         })
     }
 
-    pub(crate) fn is_doubled(&self) -> bool {
-        matches!(self.rows, Rows::Doubled(_))
+    pub(crate) fn content(&self) -> Content {
+        Content::of(&self.rows)
     }
 
     /// Whether a plane changes at all.
@@ -111,7 +123,7 @@ impl Plan {
         properties.field_order = FieldOrder::Progressive;
         let kept = match self.rows {
             Rows::Replaced { kept, .. } => Some(kept),
-            Rows::Doubled(field) => {
+            Rows::Doubled(field) | Rows::DoubledWidth(field) => {
                 if matches!(
                     found.field_order,
                     FieldOrder::TopFirst | FieldOrder::BottomFirst

@@ -12,6 +12,7 @@ use super::numbers::LONGEST_GAP;
 use super::numbers::Numbers;
 use super::settings::Eedi2Settings;
 use crate::kept;
+use crate::kept::Content;
 
 pub(crate) struct Shaders {
     pub edges: GpuShader,
@@ -39,9 +40,9 @@ pub(crate) struct Shaders {
 
 impl Shaders {
     /// The reach may differ from plane to plane, so it is not taken from `numbers`.
-    pub(crate) fn new(settings: &Eedi2Settings, numbers: &Numbers, is_doubled: bool) -> Self {
+    pub(crate) fn new(settings: &Eedi2Settings, numbers: &Numbers, content: Content) -> Self {
         let basics = basics(numbers);
-        let kept = kept::text(is_doubled);
+        let kept = kept::text(content);
         let on_source = |text: &str| {
             GpuShader::new(format!("{basics}{kept}{SOURCE}{text}"))
                 .source("plane")
@@ -106,7 +107,7 @@ impl Shaders {
             slopes: GpuShader::new(format!("{basics}{SLOPES}")).vector_source("picture"),
             wide_blurred_rows: blur_of_picture(&WIDE_BLUR, "i32", "vec2(1, 0)"),
             wide_blurred_columns: blur_of_picture(&WIDE_BLUR, "i32", "vec2(0, 1)"),
-            finish: finish(settings, &format!("{basics}{kept}{SOURCE}")),
+            finish: finish(settings, &format!("{basics}{kept}{SOURCE}"), content),
         }
     }
 }
@@ -660,7 +661,7 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {
 ";
 
 /// Puts the rows together, and drops the directions that turn out wrong.
-fn finish(settings: &Eedi2Settings, basics: &str) -> GpuShader {
+fn finish(settings: &Eedi2Settings, basics: &str, content: Content) -> GpuShader {
     let changed = if settings.checks_directions {
         "
 fn has_changed(at: vec2<i32>, used: i32) -> bool {
@@ -693,7 +694,7 @@ fn is_corner(at: vec2<i32>) -> bool {{
     } else {
         "fn is_corner(at: vec2<i32>) -> bool { return false; }".to_owned()
     };
-    let pixel = kept::FINISH;
+    let pixel = kept::finish(content);
     let text = format!(
         "
 {basics}

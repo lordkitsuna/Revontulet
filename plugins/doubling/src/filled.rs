@@ -81,16 +81,18 @@ impl<M: Method> Filled<M> {
         output: &mut FrameMut,
         fill: impl Fn(&M, usize, &Kept<'_, T>) -> Vec<T>,
     ) -> Result<()> {
-        let content = if self.plan.is_doubled() {
-            Content::OneField
-        } else {
-            Content::BothFields
-        };
+        let content = self.plan.content();
         for plane in 0..self.plan.output.plane_count() {
             if !self.plan.changes(plane) {
                 for (to, from) in output.rows_mut::<T>(plane)?.zip(input.rows::<T>(plane)?) {
                     to.copy_from_slice(from);
                 }
+                continue;
+            }
+            if content == Content::Columns {
+                fill_columns(input, plane, field, output, |kept| {
+                    fill(&self.method, plane, kept)
+                })?;
                 continue;
             }
             let kept = Kept::read(input, plane, field, content)?;
@@ -108,6 +110,36 @@ impl<M: Method> Filled<M> {
         }
         Ok(())
     }
+}
+
+/// Fills in the columns of a plane, which `fill` gets as rows.
+fn fill_columns<T: Sample>(
+    input: &Frame,
+    plane: usize,
+    field: Field,
+    output: &mut FrameMut,
+    fill: impl Fn(&Kept<'_, T>) -> Vec<T>,
+) -> Result<()> {
+    let rows: Vec<&[T]> = input.rows::<T>(plane)?.collect();
+    let (width, height) = (rows[0].len(), rows.len());
+    let mut turned = Vec::with_capacity(width * height);
+    for x in 0..width {
+        turned.extend(rows.iter().map(|row| row[x]));
+    }
+    let made = fill(&Kept {
+        rows: turned.chunks_exact(height).collect(),
+        field,
+    });
+    let (even, odd) = match field {
+        Field::Top => (&turned, &made),
+        Field::Bottom => (&made, &turned),
+    };
+    for (y, to) in output.rows_mut::<T>(plane)?.enumerate() {
+        for (x, pair) in to.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            *pair = [even[x * height + y], odd[x * height + y]];
+        }
+    }
+    Ok(())
 }
 
 impl<M: Method> Filter for Filled<M> {
@@ -164,7 +196,11 @@ impl<M: Method> GpuFilter for Filled<M> {
                 let input = Input {
                     picture,
                     field,
-                    size: (size.width, size.height / 2),
+                    size: if self.plan.content() == Content::Columns {
+                        (size.height, size.width / 2)
+                    } else {
+                        (size.width, size.height / 2)
+                    },
                 };
                 self.method.run(&mut work, plane, &input, &mut pictures);
             } else {
