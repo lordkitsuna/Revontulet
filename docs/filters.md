@@ -225,6 +225,42 @@ Differences from the originals, on purpose:
 TIVTC is the older version of the same idea. Its filters that write and read files of
 metrics in two passes are missing.
 
+## The frequency plugin
+
+`plugins/frequency` has `dfttest`, after VapourSynth-DFTTest (GPL-3.0-or-later). Tests
+hold it to numbers of the original's own C++ code, on the CPU and on the GPU, for 30
+changes of settings. The names of its `ftype` are, in order, `Wiener`, `Threshold`,
+`Multiply`, `MultiplyRange` and `Enhance`. Differences on purpose:
+
+- Only overlapping blocks (`smode` 1) are there. Taking one sample of each block is much
+  slower and rarely used.
+- `nlocation`, which learns the noise from places in the video, is missing.
+- `tbsize` can be 13 at most and not 15, because a shader can read 14 pictures. A block
+  has from 2 to 64 rows, and at most 16 cover a place in a row.
+- With overlaps of less than half a block, the original can leave a few columns and rows
+  at the right and bottom without all their blocks. Here they have them.
+- Interlaced frames are refused. So is `FlatTop` without overlaps for a few block sizes:
+  its weights add up to 0 there, which made the original divide by 0.
+- A float sample that is no number, infinite or huge can spoil the blocks next to its own
+  ones too, and not the same ones on the CPU and on the GPU. Two blocks share a transform.
+
+On the GPU it needs 16 bytes per sample of the largest plane in one piece, as `convert`
+does. In all it is about 72 for each sample of a plane, and 32 more for every frame
+before and after beyond the first. Planes of the same size share that, and frames made at
+the same time do too.
+
+Large overlaps cost most: 12 of 16 takes four times the work of 8 of 16. The largest
+blocks with the largest overlaps and six frames take minutes per frame on the CPU.
+
+| 1080p, 8-bit 4:2:0, ms per frame | CPU | GPU |
+|---|---|---|
+| no filter | 3.1 | 3.1 |
+| `dfttest` | 58 | 14.1 |
+| `dfttest`, `overlap` 8 | 16.1 | 4.2 |
+
+FFT3DFilter is not ported. Its licence is version 2 of the GPL alone, which does not go
+together with version 3. `dfttest` does the same kind of work.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).

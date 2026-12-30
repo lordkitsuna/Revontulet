@@ -435,6 +435,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "revontulet-frequency"
+version = "0.1.0"
+dependencies = [
+ "revontulet-api",
+ "revontulet-testkit",
+]
+
+[[package]]
 name = "revontulet-grain"
 version = "0.1.0"
 dependencies = [

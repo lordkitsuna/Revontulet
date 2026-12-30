@@ -21,19 +21,8 @@ use crate::reference;
 /// # Panics
 /// If the frames differ, or one cannot be made.
 pub fn check_gpu(clip: &Clip, tolerance: f32) {
-    let mut settings = RenderSettings::default();
-    settings.gpu = GpuUse::Required;
-    let order = (0..clip.info().frame_count).collect();
-    let output = match Output::start(clip, order, &settings) {
-        Err(Error::Gpu { reason }) => {
-            assert!(
-                std::env::var_os("REVONTULET_REQUIRE_GPU").is_none(),
-                "REVONTULET_REQUIRE_GPU is set, but: {reason}"
-            );
-            eprintln!("skipped: {reason}");
-            return;
-        }
-        started => started.expect("the graph is valid"),
+    let Some(output) = start(clip, (0..clip.info().frame_count).collect()) else {
+        return;
     };
     assert!(
         output.gpu_memory().is_some(),
@@ -57,6 +46,39 @@ pub fn check_gpu(clip: &Clip, tolerance: f32) {
         count += 1;
     }
     assert_eq!(count, clip.info().frame_count, "every frame was compared");
+}
+
+/// Checks that the GPU's way of making frame `n` of `clip` ends in an error whose text has
+/// `part` in it.
+///
+/// Without a GPU it does what [`check_gpu`] does.
+///
+/// # Panics
+/// If the frame can be made, or the error is another one.
+pub fn check_gpu_refuses(clip: &Clip, n: usize, part: &str) {
+    let Some(mut output) = start(clip, vec![n]) else {
+        return;
+    };
+    let made = output.next().expect("a frame was asked for");
+    let error = made.expect_err("the GPU refuses the frame").to_string();
+    assert!(error.contains(part), "{error}");
+}
+
+/// Starts to make these frames on the GPU. `None` if there is none.
+fn start(clip: &Clip, order: Vec<usize>) -> Option<Output> {
+    let mut settings = RenderSettings::default();
+    settings.gpu = GpuUse::Required;
+    match Output::start(clip, order, &settings) {
+        Err(Error::Gpu { reason }) => {
+            assert!(
+                std::env::var_os("REVONTULET_REQUIRE_GPU").is_none(),
+                "REVONTULET_REQUIRE_GPU is set, but: {reason}"
+            );
+            eprintln!("skipped: {reason}");
+            None
+        }
+        started => Some(started.expect("the graph is valid")),
+    }
 }
 
 /// Describes the first sample that differs too much.

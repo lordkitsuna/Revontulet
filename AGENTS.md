@@ -111,6 +111,7 @@ replaces an old one and says so.
 | `plugins/descale` | Undoing an enlargement |
 | `plugins/colour` | Hue, saturation, tone mapping and Retinex |
 | `plugins/fields` | Deinterlacing and undoing telecine |
+| `plugins/frequency` | Removing noise by its frequencies |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
 Which crate may depend on which is in `scripts/check_layers.py`.
