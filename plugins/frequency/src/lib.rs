@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 mod blocks;
+mod bm3d;
 mod complex;
 mod dct_filter;
 mod dfttest;
@@ -28,6 +29,7 @@ mod settings;
 mod shaders;
 mod window;
 
+pub use bm3d::Bm3dSettings;
 pub use dct_filter::DctFilterSettings;
 pub use frequency_ext::FrequencyExt;
 pub use settings::DfttestSettings;

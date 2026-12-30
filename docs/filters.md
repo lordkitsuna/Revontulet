@@ -227,7 +227,7 @@ metrics in two passes are missing.
 
 ## The frequency plugin
 
-`plugins/frequency` has `dfttest` and `dct_filter`.
+`plugins/frequency` has `dfttest`, `bm3d` and `dct_filter`.
 
 `dfttest` is after VapourSynth-DFTTest (GPL-3.0-or-later). Tests
 hold it to numbers of the original's own C++ code, on the CPU and on the GPU, for 30
@@ -260,6 +260,54 @@ blocks with the largest overlaps and six frames take minutes per frame on the CP
 | `dfttest` | 58 | 14.1 |
 | `dfttest`, `overlap` 8 | 16.1 | 4.2 |
 | `dct_filter` | 3.0 | 2.8 |
+| `bm3d` | 21 | 8.3 |
+| `bm3d`, `step` 4 | 74 | 27 |
+| `bm3d`, `frames` 1 | 44 | 19 |
+| `bm3d` twice, the second time with `basic` | 44 | 16 |
+
+`bm3d` is after BM3DCPU of VapourSynth-BM3DCUDA (GPL-2.0-or-later). Tests hold it to
+numbers of the original's own C++ code, on the CPU and on the GPU, for nine sets of
+settings, each with and without `basic`. In that code one thing was changed: it divides
+exactly, where the processor's fast division is off by up to 1/2700. The original's names
+for `basic`, `step`, `range`, `frames`, `followed`, `followed_range` and `shares_places`
+are `ref`, `block_step`, `bm_range`, `radius`, `ps_num`, `ps_range` and `chroma`.
+Differences on purpose:
+
+- `radius` needed a second filter, `VAggregate`. Here one call does all.
+- It takes whole numbers as well as floats, and `sigma` is always in steps of 8-bit video.
+  The original left the conversion to others, so limited range became full range first. For
+  the same result there, multiply `sigma` by 219/255 for luma and 224/255 for chroma.
+- Blocks are compared in whole quarters of a step, and two samples count as 128 steps apart
+  at most. So the CPU and the GPU always find the same blocks. In floats, rounding would
+  pick one of two equally good ones.
+- `shares_places` works for RGB too. Noise is best removed in YUV or another format with
+  one plane for brightness, as the places come from the first plane.
+- `range` is 16 at most, `radius` 4 and `ps_range` 8. All settings but `sigma` are the same
+  for all planes.
+- Frames around the current one that are interlaced or state other colours are left out.
+- `frames` 4 works up to 3640 rows. 8K video can have 3.
+- Planes smaller than 8x8 and interlaced frames are refused.
+
+Without `basic`, a frequency right at the limit can be kept on the CPU and removed on the
+GPU. That is rare, and changes samples of that group by a quarter of `sigma` at most. A float sample that is no number or
+infinite spoils all blocks of its groups.
+
+On the GPU `bm3d` needs this many bytes for each sample of the clip. Planes that are not
+filtered count too:
+
+| `frames` | 0 | 1 | 2 | 4 |
+|---|---|---|---|---|
+| in all | 140 | 310 | 530 | 1140 |
+| in one piece, for each sample of the largest plane | 24 | 48 | 80 | 144 |
+
+With `basic` it is 64 more in all. A `range` of 16 takes 74 in one piece, and large
+`followed` and `followed_range` up to 170. Some GPUs allow only 128 MiB in one piece, which
+is too little for 4K. Such a frame is an error. On both the GPU and the CPU, 648 of the
+1140 bytes for 4 frames are results that several frames share, so 4K with that setting needs
+8 GB for these alone.
+
+The best settings, `step` 1 with the largest others, take most of a minute for each 1080p
+plane on the CPU.
 
 `dct_filter` is after VapourSynth-DCTFilter (MIT). It multiplies the frequencies of
 blocks of 8x8 samples by eight factors, and tests hold it to numbers of the original's

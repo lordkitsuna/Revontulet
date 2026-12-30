@@ -40,8 +40,8 @@ pub(crate) fn clip(
     revontulet_testkit::painted_clip(info, FrameProperties::default(), paint)
 }
 
-/// Six samples of frame 0 and of frame 4, in steps of the format.
-pub(crate) fn some_samples<T: Sample + Into<f32>>(made: &Clip) -> [f32; 12] {
+/// Six samples of a plane of frame 0 and of frame 4, in steps of the format.
+pub(crate) fn some_samples<T: Sample + Into<f32>>(made: &Clip, plane: usize) -> [f32; 12] {
     let (width, height) = (made.info().width, made.info().height);
     let places = [
         (0, 0),
@@ -54,7 +54,7 @@ pub(crate) fn some_samples<T: Sample + Into<f32>>(made: &Clip) -> [f32; 12] {
     let frames = [0, 4].map(|n| revontulet_testkit::render_frame(made, n).expect("it renders"));
     std::array::from_fn(|at| {
         let (x, y) = places[at % 6];
-        let mut rows = frames[at / 6].rows::<T>(0).expect("the right type");
+        let mut rows = frames[at / 6].rows::<T>(plane).expect("the right type");
         rows.nth(y).expect("the row exists")[x].into()
     })
 }

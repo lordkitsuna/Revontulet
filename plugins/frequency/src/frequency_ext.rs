@@ -3,13 +3,30 @@
 use revontulet_api::Clip;
 use revontulet_api::Result;
 
+use crate::Bm3dSettings;
 use crate::DctFilterSettings;
 use crate::DfttestSettings;
+use crate::bm3d;
 use crate::dct_filter;
 use crate::dfttest;
 
 /// Adds the filters of this plugin to [`Clip`].
 pub trait FrequencyExt: Sized {
+    /// Removes noise. For each block of 8x8 samples it finds those most alike, in the frame
+    /// and the ones around it, and removes the weak frequencies of all of them together.
+    ///
+    /// It is best run twice, the second time with the first result as
+    /// [`basic`](Bm3dSettings::basic).
+    ///
+    /// Frames around the current one that are interlaced or state other colours are not
+    /// used.
+    ///
+    /// # Errors
+    /// For settings out of range, planes smaller than a block, and a basic clip that does
+    /// not fit. Also, when rendering, if a frame is interlaced, as its rows belong to two
+    /// moments.
+    fn bm3d(self, settings: &Bm3dSettings) -> Result<Clip>;
+
     /// Weakens frequencies in blocks of 8x8 samples, as JPEG and older video codecs have them.
     /// The blocks do not overlap, so strong changes make their edges visible.
     ///
@@ -32,6 +49,10 @@ pub trait FrequencyExt: Sized {
 }
 
 impl FrequencyExt for Clip {
+    fn bm3d(self, settings: &Bm3dSettings) -> Result<Clip> {
+        bm3d::bm3d(self, settings)
+    }
+
     fn dct_filter(self, settings: &DctFilterSettings) -> Result<Clip> {
         dct_filter::dct_filter(self, settings)
     }

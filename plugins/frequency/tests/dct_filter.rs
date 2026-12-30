@@ -1,15 +1,14 @@
 //! `dct_filter`, against numbers that the original's own C++ code gives, and on the GPU.
 
 mod common;
+mod planes;
 
 use revontulet_api::ClipInfo;
 use revontulet_api::Error;
 use revontulet_api::FieldOrder;
-use revontulet_api::Frame;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
-use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 use revontulet_frequency::DctFilterSettings;
 use revontulet_frequency::FrequencyExt;
@@ -66,7 +65,7 @@ fn floats_equal_the_original() {
     for (factors, size, expected) in cases {
         let clip = common::clip(SampleFormat::F32, PlaneLayout::Grey, size, 5);
         let made = clip.dct_filter(&settings(factors)).expect("valid");
-        let found = common::some_samples::<f32>(&made).map(|sample| sample * 255.0);
+        let found = common::some_samples::<f32>(&made, 0).map(|sample| sample * 255.0);
         for (found, expected) in found.iter().zip(expected) {
             let distance = (found - expected).abs();
             assert!(distance < 0.0005, "{factors:?}: {found} is not {expected}");
@@ -100,8 +99,8 @@ fn whole_numbers_equal_the_original() {
             clip.dct_filter(&settings(factors)).expect("valid")
         };
         let (narrow, wide) = (made(SampleFormat::U8), made(SampleFormat::U10));
-        assert_eq!(common::some_samples::<u8>(&narrow)[..6], bytes);
-        assert_eq!(common::some_samples::<u16>(&wide)[..6], words);
+        assert_eq!(common::some_samples::<u8>(&narrow, 0)[..6], bytes);
+        assert_eq!(common::some_samples::<u16>(&wide, 0)[..6], words);
     }
 }
 
@@ -110,7 +109,7 @@ fn deep_whole_numbers_equal_the_original() {
     let samples = |sample| {
         let clip = common::clip(sample, PlaneLayout::Grey, (22, 13), 5);
         let made = clip.dct_filter(&settings(WEAKER)).expect("valid");
-        common::some_samples::<u16>(&made)
+        common::some_samples::<u16>(&made, 0)
     };
     let twelve_bits = [941.0, 1111.0, 1862.0, 1842.0, 1422.0, 1949.0];
     assert_eq!(samples(SampleFormat::U12)[..6], twelve_bits);
@@ -127,11 +126,6 @@ fn small_planes_equal_the_original() {
     let rows: Vec<&[u16]> = frame.rows(0).expect("the right type").collect();
     assert_eq!(rows, [[15_346, 16_580, 18_070], [16_579, 18_051, 19_340]]);
     revontulet_testkit::check_gpu(&made, 1.0);
-}
-
-fn is_same<T: Sample + PartialEq>(before: &Frame, after: &Frame, plane: usize) -> bool {
-    let before = before.rows::<T>(plane).expect("the right type");
-    before.eq(after.rows::<T>(plane).expect("the right type"))
 }
 
 #[test]
@@ -152,12 +146,7 @@ fn all_formats_are_the_same_on_the_gpu() {
             let is_float = sample == SampleFormat::F32;
             revontulet_testkit::check_gpu(&made, if is_float { 2e-6 } else { 1.0 });
             let render = |clip| revontulet_testkit::render_frame(clip, 1).expect("it renders");
-            let (before, after) = (render(&clip), render(&made));
-            let is_same = [0, 1, 2].map(|plane| match sample {
-                SampleFormat::U8 => is_same::<u8>(&before, &after, plane),
-                SampleFormat::F32 => is_same::<f32>(&before, &after, plane),
-                _ => is_same::<u16>(&before, &after, plane),
-            });
+            let is_same = planes::same(&render(&clip), &render(&made));
             assert_eq!(is_same, [false, true, false]);
         }
     }

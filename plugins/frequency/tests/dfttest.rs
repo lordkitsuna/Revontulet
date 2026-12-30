@@ -1,21 +1,15 @@
 //! `dfttest`, against numbers that the original's own C++ code gives, and on the GPU.
 
 mod common;
+mod stated;
 
-use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::ColourPrimaries;
 use revontulet_api::Error;
 use revontulet_api::FieldOrder;
-use revontulet_api::Filter;
-use revontulet_api::Frame;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
-use revontulet_api::Inputs;
 use revontulet_api::PlaneLayout;
-use revontulet_api::RenderContext;
-use revontulet_api::Requests;
-use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_frequency::DfttestSettings;
 use revontulet_frequency::FrequencyExt;
@@ -292,7 +286,7 @@ fn all_settings_equal_the_original() {
         let mut settings = DfttestSettings::default();
         change(&mut settings);
         let made = clip.clone().dfttest(&settings).expect("valid");
-        let found = common::some_samples::<f32>(&made).map(|sample| sample * 255.0);
+        let found = common::some_samples::<f32>(&made, 0).map(|sample| sample * 255.0);
         for (found, expected) in found.iter().zip(expected) {
             // In steps of 8-bit video. Both calculate with floats.
             let distance = (found - expected).abs();
@@ -316,13 +310,13 @@ fn whole_numbers_equal_the_original() {
         clip.dfttest(&settings).expect("valid")
     };
     assert_eq!(
-        common::some_samples::<u8>(&made(SampleFormat::U8)),
+        common::some_samples::<u8>(&made(SampleFormat::U8), 0),
         [
             65.0, 64.0, 118.0, 63.0, 103.0, 79.0, 85.0, 88.0, 137.0, 79.0, 127.0, 105.0
         ]
     );
     assert_eq!(
-        common::some_samples::<u16>(&made(SampleFormat::U10)),
+        common::some_samples::<u16>(&made(SampleFormat::U10), 0),
         [
             259.0, 257.0, 472.0, 251.0, 411.0, 318.0, 342.0, 353.0, 547.0, 316.0, 508.0, 419.0
         ]
@@ -390,31 +384,6 @@ fn planes_can_be_left_out() {
     revontulet_testkit::check_gpu(&made, 1.0);
 }
 
-/// Gives each frame of a clip its own properties.
-struct Stated {
-    info: ClipInfo,
-    properties: Vec<FrameProperties>,
-}
-
-impl Filter for Stated {
-    fn name(&self) -> &'static str {
-        "stated"
-    }
-
-    fn output(&self) -> &ClipInfo {
-        &self.info
-    }
-
-    fn request(&self, n: usize, requests: &mut Requests) {
-        requests.frame(0, n);
-    }
-
-    fn render(&self, n: usize, inputs: &Inputs, _: &RenderContext<'_>) -> Result<Frame> {
-        let properties = self.properties[n].clone();
-        Ok(inputs.get(0, n)?.with_properties(properties))
-    }
-}
-
 /// Frames of other colours and interlaced ones do not help: the current one takes their
 /// place. An interlaced frame itself is an error.
 #[test]
@@ -424,11 +393,8 @@ fn unlike_frames_are_left_out() {
     coloured.colour.primaries = ColourPrimaries::Bt2020;
     let mut interlaced = FrameProperties::default();
     interlaced.field_order = FieldOrder::TopFirst;
-    let filter = Stated {
-        info: clip.info().clone(),
-        properties: vec![coloured, FrameProperties::default(), interlaced],
-    };
-    let unlike = Clip::from_filter(vec![clip.clone()], filter);
+    let properties = vec![coloured, FrameProperties::default(), interlaced];
+    let unlike = stated::stated(clip.clone(), properties);
     let mut settings = DfttestSettings::default();
     settings.sigma = Sigma::Same(60.0);
     let made = unlike.dfttest(&settings).expect("valid");
@@ -450,11 +416,8 @@ fn unlike_frames_are_left_out() {
     // All frames of this one can be made, so the GPU's can be compared.
     let mut coloured = FrameProperties::default();
     coloured.colour.primaries = ColourPrimaries::Bt2020;
-    let filter = Stated {
-        info: clip.info().clone(),
-        properties: vec![coloured.clone(), FrameProperties::default(), coloured],
-    };
-    let made = Clip::from_filter(vec![clip], filter).dfttest(&settings);
+    let properties = vec![coloured.clone(), FrameProperties::default(), coloured];
+    let made = stated::stated(clip, properties).dfttest(&settings);
     revontulet_testkit::check_gpu(&made.expect("valid"), 1e-4);
 }
 
