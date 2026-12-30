@@ -5,6 +5,7 @@ use revontulet_api::Result;
 
 use crate::CompensateSettings;
 use crate::DegrainSettings;
+use crate::InterpolateSettings;
 use crate::Motion;
 use crate::SearchSettings;
 use crate::moved;
@@ -42,6 +43,17 @@ pub trait MotionExt: Sized {
     /// If a setting is out of range, or `motion` is of a clip with another size or length or
     /// does not know the frame. When rendering, if the frame itself is interlaced.
     fn compensate(self, motion: &Motion, settings: &CompensateSettings) -> Result<Clip>;
+
+    /// Changes the frame rate, and makes the frames in between from the two around them, with
+    /// everything moved to where it is at that time. Between two scenes, or frames that do not
+    /// go together, it shows the nearer one, or the earlier one halfway. After the last frame
+    /// it shows that one.
+    ///
+    /// # Errors
+    /// If the rate is out of range, or the clip has no constant frame rate, which
+    /// [`NewRate::Exactly`](crate::NewRate::Exactly) needs. If the clip is RGB, or `motion` is
+    /// of a clip with another size or length. When rendering, if frames are interlaced.
+    fn interpolate(self, motion: &Motion, settings: &InterpolateSettings) -> Result<Clip>;
 }
 
 impl MotionExt for Clip {
@@ -55,5 +67,9 @@ impl MotionExt for Clip {
 
     fn compensate(self, motion: &Motion, settings: &CompensateSettings) -> Result<Clip> {
         moved::compensate(self, motion, settings)
+    }
+
+    fn interpolate(self, motion: &Motion, settings: &InterpolateSettings) -> Result<Clip> {
+        moved::interpolate(self, motion, settings)
     }
 }

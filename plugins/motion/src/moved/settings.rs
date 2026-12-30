@@ -8,7 +8,7 @@ use revontulet_api::Result;
 #[non_exhaustive]
 pub struct DegrainSettings {
     /// For each plane: a block that differs this much does not count, and one that differs
-    /// less counts more. This is a sum over 64 samples of brightness, in steps of 8-bit video.
+    /// less counts more. This is a sum over 64 samples of all planes, in steps of 8-bit video.
     /// From 0 to 16384, and 400 by default. 0 leaves a plane as it is.
     pub strength: [f32; 3],
     /// How many frames before and after each one to use at most, of those that the motion is
@@ -27,7 +27,7 @@ pub struct CompensateSettings {
     /// is the next one.
     pub offset: isize,
     /// Blocks that differ this much or more are taken from this frame instead. This is a sum
-    /// over 64 samples of brightness, in steps of 8-bit video, from 0 to 16384. 10000 by
+    /// over 64 samples of all planes, in steps of 8-bit video, from 0 to 16384. 10000 by
     /// default.
     pub most_difference: f32,
 }

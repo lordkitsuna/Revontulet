@@ -1,10 +1,8 @@
 //! The same on the GPU.
 
 use revontulet_api::GpuShader;
-use revontulet_api::SampleFormat;
 
 use super::followed::Weighting;
-use super::samples;
 use super::window::Side;
 
 /// Writes how far each block moves, how much it counts, and the sum of the latter up to this
@@ -61,12 +59,10 @@ pub(super) fn added(sides: &[Side; 2]) -> GpuShader {
 }
 
 /// The same for the last frame.
-pub(super) fn last(sides: &[Side; 2], limit: f32, sample: SampleFormat) -> GpuShader {
-    let limit = limit * samples::step(sample);
-    let result = if limit < samples::step(sample) * super::settings::NO_LIMIT {
-        format!("min(max(sum, own - {limit:?}), own + {limit:?})")
-    } else {
-        "sum".to_owned()
+pub(super) fn last(sides: &[Side; 2], limit: Option<f32>) -> GpuShader {
+    let result = match limit {
+        Some(limit) => format!("min(max(sum, own - {limit:?}), own + {limit:?})"),
+        None => "sum".to_owned(),
     };
     declared(added_text(sides, &result))
 }

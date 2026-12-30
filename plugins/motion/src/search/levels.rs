@@ -6,11 +6,12 @@ use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 
 use super::settings::SearchSettings;
+use crate::blocks;
 use crate::blocks::Blocks;
 
 /// The largest sample while searching: that of 12 bits. Then the sum of a block's differences
 /// still fits a float exactly.
-pub(super) const MOST: i32 = 4095;
+pub(crate) const MOST: i32 = 4095;
 
 /// There are never more sizes than this.
 const MOST_LEVELS: usize = 7;
@@ -53,7 +54,7 @@ impl Plan {
 }
 
 /// One size of a picture, in 12 bits.
-pub(super) struct Level {
+pub(crate) struct Level {
     pub width: usize,
     pub height: usize,
     samples: Vec<u16>,
@@ -61,15 +62,30 @@ pub(super) struct Level {
 
 impl Level {
     pub(super) fn all(frame: &Frame, plan: &Plan) -> Result<Vec<Self>> {
-        let first = match frame.shape().sample {
-            SampleFormat::U8 => Self::read(frame, |sample: u8| i32::from(sample) << 4)?,
+        Ok(Self::smaller(Self::first(frame)?, plan))
+    }
+
+    /// The first plane in its own size.
+    pub(crate) fn first(frame: &Frame) -> Result<Self> {
+        Self::of_plane(frame, 0)
+    }
+
+    fn of_plane(frame: &Frame, plane: usize) -> Result<Self> {
+        match frame.shape().sample {
+            SampleFormat::U8 => Self::read(frame, plane, |sample: u8| i32::from(sample) << 4),
             // Times a power of two, which no GPU rounds in another way.
-            SampleFormat::F32 => Self::read(frame, |sample: f32| {
+            // These are from -0.5 to 0.5. What is no number becomes the least, as on the GPU.
+            SampleFormat::F32 if plane > 0 => Self::read(frame, plane, |sample: f32| {
+                let sample = if sample.is_nan() { -0.5 } else { sample };
+                let steps = sample.clamp(-0.5, 0.5) * (MOST + 1) as f32;
+                (steps.floor() as i32 + (MOST + 1) / 2).min(MOST)
+            }),
+            SampleFormat::F32 => Self::read(frame, plane, |sample: f32| {
                 ((sample.clamp(0.0, 1.0) * (MOST + 1) as f32) as i32).min(MOST)
-            })?,
+            }),
             format => {
                 let bits = u16::BITS - format.max_value().unwrap_or(u16::MAX).leading_zeros();
-                Self::read(frame, |sample: u16| {
+                Self::read(frame, plane, |sample: u16| {
                     let sample = i32::from(sample);
                     let sample = if bits > 12 {
                         sample >> (bits - 12)
@@ -77,10 +93,9 @@ impl Level {
                         sample << (12 - bits)
                     };
                     sample.min(MOST)
-                })?
+                })
             }
-        };
-        Ok(Self::smaller(first, plan))
+        }
     }
 
     /// Adds the smaller sizes.
@@ -100,15 +115,16 @@ impl Level {
         levels
     }
 
-    fn read<T: Sample>(frame: &Frame, convert: impl Fn(T) -> i32) -> Result<Self> {
+    fn read<T: Sample>(frame: &Frame, plane: usize, convert: impl Fn(T) -> i32) -> Result<Self> {
         let shape = frame.shape();
-        let mut samples = Vec::with_capacity(shape.width * shape.height);
-        for row in frame.rows::<T>(0)? {
+        let size = shape.plane_size(plane).expect("the plane exists");
+        let mut samples = Vec::with_capacity(size.width * size.height);
+        for row in frame.rows::<T>(plane)? {
             samples.extend(row.iter().map(|&sample| stored(convert(sample))));
         }
         Ok(Self {
-            width: shape.width,
-            height: shape.height,
+            width: size.width,
+            height: size.height,
             samples,
         })
     }
@@ -126,16 +142,25 @@ impl Level {
     }
 
     #[cfg(test)]
-    pub(super) fn grey(width: usize, height: usize) -> Self {
+    pub(crate) fn grey(width: usize, height: usize) -> Self {
         Self::made(width, height, |_, _| MOST / 2)
     }
 
     /// Beyond the edges the last sample repeats.
     #[inline]
-    pub(super) fn at(&self, x: isize, y: isize) -> i32 {
+    pub(crate) fn at(&self, x: isize, y: isize) -> i32 {
         let x = x.clamp(0, self.width as isize - 1) as usize;
         let y = y.clamp(0, self.height as isize - 1) as usize;
         self.samples[y * self.width + x].into()
+    }
+
+    /// The sample at a place in units, of which a sample has so many in each direction: 4 or 8.
+    fn mixed(&self, [x, y]: [i32; 2], units: [i32; 2]) -> i32 {
+        let [right, down] = [x & (units[0] - 1), y & (units[1] - 1)];
+        let [x, y] = [x.div_euclid(units[0]), y.div_euclid(units[1])].map(|at| at as isize);
+        let row = |y| self.at(x, y) * (units[0] - right) + self.at(x + 1, y) * right;
+        let all = units[0] * units[1];
+        (row(y) * (units[1] - down) + row(y + 1) * down + all / 2) / all
     }
 
     /// `count` samples of a row, if all of them are in the picture.
@@ -165,6 +190,48 @@ impl Level {
                 between([-1, 0, 1, 2].map(|down| wide.at(x, y / 2 + down)))
             }
         })
+    }
+}
+
+/// The planes with the colours, in 12 bits.
+pub(super) struct Colours {
+    planes: Vec<Level>,
+    ratios: [usize; 2],
+}
+
+impl Colours {
+    pub(super) fn new(frame: &Frame) -> Result<Self> {
+        let layout = frame.shape().layout;
+        let planes = 1..layout.plane_count();
+        let planes: Result<_> = planes.map(|plane| Level::of_plane(frame, plane)).collect();
+        Ok(Self {
+            planes: planes?,
+            ratios: blocks::ratios(layout, 1),
+        })
+    }
+
+    /// The sum of the differences of a block, which is at `corner` here. `place` is where it is
+    /// in the other picture, in quarters of a sample of the first plane.
+    pub(super) fn difference(
+        &self,
+        other: &Self,
+        size: usize,
+        corner: [i32; 2],
+        place: [i32; 2],
+    ) -> i32 {
+        let ratios = self.ratios.map(|ratio| ratio as i32);
+        let units = ratios.map(|ratio| 4 * ratio);
+        let mut sum = 0;
+        for (own, other) in self.planes.iter().zip(&other.planes) {
+            for down in 0..size as i32 / ratios[1] {
+                for right in 0..size as i32 / ratios[0] {
+                    let (x, y) = (corner[0] / ratios[0] + right, corner[1] / ratios[1] + down);
+                    let place = [place[0] + units[0] * right, place[1] + units[1] * down];
+                    sum += (own.at(x as isize, y as isize) - other.mixed(place, units)).abs();
+                }
+            }
+        }
+        sum
     }
 }
 

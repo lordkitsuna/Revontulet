@@ -1,0 +1,73 @@
+//! The settings of `interpolate`.
+
+use revontulet_api::Error;
+use revontulet_api::Rational;
+use revontulet_api::Result;
+
+use crate::times;
+
+/// How [`interpolate`](crate::MotionExt::interpolate) changes the number of frames.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct InterpolateSettings {
+    /// The new frame rate. Twice that of the clip by default.
+    pub rate: NewRate,
+}
+
+/// A new frame rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NewRate {
+    /// So many times as many frames, up to 100. With less than 1 there are fewer, some of them
+    /// still between two.
+    Times(Rational),
+    /// So many frames per second. The clip needs to have a constant frame rate, and at most 100
+    /// times as many frames are made.
+    Exactly(Rational),
+}
+
+impl Default for InterpolateSettings {
+    fn default() -> Self {
+        Self {
+            rate: NewRate::Times(Rational::new(2, 1)),
+        }
+    }
+}
+
+impl InterpolateSettings {
+    /// How many times as many frames there are, in lowest terms.
+    pub(super) fn times(&self, rate: Option<Rational>) -> Result<Rational> {
+        let invalid = |argument, reason: String| {
+            Err(Error::InvalidArgument {
+                filter: super::interpolated::NAME,
+                argument,
+                reason,
+            })
+        };
+        let found = match self.rate {
+            NewRate::Times(times) => times.reduced(),
+            NewRate::Exactly(wanted) => {
+                let Some(rate) = rate else {
+                    let reason = "it has no constant frame rate, so say how many times as many \
+                                  frames to make";
+                    return invalid("clip", reason.to_owned());
+                };
+                times::divided(wanted, rate)
+            }
+        };
+        let is_possible = |times: &Rational| {
+            let most = times.denominator.saturating_mul(100);
+            times.numerator > 0 && times.numerator <= most
+        };
+        match found.filter(is_possible) {
+            Some(times) => Ok(times),
+            None => invalid(
+                "rate",
+                format!(
+                    "{:?} must give more than 0 and at most 100 times as many frames",
+                    self.rate
+                ),
+            ),
+        }
+    }
+}

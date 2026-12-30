@@ -1,6 +1,6 @@
 [package]
 name = "revontulet-motion"
-description = "Finding motion and removing noise along it, as a plugin for Revontulet"
+description = "Finding motion, removing noise along it and making frames in between, as a plugin for Revontulet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

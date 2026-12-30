@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use revontulet_api::PlaneLayout;
 
+use crate::blocks;
 use crate::blocks::Blocks;
 
 /// The blocks along one side of a plane.
@@ -22,11 +23,7 @@ pub(super) struct Side {
 impl Side {
     /// Along the rows and the columns of a plane.
     pub(super) fn both(blocks: &Blocks, layout: PlaneLayout, plane: usize) -> [Self; 2] {
-        let (across, down) = match layout {
-            PlaneLayout::Yuv420 if plane > 0 => (2, 2),
-            PlaneLayout::Yuv422 if plane > 0 => (2, 1),
-            _ => (1, 1),
-        };
+        let [across, down] = blocks::ratios(layout, plane);
         [
             Self::new(blocks, blocks.across, across),
             Self::new(blocks, blocks.down, down),

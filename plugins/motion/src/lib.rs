@@ -1,5 +1,5 @@
-//! Finds how things move from frame to frame, and removes noise along that motion, as a plugin
-//! for Revontulet.
+//! Finds how things move from frame to frame. Then it removes noise along that motion, or makes
+//! frames in between, as a plugin for Revontulet.
 //!
 //! ```
 //! use revontulet_api::Clip;
@@ -24,10 +24,13 @@ mod motion;
 mod motion_ext;
 mod moved;
 mod search;
+mod times;
 
 pub use motion::Motion;
 pub use motion_ext::MotionExt;
 pub use moved::CompensateSettings;
 pub use moved::DegrainSettings;
+pub use moved::InterpolateSettings;
+pub use moved::NewRate;
 pub use search::Precision;
 pub use search::SearchSettings;

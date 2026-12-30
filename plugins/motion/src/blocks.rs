@@ -1,5 +1,7 @@
 //! How a picture is cut into blocks.
 
+use revontulet_api::PlaneLayout;
+
 /// Square blocks in rows and columns, which may overlap. Together they cover the whole picture,
 /// so the last ones can reach beyond it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,5 +29,14 @@ impl Blocks {
 
     pub(crate) fn overlap(&self) -> usize {
         self.size - self.step
+    }
+}
+
+/// How many times narrower, and lower, a plane is than the first one.
+pub(crate) fn ratios(layout: PlaneLayout, plane: usize) -> [usize; 2] {
+    match layout {
+        PlaneLayout::Yuv420 if plane > 0 => [2, 2],
+        PlaneLayout::Yuv422 if plane > 0 => [2, 1],
+        _ => [1, 1],
     }
 }

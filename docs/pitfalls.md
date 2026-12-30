@@ -23,6 +23,10 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   `VK_ERROR_VIDEO_PROFILE_*_NOT_SUPPORTED_KHR` or `FORMAT_NOT_SUPPORTED`.
 - In `vkCmdBeginVideoCodingKHR` the picture being decoded has slot index -1. In
   `vkCmdDecodeVideoKHR` its setup slot has the real index.
+- On RADV (Mesa 26.3, RX 6800 XT) `let above = rows;` in a shader, with `rows` a
+  `var<private>` array of arrays that changes later, gave wrong numbers. lavapipe gave the
+  right ones. Whether RADV or naga is at fault is not known. Copy such arrays element by
+  element.
 - A loader without any driver answers `vkCreateInstance` with
   `VK_ERROR_INCOMPATIBLE_DRIVER`.
 

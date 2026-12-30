@@ -321,22 +321,30 @@ do. Its search is its own (decision 0020), and the filters after it follow vapou
 one, `degrain` removes noise with it, and `compensate` shows another frame with each block
 moved to its place. `Super` has no counterpart, as everything needed is made on the way.
 
-On three generated scenes of 640x360 with noise added, this is how near the results came to
-the pictures without noise (PSNR in dB, more is better). Both had their default thresholds,
-vectors in half samples, and blocks of 8 samples that share 4:
+On 2026-12-30 this was measured on ten pieces of real and animated films in 1080p, 8 bits and
+4:2:0, from the [collection of Xiph](https://media.xiph.org/video/derf/): `crowd_run`,
+`old_town_cross`, `park_joy`, `pedestrian_area`, `rush_hour`, `sintel_trailer` (two scenes),
+`sunflower`, `touchdown_pass` and `tractor`. Noise was added, and four frames of each were
+compared with those without it. Both had their default thresholds, vectors in half samples,
+and blocks of 8 samples that share 4. These are the means:
 
-| Scene | Noisy | `Degrain1` | `degrain` | `Degrain3` | `degrain`, 3 frames |
+| Measure | Noisy | `Degrain1` | `degrain` | `Degrain3` | `degrain`, 3 frames |
 |---|---|---|---|---|---|
-| panning, things moving in front | 36.0 | 39.1 | 39.7 | 41.5 | 42.2 |
-| zooming and turning | 36.1 | 39.1 | 39.7 | 41.9 | 42.8 |
-| the same, with finer detail | 36.1 | 38.2 | 38.7 | 40.3 | 41.1 |
+| SSIMULACRA2 (more is better) | 58.9 | 69.7 | 70.6 | 73.8 | 74.0 |
+| Butteraugli, 3-norm (less is better) | 2.06 | 1.53 | 1.44 | 1.28 | 1.24 |
+| XPSNR in dB (more is better) | 38.8 | 40.6 | 40.9 | 41.6 | 41.9 |
+| PSNR of the brightness in dB | 36.1 | 38.7 | 39.4 | 40.4 | 41.1 |
+
+SSIMULACRA2 and Butteraugli are those of libjxl 0.13, and XPSNR that of FFmpeg, with the
+brightness counting six times as much as each colour plane.
 
 Differences from the original:
 
-- Motion is found by brightness alone. The original also looks at the colours by default, for
-  which `chroma=False` switches that off.
+- Motion is looked for by brightness alone. How much the colours differ is added at the end, so
+  that a block found in something of another colour counts less. The original looks at them all
+  the time by default, for which `chroma=False` switches that off.
 - Thresholds are sums over 64 samples in steps of 8-bit video, for all block sizes and
-  formats. The original's are the same, but for half more to allow for the colours of 4:2:0.
+  formats. For blocks with colours, that is the mean over the samples of all planes times 64.
 - `smoothness` takes the place of `truemotion`, `lambda`, `lsad`, `pnew`, `pzero` and
   `pglobal`. There is no choice of search patterns, and no `dct`.
 - Blocks reach beyond the picture so that they cover all of it. The original leaves up to one
@@ -344,13 +352,51 @@ Differences from the original:
 - Samples between others are on a cubic curve (Catmull-Rom), for the colours too, whose
   vectors the original rounds.
 - Weights are floats, and rounding happens once, at the end.
-- It also takes floats, and RGB if the motion was found in another clip.
+- It also takes floats. `degrain` and `compensate` take RGB if the motion was found in another
+  clip.
 - Blocks are square, and at most 32 samples wide.
 - There is one limit for all planes, and no `limitc`. What counts as another scene is a setting
   of the search. No motion is looked for between fields.
 - `compensate` always moves blocks all the way, and has no `time`.
 - Other filters of MVTools are missing: `Recalculate`, `Mask`, `SCDetection`, `Finest`,
-  `Flow`, `FlowBlur`, `FlowInter`, `FlowFPS`, `BlockFPS` and those for Depan.
+  `Flow`, `FlowBlur`, `FlowInter` and those for Depan.
+
+`interpolate` changes the frame rate, as `FlowFPS` and `BlockFPS` do, and makes the frames in
+between. Its way is its own. Each block of the new frame tries the vectors of blocks around it,
+of both old frames, and takes the one along which both are most alike. Then blocks try the
+vectors of their neighbours, a few times over, and prefer one that those have too. In the end
+both frames are mixed, the nearer one more. So there are no holes where things move apart.
+
+Every second frame was taken out of the clips above, and then made again. This is how near
+those came to the real frames, for blocks of 8 that share 4:
+
+| Measure | `FlowFPS` | `BlockFPS` | `interpolate` |
+|---|---|---|---|
+| SSIMULACRA2 (more is better) | 2.2 | 1.3 | 3.8 |
+| Butteraugli, 3-norm (less is better) | 13.6 | 13.8 | 13.9 |
+| XPSNR in dB (more is better) | 35.4 | 35.4 | 35.9 |
+| PSNR of the brightness in dB | 32.3 | 32.2 | 32.9 |
+
+These numbers are low for all of them, as the clips have much motion and only 12 to 25 frames
+per second were left. It depends on the clip: `interpolate` is ahead where the camera moves
+past many details (`park_joy`, `tractor`, `old_town_cross`), and the original where blurred
+things move fast in front (`pedestrian_area`, `rush_hour`), and in `sunflower`.
+
+Differences from the original:
+
+- What only one of both frames shows is still mixed from both, so there are wrong pieces around
+  things that move fast, and at the edges when the camera pans. The original has masks for
+  that.
+- Between scenes the nearer frame is shown. The original mixes both by default, for which
+  `blend=False` shows the earlier one.
+- The number of frames is rounded up: three frames become six at twice the rate. `FlowFPS`
+  rounds down, and `BlockFPS` makes five.
+- RGB is refused.
+- At another scene, the frame states the HDR metadata of the earlier one, even if it shows the
+  later one.
+- There a float of the frame that is not shown can reach the new one on the GPU, if
+  it is infinite, no number, or far beyond white.
+- There are no modes, and no `ml`.
 
 ## The frequency plugin
 
@@ -600,12 +646,14 @@ And with the motion plugin, for one frame before and after unless it says otherw
 | 1080p H.264 with | CPU | GPU |
 |---|---|---|
 | no filter | 3.1 | 3.1 |
-| `find_motion` and `degrain` | 73 | 9.0 |
+| `find_motion` and `degrain` | 90 | 8.4 |
 | the same, without `overlap` | - | 6.2 |
 | the same, blocks of 16 that share 8 | 54 | 11 |
 | the same, blocks of 32 that share 16 | - | 20 |
 | the same, in quarters of a sample | - | 14 |
 | the same, three frames before and after | - | 21 |
+| `find_motion` and `interpolate`, for each frame of twice as many | 84 | 6.1 |
+| the same, blocks of 16 that share 8 | 80 | 7.2 |
 
 The times of `eedi2` were taken on their own. Then no filter took 5.3 ms on the GPU. Some
 hours before it was 3.9 ms, and `eedi2` took from 9 to 11.

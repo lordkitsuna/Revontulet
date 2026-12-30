@@ -1,12 +1,15 @@
 //! The search on the CPU.
 
 use revontulet_api::ClipInfo;
+use revontulet_api::PlaneLayout;
 
 use super::levels;
+use super::levels::Colours;
 use super::levels::Level;
 use super::levels::Plan;
 use super::levels::REACH;
 use super::settings::SearchSettings;
+use crate::blocks;
 use crate::blocks::Blocks;
 use crate::motion::NOTHING_THERE;
 
@@ -57,6 +60,8 @@ impl Found {
 pub(super) struct Finder<'plan> {
     settings: &'plan SearchSettings,
     plan: &'plan Plan,
+    /// How many samples a block has in all planes.
+    samples: usize,
 }
 
 /// The vectors of one size, a unit being one sample of it.
@@ -188,12 +193,20 @@ impl Block<'_> {
 }
 
 impl<'plan> Finder<'plan> {
-    pub(super) fn new(settings: &'plan SearchSettings, plan: &'plan Plan) -> Self {
-        Self { settings, plan }
+    pub(super) fn new(
+        settings: &'plan SearchSettings,
+        plan: &'plan Plan,
+        layout: PlaneLayout,
+    ) -> Self {
+        Self {
+            settings,
+            plan,
+            samples: samples(settings, layout),
+        }
     }
 
     /// Both have all sizes, from the largest to the smallest.
-    pub(super) fn find(&self, current: &[Level], other: &[Level]) -> Found {
+    pub(super) fn find(&self, current: &[Level], other: &[Level], colours: &[Colours; 2]) -> Found {
         let mut coarse: Option<Grid<'_>> = None;
         for (number, size) in self.plan.levels.iter().enumerate().rev() {
             let (current, other) = (&current[number], &other[number]);
@@ -242,7 +255,14 @@ impl<'plan> Finder<'plan> {
                 grid
             });
         }
-        let grid = coarse.expect("there is at least one size");
+        let mut grid = coarse.expect("there is at least one size");
+        let blocks = grid.blocks;
+        for (at, vector) in grid.vectors.iter_mut().enumerate() {
+            let (column, row) = (at % blocks.across, at / blocks.across);
+            let corner = [column, row].map(|at| (at * blocks.step) as i32);
+            let place = [4 * corner[0] + vector.x, 4 * corner[1] + vector.y];
+            vector.difference += colours[0].difference(&colours[1], blocks.size, corner, place);
+        }
         self.finished(&grid)
     }
 
@@ -313,8 +333,8 @@ impl<'plan> Finder<'plan> {
     }
 
     fn finished(&self, grid: &Grid<'_>) -> Found {
-        let area = (grid.blocks.size * grid.blocks.size) as i32;
-        let limit = scene_limit(self.settings);
+        let limit = scene_limit(self.settings, self.samples);
+        let scale = scale(self.samples);
         let is_changed = |vector: &&Vector| vector.difference > limit;
         let changed = grid.vectors.iter().filter(is_changed).count();
         let count = grid.vectors.len();
@@ -323,7 +343,7 @@ impl<'plan> Finder<'plan> {
             if is_other_scene {
                 NOTHING_THERE
             } else {
-                (vector.difference * 4) as f32 / area as f32
+                vector.difference as f32 * scale
             }
         };
         Found {
@@ -334,10 +354,23 @@ impl<'plan> Finder<'plan> {
     }
 }
 
-/// [`SearchSettings::scene_difference`] for a whole block, in 12 bits.
-pub(super) fn scene_limit(settings: &SearchSettings) -> i32 {
-    let area = (settings.block_size * settings.block_size) as i32;
-    i32::from(settings.scene_difference) * area / 4
+/// How many samples a block has in all planes together.
+pub(super) fn samples(settings: &SearchSettings, layout: PlaneLayout) -> usize {
+    let planes = 0..layout.plane_count();
+    let ratios = planes.map(|plane| blocks::ratios(layout, plane));
+    let area = settings.block_size * settings.block_size;
+    ratios.map(|[across, down]| area / (across * down)).sum()
+}
+
+/// Turns differences of blocks with so many samples into those of 64, in steps of 8-bit video.
+/// Both the CPU and the GPU multiply by it, so that they round the same way.
+pub(super) fn scale(samples: usize) -> f32 {
+    4.0 / samples as f32
+}
+
+/// [`SearchSettings::scene_difference`] for a whole block of so many samples, in 12 bits.
+pub(super) fn scene_limit(settings: &SearchSettings, samples: usize) -> i32 {
+    i32::from(settings.scene_difference) * samples as i32 / 4
 }
 
 #[cfg(test)]

@@ -1,7 +1,5 @@
 //! The filter behind `degrain` and `compensate`.
 
-use std::sync::Arc;
-
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::Filter;
@@ -21,12 +19,9 @@ use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 
 use super::plane::Moved;
-use super::plane::Plane;
-use super::samples;
+use super::plane_rules::PlaneRules;
 use super::samples::Number;
-use super::settings;
 use super::shaders;
-use super::window::Side;
 use crate::blocks::Blocks;
 use crate::frames;
 use crate::motion::Field;
@@ -55,18 +50,11 @@ pub(super) struct Followed {
     /// Which frame each vector clip leads to.
     offsets: Vec<isize>,
     weighting: Weighting,
-    limit: f32,
     /// For each plane.
     planes: Vec<PlaneRules>,
     first: GpuShader,
     same: GpuShader,
     weighed: GpuShader,
-}
-
-struct PlaneRules {
-    sides: [Side; 2],
-    added: GpuShader,
-    last: GpuShader,
 }
 
 /// A frame to take blocks from.
@@ -86,14 +74,8 @@ impl Followed {
         limit: f32,
     ) -> Clip {
         let info = clip.info().clone();
-        let planes = (0..info.plane_count()).map(|plane| {
-            let sides = Side::both(blocks, info.layout, plane);
-            PlaneRules {
-                added: shaders::added(&sides),
-                last: shaders::last(&sides, limit, info.sample),
-                sides,
-            }
-        });
+        let planes = 0..info.plane_count();
+        let planes = planes.map(|plane| PlaneRules::new(&info, blocks, plane, limit));
         let filter = Self {
             name,
             planes: planes.collect(),
@@ -102,7 +84,6 @@ impl Followed {
             same: shaders::same(),
             weighed: shaders::weighed(&weighting),
             weighting,
-            limit,
             info,
         };
         let vectors = fields.into_iter().map(|field| field.vectors.clone());
@@ -167,8 +148,6 @@ impl Followed {
     }
 
     fn render_as<T: Number>(&self, n: usize, inputs: &Inputs, output: &mut FrameMut) -> Result<()> {
-        let most = self.info.sample.max_value().map_or(1.0, f32::from);
-        let limit = self.limit * samples::step(self.info.sample);
         let input = inputs.get(0, n)?;
         let mut others = Vec::new();
         for other in self.others(n) {
@@ -189,28 +168,11 @@ impl Followed {
             if number == 0 || strength != self.weighting.strength(number - 1) {
                 moved = self.moved(n, inputs, &others, strength)?;
             }
-            let own = Plane::new::<T>(input, number)?;
-            let mut sum = Plane {
-                samples: own.samples.clone(),
-                ..own
-            };
+            let mut pairs = Vec::new();
             for (other, moved) in others.iter().zip(&moved) {
-                let other = Plane::new::<T>(inputs.get(0, other.frame)?, number)?;
-                sum.add(&own, &other, &rules.sides, moved);
+                pairs.push((inputs.get(0, other.frame)?, moved.as_slice()));
             }
-            let rows = own.samples.chunks_exact(own.width);
-            let sums = sum.samples.chunks_exact(own.width);
-            for ((to, own), sum) in output.rows_mut::<T>(number)?.zip(rows).zip(sums) {
-                for ((to, own), &sum) in to.iter_mut().zip(own).zip(sum) {
-                    let is_limited = self.limit < settings::NO_LIMIT;
-                    let sum = if is_limited {
-                        sum.max(own - limit).min(own + limit)
-                    } else {
-                        sum
-                    };
-                    *to = T::from_float(sum, most);
-                }
-            }
+            rules.render::<T>(input, &pairs, output)?;
         }
         Ok(())
     }
@@ -276,13 +238,8 @@ impl GpuFilter for Followed {
             if number == 0 || strength != self.weighting.strength(number - 1) {
                 moved = self.weigh(&mut work, &others, strength);
             }
-            self.add(
-                &mut work,
-                &frame.plane(number),
-                &others,
-                &moved,
-                (number, rules),
-            );
+            let pairs: Vec<_> = others.iter().map(|(frame, _)| frame).zip(&moved).collect();
+            rules.run(&mut work, &frame, &pairs, &moved[moved.len() - 1]);
         }
         Ok(work)
     }
@@ -296,8 +253,8 @@ impl Followed {
         others: &[(GpuFrame, GpuFrame)],
         strength: f32,
     ) -> Vec<GpuPicture> {
-        let blocks = &self.planes[0].sides;
-        let picture = |work: &mut GpuWork| work.vector_scratch(blocks[0].count, blocks[1].count);
+        let [width, height] = self.planes[0].blocks();
+        let picture = |work: &mut GpuWork| work.vector_scratch(width, height);
         let mut before = picture(work);
         work.run(GpuPass::new(&self.first, &before));
         let mut moved = Vec::new();
@@ -313,44 +270,5 @@ impl Followed {
             moved.push(to);
         }
         moved
-    }
-
-    fn add(
-        &self,
-        work: &mut GpuWork,
-        own: &GpuPicture,
-        others: &[(GpuFrame, GpuFrame)],
-        moved: &[GpuPicture],
-        (number, rules): (usize, &PlaneRules),
-    ) {
-        let size = self.info.plane_size(number).expect("the plane exists");
-        let table = |side: &Side| {
-            // A table needs a number, even if blocks share no samples.
-            if side.rising.is_empty() {
-                Arc::from([1.0])
-            } else {
-                Arc::clone(&side.rising)
-            }
-        };
-        let totals = &moved[moved.len() - 1];
-        let mut before = own.clone();
-        for (at, ((other, _), blocks)) in others.iter().zip(moved).enumerate() {
-            let (shader, to) = if at + 1 == others.len() {
-                (&rules.last, GpuWork::output(number))
-            } else {
-                (&rules.added, work.scratch(size.width, size.height))
-            };
-            let pass = GpuPass::new(shader, &to)
-                .read(own)
-                .read(&other.plane(number))
-                .read(&before)
-                .read(blocks)
-                .read(totals);
-            work.run(
-                pass.table(&table(&rules.sides[0]))
-                    .table(&table(&rules.sides[1])),
-            );
-            before = to;
-        }
     }
 }

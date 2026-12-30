@@ -112,7 +112,7 @@ replaces an old one and says so.
 | `plugins/colour` | Hue, saturation, tone mapping and Retinex |
 | `plugins/fields` | Deinterlacing and undoing telecine |
 | `plugins/doubling` | Filling in every second row along edges: SangNom, nnedi3 and EEDI2 |
-| `plugins/motion` | Finding motion, and removing noise along it |
+| `plugins/motion` | Finding motion, removing noise along it, and making frames in between |
 | `plugins/frequency` | Removing noise by its frequencies |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 

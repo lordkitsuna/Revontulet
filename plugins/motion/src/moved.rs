@@ -3,8 +3,10 @@
 //! What such a filter adds to a sample is a sum over frames and over the blocks that hold the
 //! sample, so it can add one frame after the other.
 
+mod between;
 mod followed;
 mod plane;
+mod plane_rules;
 mod samples;
 mod settings;
 mod shaders;
@@ -15,6 +17,9 @@ use revontulet_api::Error;
 use revontulet_api::Result;
 
 use crate::Motion;
+pub use between::InterpolateSettings;
+pub use between::NewRate;
+pub(crate) use between::interpolate;
 use followed::Followed;
 use followed::Weighting;
 pub use settings::CompensateSettings;

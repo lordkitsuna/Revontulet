@@ -5,12 +5,15 @@
 //! vectors of their neighbours and those next to their own, a few times over. MVTools goes
 //! through the blocks one after the other instead, which a GPU cannot do.
 //!
+//! Only the brightness is searched. At the end the difference of the colours is added, so that
+//! a block found in something of another colour counts as different.
+//!
 //! All of it is done in whole numbers, so that the CPU and the GPU find the same.
 
 mod finder;
-mod levels;
+pub(crate) mod levels;
 mod settings;
-mod shaders;
+pub(crate) mod shaders;
 
 use std::sync::Arc;
 
@@ -22,6 +25,7 @@ use revontulet_api::Frame;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::GpuFilter;
+use revontulet_api::GpuFrame;
 use revontulet_api::GpuInputs;
 use revontulet_api::GpuPass;
 use revontulet_api::GpuPicture;
@@ -40,6 +44,7 @@ use crate::motion::Field;
 use crate::motion::NOTHING_THERE;
 use finder::Finder;
 use finder::Found;
+use levels::Colours;
 use levels::Level;
 use levels::Plan;
 use levels::Size;
@@ -92,7 +97,7 @@ pub(crate) fn find_motion(clip: Clip, settings: &SearchSettings) -> Result<Motio
     output.frame_rate = info.frame_rate;
     let shared = Arc::new(Shared {
         plan: Plan::new(settings, info.width, info.height),
-        shaders: Shaders::new(settings, info.sample, &blocks),
+        shaders: Shaders::new(settings, info.sample, info.layout, &blocks),
         settings: settings.clone(),
     });
     let mut fields = Vec::new();
@@ -127,9 +132,11 @@ impl Search {
 
     fn found(&self, frame: &Frame, other: &Frame) -> Result<Found> {
         let Shared { settings, plan, .. } = &*self.shared;
+        let colours = [Colours::new(frame)?, Colours::new(other)?];
         let current = Level::all(frame, plan)?;
         let other = Level::all(other, plan)?;
-        Ok(Finder::new(settings, plan).find(&current, &other))
+        let finder = Finder::new(settings, plan, self.input.layout);
+        Ok(finder.find(&current, &other, &colours))
     }
 }
 
@@ -199,24 +206,24 @@ impl GpuFilter for Search {
             }
             return Ok(work);
         };
-        self.run(&mut work, &frame.plane(0), &other.plane(0));
+        self.run(&mut work, &frame, &other);
         Ok(work)
     }
 }
 
 impl Search {
-    fn run(&self, work: &mut GpuWork, frame: &GpuPicture, other: &GpuPicture) {
+    fn run(&self, work: &mut GpuWork, frame: &GpuFrame, other: &GpuFrame) {
         let Shared {
             settings,
             plan,
             shaders,
         } = &*self.shared;
-        let mut sizes = [frame, other].map(|plane| {
+        let mut sizes = [frame, other].map(|frame| {
             let mut pictures: Vec<GpuPicture> = Vec::new();
             for level in &plan.levels {
                 let picture = work.scratch(level.width, level.height);
                 let pass = match pictures.last() {
-                    None => GpuPass::new(&shaders.prepared, &picture).read(plane),
+                    None => GpuPass::new(&shaders.prepared, &picture).read(&frame.plane(0)),
                     Some(larger) => GpuPass::new(&shaders.halved, &picture).read(larger),
                 };
                 work.run(pass);
@@ -235,7 +242,7 @@ impl Search {
                 *picture = packed;
             }
         }
-        let [current, other] = sizes;
+        let [current, others] = sizes;
         let mut coarse: Option<GpuPicture> = None;
         for (number, level) in plan.levels.iter().enumerate().rev() {
             let (across, down) = (level.blocks.across, level.blocks.down);
@@ -253,7 +260,7 @@ impl Search {
                 None => pass,
                 Some(coarse) => pass.read(coarse),
             };
-            work.run(with_coarse(with_level(pass, &other[number])));
+            work.run(with_coarse(with_level(pass, &others[number])));
             let level_kind = if coarse.is_none() {
                 LevelKind::Smallest
             } else {
@@ -261,7 +268,9 @@ impl Search {
             };
             for _ in 0..levels::rounds(number) {
                 let pass = GpuPass::new(shaders.round.of(level_kind), &spare);
-                work.run(with_coarse(with_level(pass, &other[number]).read(&vectors)));
+                work.run(with_coarse(
+                    with_level(pass, &others[number]).read(&vectors),
+                ));
                 std::mem::swap(&mut vectors, &mut spare);
             }
             if number == 0 {
@@ -276,13 +285,27 @@ impl Search {
                     });
                     for &step in settings.precision.steps() {
                         let pass = GpuPass::new(shaders.finer.of(level_kind), &spare);
-                        let pass = with_level(pass, &other[0]);
+                        let pass = with_level(pass, &others[0]);
                         let pass = between.iter().fold(pass, GpuPass::read).read(&vectors);
                         let pass = with_coarse(pass);
                         work.run(pass.number(scale).number(step as f32));
                         std::mem::swap(&mut vectors, &mut spare);
                         scale = 1.0;
                     }
+                }
+                if self.input.plane_count() > 1 {
+                    let pass = GpuPass::new(&shaders.coloured, &spare).read(&vectors);
+                    let planes = [(frame, 1), (frame, 2), (other, 1), (other, 2)];
+                    let pass = planes.into_iter().fold(pass, |pass, (frame, plane)| {
+                        let size = self.input.plane_size(plane).expect("the plane exists");
+                        let picture = work.scratch(size.width, size.height);
+                        let prepared = GpuPass::new(&shaders.prepared_colours, &picture);
+                        work.run(prepared.read(&frame.plane(plane)));
+                        pass.read(&picture)
+                    });
+                    work.run(pass.number(scale));
+                    std::mem::swap(&mut vectors, &mut spare);
+                    scale = 1.0;
                 }
                 self.finish(work, &vectors, scale);
             }
@@ -430,6 +453,72 @@ mod tests {
             .flat_map(|at| at.to_le_bytes())
             .collect();
         assert_eq!(revontulet_testkit::crc_32(&bytes), 0xd266_d59f);
+    }
+
+    /// The same with colours, which are read between their samples.
+    #[test]
+    fn all_differences_of_colours_are_those_of_before() {
+        let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Yuv420, 90, 70);
+        let info = ClipInfo::try_new(shape, 2).expect("valid");
+        let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), |at| {
+            // Squares that move in whole numbers, by odd ones for the colours.
+            let scale = if at.plane == 0 { 1 } else { 2 };
+            let x = (at.x * scale + 200 - 5 * at.frame) / 7;
+            let y = (at.y * scale + 3 * at.frame) / 6;
+            let square = (x * x * 31 + y * y * 17 + x * y * 7 + 40 * at.plane) % 97;
+            (80 + square + (at.x * 5 + at.y * 3 + at.frame) % 7) as f32
+        });
+        let settings = SearchSettings {
+            precision: Precision::Quarter,
+            ..SearchSettings::default()
+        };
+        let found = found(clip, &settings, 0, 1);
+        let bytes: Vec<u8> = found[2].iter().flat_map(|at| at.to_le_bytes()).collect();
+        assert_eq!(revontulet_testkit::crc_32(&bytes), 0x2980_42ac);
+    }
+
+    /// U changes by 4 steps and V by 8, both above and below the middle.
+    #[test]
+    fn colours_count_as_much_as_they_differ() {
+        for (layout, expected) in [
+            (PlaneLayout::Yuv420, 128.0),
+            (PlaneLayout::Yuv422, 192.0),
+            (PlaneLayout::Yuv444, 256.0),
+        ] {
+            for sample in [SampleFormat::U8, SampleFormat::U10, SampleFormat::F32] {
+                for start in [64.0, 192.0] {
+                    let shape = FrameShape::new(sample, layout, 64, 48);
+                    let info = ClipInfo::try_new(shape, 2).expect("a valid clip");
+                    let paint = move |at: Position| {
+                        let changes = [0.0, 4.0, 8.0];
+                        let level = start + changes[at.plane] * at.frame as f32;
+                        match sample {
+                            SampleFormat::U8 => level,
+                            SampleFormat::F32 if at.plane == 0 => 0.5,
+                            SampleFormat::F32 => (level - 128.0) / 256.0,
+                            _ => level * 4.0,
+                        }
+                    };
+                    let stated = FrameProperties::default();
+                    let clip = revontulet_testkit::painted_clip(info, stated, paint);
+                    // Blocks that differ by just that much are still the same scene.
+                    for (limit, is_same) in [(expected as u16, true), (expected as u16 - 1, false)]
+                    {
+                        let settings = SearchSettings {
+                            scene_difference: limit,
+                            ..SearchSettings::default()
+                        };
+                        let found = found(clip.clone(), &settings, 0, 1);
+                        let expected = if is_same { expected } else { NOTHING_THERE };
+                        assert!(
+                            found[2].iter().all(|&at| (at - expected).abs() < 0.01),
+                            "{layout:?}, {sample:?}, {start}, {limit}: {}",
+                            found[2][0]
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

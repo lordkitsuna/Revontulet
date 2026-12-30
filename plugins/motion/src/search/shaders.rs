@@ -1,6 +1,7 @@
 //! The search on the GPU, step by step as in `finder`.
 
 use revontulet_api::GpuShader;
+use revontulet_api::PlaneLayout;
 use revontulet_api::SampleFormat;
 
 use super::finder;
@@ -8,12 +9,14 @@ use super::finder::FARTHEST;
 use super::levels::MOST;
 use super::levels::REACH;
 use super::settings::SearchSettings;
+use crate::blocks;
 use crate::blocks::Blocks;
 use crate::motion::NOTHING_THERE;
 
 pub(super) struct Shaders {
     /// Turns samples into 12 bits.
     pub prepared: GpuShader,
+    pub prepared_colours: GpuShader,
     pub halved: GpuShader,
     /// The first vectors: from all around in the smallest picture, and from the smaller
     /// picture in others.
@@ -27,6 +30,8 @@ pub(super) struct Shaders {
     pub packed_between: [GpuShader; 3],
     /// Tries fractions of a sample.
     pub finer: ForLevels,
+    /// Adds how much the colours differ.
+    pub coloured: GpuShader,
     /// Marks blocks that differ much, and counts them.
     pub differing: GpuShader,
     pub summed: GpuShader,
@@ -141,7 +146,13 @@ fn pixel(at: vec2<i32>) -> f32 {
 
 impl Shaders {
     /// `blocks` are those of the full size.
-    pub(super) fn new(settings: &SearchSettings, sample: SampleFormat, blocks: &Blocks) -> Self {
+    pub(super) fn new(
+        settings: &SearchSettings,
+        sample: SampleFormat,
+        layout: PlaneLayout,
+        blocks: &Blocks,
+    ) -> Self {
+        let samples = finder::samples(settings, layout);
         let search = |unit, kind, text: &str| {
             let text = format!("{}{text}", block(settings, blocks, unit, kind));
             GpuShader::new(text)
@@ -181,12 +192,13 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
                 .vector_source("vectors");
             with_coarse(shader, kind).number("scale").number("step")
         };
-        let limit = finder::scene_limit(settings);
+        let limit = finder::scene_limit(settings, samples);
         let differing = format!(
             "fn pixel(at: vec2<i32>) -> f32 {{ return select(0.0, 1.0, vectors(at).z > {limit}.0); }}"
         );
         Self {
             prepared: prepared(sample),
+            prepared_colours: prepared_colours(sample),
             halved: GpuShader::new(HALVED).source("larger"),
             around: search(Unit::Whole, LevelKind::Smallest, &around),
             start: with_coarse(
@@ -194,20 +206,22 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
                 LevelKind::Larger,
             ),
             round: ForLevels::new(round),
-            packed: packed(blocks, "picture(at)"),
+            packed: packed(blocks, WHOLE),
             packed_between: ["right(at)", "down(at)", "both(at)"]
                 .map(|sample| packed(blocks, sample)),
             finer: ForLevels::new(finer),
+            coloured: coloured(blocks, layout),
             differing: GpuShader::new(differing).vector_source("vectors"),
             summed: GpuShader::new(SUMMED).source("counts"),
-            finish: finish(settings, blocks),
+            finish: finish(settings, blocks, samples),
             nothing: GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return value(); }")
                 .number("value"),
         }
     }
 }
 
-fn prepared(sample: SampleFormat) -> GpuShader {
+/// Turns samples into 12 bits.
+pub(crate) fn prepared(sample: SampleFormat) -> GpuShader {
     const MOST_AND_ONE: f32 = (MOST + 1) as f32;
     let level = match sample.max_value() {
         None => format!("clamp(plane(at), 0.0, 1.0) * {MOST_AND_ONE:?}"),
@@ -217,6 +231,76 @@ fn prepared(sample: SampleFormat) -> GpuShader {
     let text =
         format!("fn pixel(at: vec2<i32>) -> f32 {{ return min(floor({level}), {MOST}.0); }}");
     GpuShader::new(text).source("plane")
+}
+
+/// The same for U and V, which are from -0.5 to 0.5 in floats.
+fn prepared_colours(sample: SampleFormat) -> GpuShader {
+    const STEPS: i32 = MOST + 1;
+    if sample != SampleFormat::F32 {
+        return prepared(sample);
+    }
+    let text = format!(
+        "
+fn pixel(at: vec2<i32>) -> f32 {{
+    let steps = floor(clamp(plane(at), -0.5, 0.5) * {STEPS}.0);
+    return min(steps + {STEPS}.0 * 0.5, {MOST}.0);
+}}
+"
+    );
+    GpuShader::new(text).source("plane")
+}
+
+/// Adds the differences of both planes with colours, as `levels::Colours` does. Vectors get
+/// quarters of a sample as their unit, of which they had one in `scale`.
+fn coloured(blocks: &Blocks, layout: PlaneLayout) -> GpuShader {
+    let (size, step) = (blocks.size, blocks.step);
+    let [across, down] = blocks::ratios(layout, 1);
+    // The units in a sample are 4 or 8 in each direction, so dividing by them is a shift.
+    let [shift_x, shift_y] = [across, down].map(|ratio| (4 * ratio).ilog2());
+    let text = format!(
+        "
+const RATIO = vec2({across}, {down});
+const UNITS = 4 * RATIO;
+const SHIFTS = vec2({shift_x}u, {shift_y}u);
+fn mixed(four: vec4<f32>, part: vec2<i32>) -> i32 {{
+    let samples = vec4<i32>(four);
+    let rows = samples.xz * (UNITS.x - part.x) + samples.yw * part.x;
+    let sum = rows.x * (UNITS.y - part.y) + rows.y * part.y;
+    return (sum + UNITS.x * UNITS.y / 2) >> (SHIFTS.x + SHIFTS.y);
+}}
+fn pixel(at: vec2<i32>) -> vec4<f32> {{
+    let vector = vectors(at).xyz * vec3(scale(), scale(), 1.0);
+    let corner = at * {step} / RATIO;
+    let start = 4 * at * {step} + vec2<i32>(vector.xy);
+    var sum = 0;
+    for (var y = 0; y < {size} / RATIO.y; y++) {{
+        for (var x = 0; x < {size} / RATIO.x; x++) {{
+            let place = start + UNITS * vec2(x, y);
+            let part = place & (UNITS - 1);
+            let first = place >> SHIFTS;
+            let u = vec4(
+                other_u(first), other_u(first + vec2(1, 0)),
+                other_u(first + vec2(0, 1)), other_u(first + vec2(1, 1)),
+            );
+            let v = vec4(
+                other_v(first), other_v(first + vec2(1, 0)),
+                other_v(first + vec2(0, 1)), other_v(first + vec2(1, 1)),
+            );
+            sum += abs(i32(own_u(corner + vec2(x, y))) - mixed(u, part));
+            sum += abs(i32(own_v(corner + vec2(x, y))) - mixed(v, part));
+        }}
+    }}
+    return vec4(vector.xy, vector.z + f32(sum), 0.0);
+}}
+"
+    );
+    GpuShader::new(text)
+        .vector_source("vectors")
+        .source("own_u")
+        .source("own_v")
+        .source("other_u")
+        .source("other_v")
+        .number("scale")
 }
 
 /// WGSL that searches for one block. Its functions match those of `finder::Block`.
@@ -261,13 +345,7 @@ fn begin(vector: vec3<i32>) {{
     best = vector;
     least = vector.z + price(vector.xy);
 }}
-// Four samples in a row, of which the first is `by` after the first of `low`.
-fn shifted(low: vec4<f32>, high: vec4<f32>, by: i32) -> vec4<f32> {{
-    let is_far = (by & 2) != 0;
-    let four = select(low, vec4(low.zw, high.xy), is_far);
-    let next = select(high.x, high.z, is_far);
-    return select(four, vec4(four.yzw, next), (by & 1) != 0);
-}}
+{SHIFTED}
 {rows}
 // The samples stay below 4096 and a block has at most 1024, so floats hold all sums exactly.
 fn difference(place: vec2<i32>, most: i32) -> i32 {{
@@ -306,6 +384,20 @@ fn picture_size() -> vec2<i32> {{ return vec2(i32(width()), i32(height())); }}
         most = i32::MAX
     )
 }
+
+/// To pack samples as they are.
+pub(crate) const WHOLE: &str = "picture(at)";
+
+/// WGSL that takes four samples in a row out of a [`packed`] picture.
+pub(crate) const SHIFTED: &str = "
+// Four samples in a row, of which the first is `by` after the first of `low`.
+fn shifted(low: vec4<f32>, high: vec4<f32>, by: i32) -> vec4<f32> {
+    let is_far = (by & 2) != 0;
+    let four = select(low, vec4(low.zw, high.xy), is_far);
+    let next = select(high.x, high.z, is_far);
+    return select(four, vec4(four.yzw, next), (by & 1) != 0);
+}
+";
 
 /// The rows of a block at a whole place.
 const WHOLE_ROWS: &str = "
@@ -366,7 +458,7 @@ fn next_four(i: i32, y: i32) -> vec4<f32> {
 /// Packs four samples in a row into one, which takes fewer reads. A border of one block is
 /// added on every side: vectors can point there. `sample` says what to pack. Between samples
 /// that is the same as in `Level::doubled`. Beyond the edges there is nothing between.
-fn packed(blocks: &Blocks, sample: &str) -> GpuShader {
+pub(crate) fn packed(blocks: &Blocks, sample: &str) -> GpuShader {
     let border = blocks.size;
     let text = format!(
         "
@@ -406,14 +498,13 @@ fn pixel(target_at: vec2<i32>) -> vec4<f32> {{
 }
 
 /// The size of a picture that [`packed`] makes.
-pub(super) fn packed_size(blocks: &Blocks, width: usize, height: usize) -> [usize; 2] {
+pub(crate) fn packed_size(blocks: &Blocks, width: usize, height: usize) -> [usize; 2] {
     let border = 2 * blocks.size;
     [(width + border).div_ceil(4), height + border]
 }
 
-fn finish(settings: &SearchSettings, blocks: &Blocks) -> GpuShader {
-    // In steps of 8-bit video, over 64 samples.
-    let scale = 4.0 / (blocks.size * blocks.size) as f32;
+fn finish(settings: &SearchSettings, blocks: &Blocks, samples: usize) -> GpuShader {
+    let scale = finder::scale(samples);
     let most = settings.scene_share * (blocks.across * blocks.down) as f32;
     let text = format!(
         "

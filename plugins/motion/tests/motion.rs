@@ -8,10 +8,13 @@ use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
+use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 use revontulet_motion::CompensateSettings;
 use revontulet_motion::DegrainSettings;
+use revontulet_motion::InterpolateSettings;
 use revontulet_motion::MotionExt;
+use revontulet_motion::NewRate;
 use revontulet_motion::Precision;
 use revontulet_motion::SearchSettings;
 use revontulet_testkit::Position;
@@ -88,12 +91,16 @@ fn render(clip: &Clip, n: usize) -> Frame {
 
 /// The mean squared difference of two frames, `edge` samples away from the edges.
 fn distance(a: &Frame, b: &Frame, plane: usize, edge: usize) -> f32 {
-    let (a, b) = (a.rows::<u8>(plane), b.rows::<u8>(plane));
-    let rows: Vec<_> = a.expect("8 bits").zip(b.expect("8 bits")).collect();
+    distance_of::<u8>(a, b, plane, edge)
+}
+
+fn distance_of<T: Sample + Into<f32>>(a: &Frame, b: &Frame, plane: usize, edge: usize) -> f32 {
+    let (a, b) = (a.rows::<T>(plane), b.rows::<T>(plane));
+    let rows: Vec<_> = a.expect("its type").zip(b.expect("its type")).collect();
     let (mut sum, mut count) = (0.0, 0.0);
     for (a, b) in &rows[edge..rows.len() - edge] {
         for (&a, &b) in a.iter().zip(*b).take(a.len() - edge).skip(edge) {
-            sum += (f32::from(a) - f32::from(b)).powi(2);
+            sum += (a.into() - b.into()).powi(2);
             count += 1.0;
         }
     }
@@ -479,4 +486,214 @@ fn the_limit_is_in_steps_of_8_bits_for_floats_too() {
     let mut samples = frame.rows::<f32>(0).expect("floats").flatten();
     assert!(samples.all(|&found| (found - 0.5 - 0.5 / 255.0).abs() < 1e-6));
     revontulet_testkit::check_gpu(&made, 1e-6);
+}
+
+fn at_rate(rate: NewRate) -> InterpolateSettings {
+    let mut settings = InterpolateSettings::default();
+    settings.rate = rate;
+    settings
+}
+
+/// The spots move by 12 and 8 samples from frame to frame, so the frame between is known.
+#[test]
+fn new_frames_show_what_is_between() {
+    for (sample, layout, size) in [
+        (SampleFormat::U8, PlaneLayout::Yuv420, (191, 127)),
+        (SampleFormat::U8, PlaneLayout::Yuv422, (192, 128)),
+    ] {
+        let all = moving(FrameShape::new(sample, layout, size.0, size.1), 5, 0.0);
+        let halves = InterpolateSettings::default();
+        let fewer = at_rate(NewRate::Times(Rational::new(1, 2)));
+        let motion = all.clone().find_motion(&SearchSettings::default());
+        let clip = all
+            .clone()
+            .interpolate(&motion.expect("valid"), &fewer)
+            .expect("valid");
+        assert_eq!(clip.info().frame_count, 3);
+        let motion = clip.clone().find_motion(&SearchSettings::default());
+        let made = clip
+            .interpolate(&motion.expect("valid"), &halves)
+            .expect("valid");
+        assert_eq!(made.info().frame_count, 6);
+        for n in 0..5 {
+            for plane in 0..3 {
+                let found = distance(&render(&made, n), &render(&all, n), plane, 20);
+                assert!(found < 1.0, "{layout:?}, frame {n}, plane {plane}: {found}");
+            }
+        }
+        // Nothing comes after the last one.
+        assert_eq!(distance(&render(&made, 5), &render(&made, 4), 0, 0), 0.0);
+        revontulet_testkit::check_gpu(&made, 1.0);
+    }
+}
+
+#[test]
+fn the_gpu_makes_the_same_new_frames() {
+    let cases = [
+        (SampleFormat::U16, PlaneLayout::Yuv444, 4, 2, (5, 2)),
+        (SampleFormat::F32, PlaneLayout::Yuv420, 8, 0, (3, 1)),
+        (SampleFormat::U10, PlaneLayout::Grey, 32, 16, (4, 3)),
+        (SampleFormat::U12, PlaneLayout::Yuv422, 16, 6, (2, 3)),
+    ];
+    for (sample, layout, block_size, overlap, times) in cases {
+        let clip = moving(FrameShape::new(sample, layout, 86, 58), 3, 12.0);
+        let settings = search(|settings| {
+            settings.block_size = block_size;
+            settings.overlap = overlap;
+            settings.precision = Precision::Quarter;
+        });
+        let motion = clip.clone().find_motion(&settings).expect("valid");
+        let settings = at_rate(NewRate::Times(Rational::new(times.0, times.1)));
+        let made = clip.interpolate(&motion, &settings).expect("valid");
+        let tolerance = if sample == SampleFormat::F32 {
+            1e-5
+        } else {
+            1.0
+        };
+        revontulet_testkit::check_gpu(&made, tolerance);
+    }
+}
+
+#[test]
+fn between_scenes_the_nearer_frame_is_shown() {
+    let info = ClipInfo::try_new(grey(64, 48), 2).expect("a valid clip");
+    let paint = |at: Position| spots(at.x as isize, at.y as isize + 5000 * at.frame as isize);
+    let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
+    let settings = search(|settings| settings.scene_difference = 200);
+    let motion = clip.clone().find_motion(&settings).expect("valid");
+    let settings = at_rate(NewRate::Times(Rational::new(4, 1)));
+    let made = clip.clone().interpolate(&motion, &settings).expect("valid");
+    for (n, shown) in [0, 0, 0, 1, 1, 1, 1, 1].into_iter().enumerate() {
+        assert_eq!(
+            distance(&render(&made, n), &render(&clip, shown), 0, 0),
+            0.0,
+            "{n}"
+        );
+    }
+    revontulet_testkit::check_gpu(&made, 0.0);
+}
+
+#[test]
+fn new_frames_know_their_time() {
+    let mut info = ClipInfo::try_new(grey(32, 32), 3).expect("a valid clip");
+    info.frame_rate = Some(Rational::new(24, 1));
+    let mut stated = FrameProperties::default();
+    stated.timestamp = Some(Rational::new(1, 2));
+    stated.duration = Some(Rational::new(1, 24));
+    let clip = revontulet_testkit::painted_clip(info, stated, |at| at.frame as f32);
+    let motion = clip
+        .clone()
+        .find_motion(&SearchSettings::default())
+        .expect("valid");
+    let sixty = NewRate::Exactly(Rational::new(60, 1));
+    let made = clip
+        .clone()
+        .interpolate(&motion, &at_rate(sixty))
+        .expect("valid");
+    assert_eq!(made.info().frame_rate, Some(Rational::new(60, 1)));
+    assert_eq!(made.info().frame_count, 8);
+    assert_eq!(
+        render(&made, 1).properties().duration,
+        Some(Rational::new(1, 60))
+    );
+    revontulet_testkit::check_gpu(&made, 1.0);
+
+    for wrong in [
+        NewRate::Times(Rational::new(0, 1)),
+        NewRate::Times(Rational::new(-2, 1)),
+        NewRate::Times(Rational::new(1, 0)),
+        NewRate::Times(Rational::new(101, 1)),
+        NewRate::Exactly(Rational::new(2401, 1)),
+    ] {
+        let error = clip.clone().interpolate(&motion, &at_rate(wrong));
+        assert!(
+            error
+                .expect_err("a wrong rate")
+                .to_string()
+                .contains("rate"),
+            "{wrong:?}"
+        );
+    }
+    let unknown = moving(grey(32, 32), 3, 0.0);
+    let error = unknown.interpolate(&motion, &at_rate(sixty));
+    assert!(
+        error
+            .expect_err("no rate")
+            .to_string()
+            .contains("no constant frame rate")
+    );
+    let rgb = moving(
+        FrameShape::new(SampleFormat::U8, PlaneLayout::Rgb, 32, 32),
+        3,
+        0.0,
+    );
+    let error = rgb.interpolate(&motion, &InterpolateSettings::default());
+    assert!(error.expect_err("RGB").to_string().contains("RGB"));
+}
+
+/// Both halves are equally bright, and swap their colours.
+#[test]
+fn colours_do_not_mix_with_others() {
+    for (layout, sample) in [
+        (PlaneLayout::Yuv420, SampleFormat::U8),
+        (PlaneLayout::Yuv422, SampleFormat::U10),
+        (PlaneLayout::Yuv444, SampleFormat::F32),
+    ] {
+        let most = sample.max_value().map_or(1.0, f32::from);
+        let shape = FrameShape::new(sample, layout, 64, 48);
+        let info = ClipInfo::try_new(shape, 3).expect("a valid clip");
+        let colour = move |right: usize, n: usize| if right >= 32 && n != 1 { 0.7 } else { 0.4 };
+        let across = if layout == PlaneLayout::Yuv444 { 1 } else { 2 };
+        let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), move |at| {
+            let level = if at.plane == 2 {
+                colour(at.x * across, at.frame)
+            } else {
+                0.5
+            };
+            // The colours of floats have 0 in the middle.
+            let is_around_zero = sample == SampleFormat::F32 && at.plane > 0;
+            most * if is_around_zero { level - 0.5 } else { level }
+        });
+        for precision in [Precision::Whole, Precision::Quarter] {
+            let settings = search(|settings| settings.precision = precision);
+            let motion = clip.clone().find_motion(&settings).expect("valid");
+            let clean = clip
+                .clone()
+                .degrain(&motion, &DegrainSettings::default())
+                .expect("valid");
+            let (made, own) = (render(&clean, 1), render(&clip, 1));
+            let distance = match sample {
+                SampleFormat::U8 => distance_of::<u8>(&made, &own, 2, 0),
+                SampleFormat::F32 => distance_of::<f32>(&made, &own, 2, 0),
+                _ => distance_of::<u16>(&made, &own, 2, 0),
+            };
+            assert_eq!(distance, 0.0, "{layout:?}");
+            revontulet_testkit::check_gpu(&clean, if most == 1.0 { 1e-6 } else { 0.0 });
+        }
+    }
+}
+
+/// The curve between samples goes beyond them at hard edges, but 10 bits end at 1023.
+#[test]
+fn samples_stay_within_their_bits() {
+    let info = ClipInfo::try_new(
+        FrameShape::new(SampleFormat::U10, PlaneLayout::Grey, 96, 64),
+        2,
+    );
+    let paint = |at: Position| {
+        // Half samples from frame to frame.
+        let place = (2 * at.x + at.frame) / 2 + at.y / 7;
+        if place % 13 < 6 { 1023.0 } else { 0.0 }
+    };
+    let info = info.expect("a valid clip");
+    let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
+    let settings = search(|settings| settings.precision = Precision::Quarter);
+    let motion = clip.clone().find_motion(&settings).expect("valid");
+    let made = clip.interpolate(&motion, &at_rate(NewRate::Times(Rational::new(4, 1))));
+    let made = made.expect("valid");
+    for n in 0..4 {
+        let frame = render(&made, n);
+        let most = frame.rows::<u16>(0).expect("16 bits").flatten().max();
+        assert_eq!(most, Some(&1023), "{n}");
+    }
 }
