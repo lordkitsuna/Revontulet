@@ -455,6 +455,36 @@ Differences from the original:
 - It takes all sample formats. The original repeats its last column and row where it has no
   blocks.
 
+## Noise filters on real clips
+
+On 2026-12-30 all of these ran over the ten clips named under the motion plugin, with noise of
+4 steps of 8-bit video in the brightness and 2.5 in the colours. These are the means over four
+frames of each. `degrain` had its default strength, and `nl_means` twice the noise. The others
+got the noise itself, as far as they have a setting for it.
+
+| Filter | SSIMULACRA2 | Butteraugli | XPSNR | PSNR |
+|---|---|---|---|---|
+| `dfttest`, twice the noise's power | 74.2 | 1.11 | 42.3 | 42.0 |
+| `degrain`, 3 frames | 74.0 | 1.24 | 41.9 | 41.1 |
+| `dfttest` | 72.4 | 1.29 | 41.7 | 40.5 |
+| `bm3d`, `frames` 1, twice | 71.5 | 1.30 | 41.8 | 40.6 |
+| `nl_means` | 71.1 | 1.24 | 41.3 | 41.0 |
+| `degrain`, 1 frame | 70.6 | 1.44 | 40.9 | 39.4 |
+| `bm3d` | 70.3 | 1.31 | 41.5 | 40.4 |
+| `bilateral`, 1.5 and 12 | 65.5 | 1.33 | 40.1 | 40.2 |
+| `flux_smooth`, 7 and 7 | 64.8 | 1.70 | 40.0 | 37.7 |
+| `temporal_smooth` | 59.4 | 2.05 | 38.9 | 36.1 |
+| none | 58.9 | 2.06 | 38.8 | 36.1 |
+| `median`, 1 | 51.6 | 2.13 | 37.7 | 36.9 |
+| `temporal_median`, 1 | -3.1 | 11.6 | 35.2 | 31.7 |
+
+`temporal_median` has nothing against motion, so it only suits still pictures. The clips have
+even noise, which is kind to `dfttest` and `bm3d`. Film grain is not like that.
+
+The original DFTTest and BM3DCPU ran over the same frames. With `dfttest`, one sample in
+100000 differs, by one step. With `bm3d` 2.6 % do, almost all by one step, and the measures are
+the same.
+
 ## The frequency plugin
 
 `plugins/frequency` has `dfttest`, `bm3d` and `dct_filter`.
