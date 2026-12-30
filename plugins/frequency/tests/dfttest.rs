@@ -1,5 +1,7 @@
 //! `dfttest`, against numbers that the original's own C++ code gives, and on the GPU.
 
+mod common;
+
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::ColourPrimaries;
@@ -14,7 +16,6 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::RenderContext;
 use revontulet_api::Requests;
 use revontulet_api::Result;
-use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 use revontulet_frequency::DfttestSettings;
 use revontulet_frequency::FrequencyExt;
@@ -23,51 +24,6 @@ use revontulet_frequency::Sigma;
 use revontulet_frequency::SigmaPoint;
 use revontulet_frequency::Window;
 use revontulet_testkit::Position;
-
-/// A number from 0 to 1008 that looks random.
-fn scrambled(a: usize, b: usize) -> usize {
-    (a * 7919 + b * 104_729 + 12_345) * (a + b * 31 + 17) % 1009
-}
-
-/// A moving picture of 8 bits with noise.
-fn noisy(at: Position) -> f32 {
-    let (n, x, y) = (at.frame, at.x + 50 * at.plane, at.y);
-    let noise = scrambled(x + y * 96 + n * 6151, 7) % 21;
-    (50 + (x * 5 + y * 3 + n * 4) % 80 + noise) as f32
-}
-
-/// How many steps of the format one step of 8-bit video is.
-fn step(sample: SampleFormat) -> f32 {
-    sample
-        .max_value()
-        .map_or(1.0 / 255.0, |most| (f32::from(most) + 1.0) / 256.0)
-}
-
-fn clip(sample: SampleFormat, layout: PlaneLayout, size: (usize, usize), frames: usize) -> Clip {
-    let shape = FrameShape::new(sample, layout, size.0, size.1);
-    let info = ClipInfo::try_new(shape, frames).expect("a valid clip");
-    let paint = move |at: Position| noisy(at) * step(sample);
-    revontulet_testkit::painted_clip(info, FrameProperties::default(), paint)
-}
-
-/// Six samples of frame 0 and of frame 4, in steps of the format.
-fn some_samples<T: Sample + Into<f32>>(made: &Clip) -> [f32; 12] {
-    let (width, height) = (made.info().width, made.info().height);
-    let places = [
-        (0, 0),
-        (13, 7),
-        (20, 11),
-        (5, height - 3),
-        (width - 2, 3),
-        (width - 1, height - 1),
-    ];
-    let frames = [0, 4].map(|n| revontulet_testkit::render_frame(made, n).expect("it renders"));
-    std::array::from_fn(|at| {
-        let (x, y) = places[at % 6];
-        let mut rows = frames[at / 6].rows::<T>(0).expect("the right type");
-        rows.nth(y).expect("the row exists")[x].into()
-    })
-}
 
 const UNEVEN: [(f32, f32); 3] = [(0.0, 20.0), (0.4, 100.0), (1.0, 30.0)];
 
@@ -91,7 +47,7 @@ type Case = (fn(&mut DfttestSettings), [f32; 12]);
 
 #[test]
 fn all_settings_equal_the_original() {
-    let clip = clip(SampleFormat::F32, PlaneLayout::Grey, (40, 24), 9);
+    let clip = common::clip(SampleFormat::F32, PlaneLayout::Grey, (40, 24), 9);
     let cases: [Case; 31] = [
         (
             |_| (),
@@ -336,7 +292,7 @@ fn all_settings_equal_the_original() {
         let mut settings = DfttestSettings::default();
         change(&mut settings);
         let made = clip.clone().dfttest(&settings).expect("valid");
-        let found = some_samples::<f32>(&made).map(|sample| sample * 255.0);
+        let found = common::some_samples::<f32>(&made).map(|sample| sample * 255.0);
         for (found, expected) in found.iter().zip(expected) {
             // In steps of 8-bit video. Both calculate with floats.
             let distance = (found - expected).abs();
@@ -356,17 +312,17 @@ fn whole_numbers_equal_the_original() {
     let mut settings = DfttestSettings::default();
     settings.sigma = Sigma::Same(60.0);
     let made = |sample| {
-        let clip = clip(sample, PlaneLayout::Grey, (41, 23), 9);
+        let clip = common::clip(sample, PlaneLayout::Grey, (41, 23), 9);
         clip.dfttest(&settings).expect("valid")
     };
     assert_eq!(
-        some_samples::<u8>(&made(SampleFormat::U8)),
+        common::some_samples::<u8>(&made(SampleFormat::U8)),
         [
             65.0, 64.0, 118.0, 63.0, 103.0, 79.0, 85.0, 88.0, 137.0, 79.0, 127.0, 105.0
         ]
     );
     assert_eq!(
-        some_samples::<u16>(&made(SampleFormat::U10)),
+        common::some_samples::<u16>(&made(SampleFormat::U10)),
         [
             259.0, 257.0, 472.0, 251.0, 411.0, 318.0, 342.0, 353.0, 547.0, 316.0, 508.0, 419.0
         ]
@@ -382,7 +338,7 @@ fn all_formats_are_the_same_on_the_gpu() {
         SampleFormat::F32,
     ] {
         for layout in [PlaneLayout::Yuv420, PlaneLayout::Yuv422, PlaneLayout::Rgb] {
-            let clip = clip(sample, layout, (54, 38), 3);
+            let clip = common::clip(sample, layout, (54, 38), 3);
             let mut settings = DfttestSettings::default();
             settings.sigma = Sigma::Same(40.0);
             let made = clip.dfttest(&settings).expect("valid");
@@ -399,7 +355,7 @@ fn no_strength_changes_nothing() {
     for (width, height) in [(1, 1), (2, 3), (7, 15), (29, 23), (47, 16)] {
         for (block_size, overlap) in [(16, 12), (16, 4), (16, 0), (9, 6), (7, 3), (2, 1), (64, 32)]
         {
-            let clip = clip(SampleFormat::U8, PlaneLayout::Grey, (width, height), 2);
+            let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, (width, height), 2);
             let mut settings = DfttestSettings::default();
             settings.sigma = Sigma::Same(0.0);
             (settings.block_size, settings.overlap) = (block_size, overlap);
@@ -420,7 +376,7 @@ fn no_strength_changes_nothing() {
 
 #[test]
 fn planes_can_be_left_out() {
-    let clip = clip(SampleFormat::U8, PlaneLayout::Yuv420, (48, 32), 3);
+    let clip = common::clip(SampleFormat::U8, PlaneLayout::Yuv420, (48, 32), 3);
     let mut settings = DfttestSettings::default();
     settings.planes = [true, false, true];
     let made = clip.clone().dfttest(&settings).expect("valid");
@@ -463,7 +419,7 @@ impl Filter for Stated {
 /// place. An interlaced frame itself is an error.
 #[test]
 fn unlike_frames_are_left_out() {
-    let clip = clip(SampleFormat::F32, PlaneLayout::Grey, (24, 24), 3);
+    let clip = common::clip(SampleFormat::F32, PlaneLayout::Grey, (24, 24), 3);
     let mut coloured = FrameProperties::default();
     coloured.colour.primaries = ColourPrimaries::Bt2020;
     let mut interlaced = FrameProperties::default();
@@ -482,7 +438,7 @@ fn unlike_frames_are_left_out() {
     let still = revontulet_testkit::painted_clip(info, FrameProperties::default(), |at| {
         let mut at = at;
         at.frame = 1;
-        noisy(at) * step(SampleFormat::F32)
+        common::noisy(at) * common::step(SampleFormat::F32)
     });
     let still = still.dfttest(&settings).expect("valid");
     let render = |clip| revontulet_testkit::render_frame(clip, 1).expect("it renders");
@@ -508,7 +464,7 @@ fn whole_numbers_stay_in_their_range() {
     let shape = FrameShape::new(SampleFormat::U10, PlaneLayout::Grey, 40, 24);
     let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
     let paint = |at: Position| {
-        if scrambled(at.x, at.y) % 5 < 2 {
+        if common::scrambled(at.x, at.y) % 5 < 2 {
             0.0
         } else {
             1023.0
@@ -528,7 +484,7 @@ fn whole_numbers_stay_in_their_range() {
 /// A step between two points at one frequency: that frequency belongs to the upper one.
 #[test]
 fn steps_of_sigma_begin_at_their_frequency() {
-    let clip = clip(SampleFormat::F32, PlaneLayout::Grey, (40, 24), 1);
+    let clip = common::clip(SampleFormat::F32, PlaneLayout::Grey, (40, 24), 1);
     let made = |step: f32| {
         let mut settings = DfttestSettings::default();
         settings.block_size = 20;
@@ -551,7 +507,7 @@ type Wrong = (fn(&mut DfttestSettings), &'static str);
 
 #[test]
 fn wrong_settings_are_refused() {
-    let clip = clip(SampleFormat::U8, PlaneLayout::Grey, (16, 16), 1);
+    let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, (16, 16), 1);
     let wrong: [Wrong; 15] = [
         (
             |with| (with.window, with.overlap) = (Window::FlatTop, 0),

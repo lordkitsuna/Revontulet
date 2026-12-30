@@ -17,15 +17,18 @@
 
 mod blocks;
 mod complex;
+mod dct_filter;
 mod dfttest;
 mod fourier;
 mod frequency_ext;
+mod interlaced;
 mod plan;
 mod plane;
 mod settings;
 mod shaders;
 mod window;
 
+pub use dct_filter::DctFilterSettings;
 pub use frequency_ext::FrequencyExt;
 pub use settings::DfttestSettings;
 pub use settings::Rule;

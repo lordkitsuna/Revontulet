@@ -2,8 +2,6 @@
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
-use revontulet_api::Error;
-use revontulet_api::FieldOrder;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
 use revontulet_api::FrameMut;
@@ -19,6 +17,7 @@ use revontulet_api::Result;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 
+use crate::interlaced;
 use crate::plan::Plan;
 use crate::plane::Worker;
 use crate::settings::DfttestSettings;
@@ -48,27 +47,9 @@ pub(crate) fn dfttest(clip: Clip, settings: &DfttestSettings) -> Result<Clip> {
     Ok(Clip::from_filter(vec![clip], filter))
 }
 
-fn is_interlaced(properties: &FrameProperties) -> bool {
-    matches!(
-        properties.field_order,
-        FieldOrder::TopFirst | FieldOrder::BottomFirst
-    )
-}
-
-fn refuse_interlaced(current: &FrameProperties) -> Result<()> {
-    if is_interlaced(current) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "clip",
-            reason: "it is interlaced, so rows of two moments would be mixed".to_owned(),
-        });
-    }
-    Ok(())
-}
-
 /// Whether a frame can help the current one.
 fn is_usable(nearby: &FrameProperties, current: &FrameProperties) -> bool {
-    !is_interlaced(nearby) && nearby.colour == current.colour
+    !interlaced::is_interlaced(nearby) && nearby.colour == current.colour
 }
 
 impl Dfttest {
@@ -127,7 +108,7 @@ impl Filter for Dfttest {
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         let current = inputs.get(0, n)?;
-        refuse_interlaced(current.properties())?;
+        interlaced::refuse(NAME, current.properties())?;
         let mut frames = Vec::with_capacity(self.plan.frames);
         for offset in -self.reach..=self.reach {
             let found = inputs.get_clamped(0, n, offset)?;
@@ -157,7 +138,7 @@ impl Filter for Dfttest {
 impl GpuFilter for Dfttest {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
         let current = inputs.get(0, n)?;
-        refuse_interlaced(current.properties())?;
+        interlaced::refuse(NAME, current.properties())?;
         let mut frames = Vec::with_capacity(self.plan.frames);
         for offset in -self.reach..=self.reach {
             let found = inputs.get_clamped(0, n, offset)?;

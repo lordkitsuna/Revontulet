@@ -3,11 +3,21 @@
 use revontulet_api::Clip;
 use revontulet_api::Result;
 
+use crate::DctFilterSettings;
 use crate::DfttestSettings;
+use crate::dct_filter;
 use crate::dfttest;
 
 /// Adds the filters of this plugin to [`Clip`].
 pub trait FrequencyExt: Sized {
+    /// Weakens frequencies in blocks of 8x8 samples, as JPEG and older video codecs have them.
+    /// The blocks do not overlap, so strong changes make their edges visible.
+    ///
+    /// # Errors
+    /// For factors out of range. Also, when rendering, if a frame is interlaced, as its rows
+    /// belong to two moments.
+    fn dct_filter(self, settings: &DctFilterSettings) -> Result<Clip>;
+
     /// Removes noise. It cuts the picture and the frames around it into overlapping blocks,
     /// takes those apart into frequencies in space and time, and weakens the ones that are
     /// no stronger than noise.
@@ -22,6 +32,10 @@ pub trait FrequencyExt: Sized {
 }
 
 impl FrequencyExt for Clip {
+    fn dct_filter(self, settings: &DctFilterSettings) -> Result<Clip> {
+        dct_filter::dct_filter(self, settings)
+    }
+
     fn dfttest(self, settings: &DfttestSettings) -> Result<Clip> {
         dfttest::dfttest(self, settings)
     }

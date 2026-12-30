@@ -227,7 +227,9 @@ metrics in two passes are missing.
 
 ## The frequency plugin
 
-`plugins/frequency` has `dfttest`, after VapourSynth-DFTTest (GPL-3.0-or-later). Tests
+`plugins/frequency` has `dfttest` and `dct_filter`.
+
+`dfttest` is after VapourSynth-DFTTest (GPL-3.0-or-later). Tests
 hold it to numbers of the original's own C++ code, on the CPU and on the GPU, for 30
 changes of settings. The names of its `ftype` are, in order, `Wiener`, `Threshold`,
 `Multiply`, `MultiplyRange` and `Enhance`. Differences on purpose:
@@ -257,6 +259,12 @@ blocks with the largest overlaps and six frames take minutes per frame on the CP
 | no filter | 3.1 | 3.1 |
 | `dfttest` | 58 | 14.1 |
 | `dfttest`, `overlap` 8 | 16.1 | 4.2 |
+| `dct_filter` | 3.0 | 2.8 |
+
+`dct_filter` is after VapourSynth-DCTFilter (MIT). It multiplies the frequencies of
+blocks of 8x8 samples by eight factors, and tests hold it to numbers of the original's
+own C++ code too. Interlaced frames are refused. A float sample that is no
+number or infinite spoils its whole block, as in the original.
 
 FFT3DFilter is not ported. Its licence is version 2 of the GPL alone, which does not go
 together with version 3. `dfttest` does the same kind of work.
