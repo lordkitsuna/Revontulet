@@ -261,7 +261,28 @@ on purpose:
 - The cubic guess can give the largest number, which the original keeps for itself.
 - `show_mask` and `combed_only` are missing.
 
-For both:
+`eedi2` follows VapourSynth-EEDI2 (GPL-2.0-or-later). Its `mthresh`, `lthresh`, `vthresh`,
+`estr`, `dstr`, `maxd` and `nt` are `steepness`, `line_contrast`, `variance`, `erode_below`,
+`dilate_from`, `reach` and `noise`, and `pp` is `checks_directions` and `checks_corners`.
+All of it is whole numbers, so the CPU and the GPU give the same. Tests hold it to sums of
+the original's own C++ code for 21 mixes of settings and pictures. For those the code got the
+first four of these differences, and then all are equal. Differences on purpose:
+
+- One step of the original compares each direction with the one to its left, which the same
+  step may just have replaced. A GPU does all at once, so here that is always the direction
+  from before the step. On three test pictures this changed up to 1.5 % of the samples made.
+- With more than 8 bits, the original rounds the sum of nine or six samples differently from
+  their squares. So its measure for flat places is off both ways: it misses edges, and sees
+  some that are not there. Here it is as exact as in 8 bits. This can change many samples.
+- Near the sides the original compares samples beyond the picture, and gets whatever is in
+  memory there. Here the last sample repeats.
+- With `pp=2` the original looks for the directions used in rows that nothing has written.
+- An edge gets directions for a part without any from both ends of that part, if it is at
+  most 64 samples long. The original has no limit. It also rounds a step in floats there.
+- Settings have upper limits, and clips can be smaller than 8 by 7 samples.
+- `map`, which shows the steps, is missing. Floats are refused, as in the original.
+
+For all:
 
 - The field order comes from the frames or from `rows`, as in `bwdif`, and progressive
   frames are not deinterlaced. Interlaced frames cannot be doubled: use `separate_fields`
@@ -270,7 +291,8 @@ For both:
   originals. In 4:2:0 that also moves the colours a little against the luma, as planes are
   doubled one by one.
 
-`sangnom` uses 64 bytes of the GPU's memory for each sample that it makes. With a window
+`sangnom` uses 64 bytes of the GPU's memory for each sample that it makes, and `eedi2` 40, or
+72 with `checks_corners`. With a window
 of 48 by 6, `nnedi3` takes 3 to 4 times as long on the Radeon as with 32 by 6: such a
 window no longer fits the registers. With both networks, 256 neurons and no prescreener
 that is 2.3 s per 1080p frame. A much slower GPU could then need so long for one plane that
@@ -506,11 +528,17 @@ And with the doubling plugin:
 | no filter | 3.3 | 3.3 |
 | `sangnom` for one field | 8.9 | 3.8 |
 | `sangnom` for twice the height | 29 | 6.7 |
+| `eedi2` for one field | 31 | 4.5 |
+| `eedi2` with `checks_corners` | 48 | 4.9 |
+| `eedi2` for twice the height | 61 | 6.6 |
 | `nnedi3` for one field | 8.8 | 4.3 |
 | the same with both networks | 16 | 6.6 |
 | the same without a prescreener | 98 | 9.3 |
 | `nnedi3` for twice the height | 14 | 6.6 |
 | the same with both networks, 256 neurons, 8 by 6 | 105 | 13 |
+
+The times of `eedi2` were taken on their own. Then no filter took 5.3 ms on the GPU. Some
+hours before it was 3.9 ms, and `eedi2` took from 9 to 11.
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24

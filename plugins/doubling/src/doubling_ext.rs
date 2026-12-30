@@ -3,8 +3,10 @@
 use revontulet_api::Clip;
 use revontulet_api::Result;
 
+use crate::Eedi2Settings;
 use crate::Nnedi3Settings;
 use crate::SangnomSettings;
+use crate::eedi2;
 use crate::nnedi3;
 use crate::sangnom;
 
@@ -25,6 +27,14 @@ pub trait DoublingExt: Sized {
     /// # Errors
     /// As for [`sangnom`](Self::sangnom), but there are no strengths.
     fn nnedi3(self, settings: &Nnedi3Settings) -> Result<Clip>;
+
+    /// Fills in rows along edges whose directions it finds and tidies up first, and takes the
+    /// mean of the rows above and below everywhere else. Good at long and flat edges.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or the clip has floats. Otherwise as for
+    /// [`sangnom`](Self::sangnom).
+    fn eedi2(self, settings: &Eedi2Settings) -> Result<Clip>;
 }
 
 impl DoublingExt for Clip {
@@ -34,5 +44,9 @@ impl DoublingExt for Clip {
 
     fn nnedi3(self, settings: &Nnedi3Settings) -> Result<Clip> {
         nnedi3::nnedi3(self, settings)
+    }
+
+    fn eedi2(self, settings: &Eedi2Settings) -> Result<Clip> {
+        eedi2::eedi2(self, settings)
     }
 }

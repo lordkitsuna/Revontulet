@@ -26,6 +26,11 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
 - A loader without any driver answers `vkCreateInstance` with
   `VK_ERROR_INCOMPATIBLE_DRIVER`.
 
+## naga
+
+- A function named `read` makes others look cyclic, and the shader does not compile. The
+  message names those others. naga takes the `read` of `var<storage, read>` for it.
+
 ## vulkanalia
 
 - A pointer in a create info must point to something that outlives the call.

@@ -21,6 +21,7 @@
 #![forbid(unsafe_code)]
 
 mod doubling_ext;
+mod eedi2;
 mod filled;
 mod kept;
 mod nnedi3;
@@ -30,6 +31,7 @@ mod sangnom;
 mod times;
 
 pub use doubling_ext::DoublingExt;
+pub use eedi2::Eedi2Settings;
 pub use nnedi3::Neurons;
 pub use nnedi3::Nnedi3Settings;
 pub use nnedi3::Prescreen;
