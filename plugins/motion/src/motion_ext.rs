@@ -1,0 +1,59 @@
+//! The trait that adds the filters to clips.
+
+use revontulet_api::Clip;
+use revontulet_api::Result;
+
+use crate::CompensateSettings;
+use crate::DegrainSettings;
+use crate::Motion;
+use crate::SearchSettings;
+use crate::moved;
+use crate::search;
+
+/// Adds the search for motion, and the filters that follow it, to [`Clip`].
+pub trait MotionExt: Sized {
+    /// Finds how each block of a frame moves to the frames around it, by its brightness.
+    ///
+    /// Searching a clip with less noise, such as a blurred one, often finds truer motion. The
+    /// result can be used for the original clip.
+    ///
+    /// There is no motion to a frame that is interlaced or states other colours. The largest
+    /// motion found is about 6 samples of the smallest picture searched, which is at least two
+    /// blocks high: with blocks of 8 that is 380 samples at 1080p.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or the clip is RGB. When rendering, if frames are
+    /// interlaced.
+    fn find_motion(self, settings: &SearchSettings) -> Result<Motion>;
+
+    /// Removes noise: each block becomes a mean of itself and of where it was in the frames
+    /// around. The more a block differs there, the less it counts. Frames that are
+    /// interlaced or state other colours do not count at all.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or `motion` is of a clip with another size or length.
+    /// When rendering, if the frame itself is interlaced.
+    fn degrain(self, motion: &Motion, settings: &DegrainSettings) -> Result<Clip>;
+
+    /// Shows an earlier or later frame, with each block moved to where it is in this one. Where
+    /// there is no such frame, or only another scene, it shows this frame.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or `motion` is of a clip with another size or length or
+    /// does not know the frame. When rendering, if the frame itself is interlaced.
+    fn compensate(self, motion: &Motion, settings: &CompensateSettings) -> Result<Clip>;
+}
+
+impl MotionExt for Clip {
+    fn find_motion(self, settings: &SearchSettings) -> Result<Motion> {
+        search::find_motion(self, settings)
+    }
+
+    fn degrain(self, motion: &Motion, settings: &DegrainSettings) -> Result<Clip> {
+        moved::degrain(self, motion, settings)
+    }
+
+    fn compensate(self, motion: &Motion, settings: &CompensateSettings) -> Result<Clip> {
+        moved::compensate(self, motion, settings)
+    }
+}

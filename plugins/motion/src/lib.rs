@@ -1,0 +1,33 @@
+//! Finds how things move from frame to frame, and removes noise along that motion, as a plugin
+//! for Revontulet.
+//!
+//! ```
+//! use revontulet_api::Clip;
+//! use revontulet_api::Result;
+//! use revontulet_motion::DegrainSettings;
+//! use revontulet_motion::MotionExt;
+//! use revontulet_motion::SearchSettings;
+//!
+//! fn cleaned(clip: Clip) -> Result<Clip> {
+//!     let motion = clip.clone().find_motion(&SearchSettings::default())?;
+//!     clip.degrain(&motion, &DegrainSettings::default())
+//! }
+//! ```
+//!
+//! All of it works on the GPU, and on the CPU where there is none.
+
+#![forbid(unsafe_code)]
+
+mod blocks;
+mod frames;
+mod motion;
+mod motion_ext;
+mod moved;
+mod search;
+
+pub use motion::Motion;
+pub use motion_ext::MotionExt;
+pub use moved::CompensateSettings;
+pub use moved::DegrainSettings;
+pub use search::Precision;
+pub use search::SearchSettings;

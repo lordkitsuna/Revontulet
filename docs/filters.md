@@ -313,6 +313,45 @@ window no longer fits the registers. With both networks, 256 neurons and no pres
 that is 2.3 s per 1080p frame. A much slower GPU could then need so long for one plane that
 the system resets it.
 
+## The motion plugin
+
+`plugins/motion` does what `Analyse`, `Degrain1` to `Degrain6` and `Compensate` of MVTools
+do. Its search is its own (decision 0020), and the filters after it follow vapoursynth-mvtools
+(GPL-2.0-or-later). `find_motion` gives the motion to and from up to six frames around each
+one, `degrain` removes noise with it, and `compensate` shows another frame with each block
+moved to its place. `Super` has no counterpart, as everything needed is made on the way.
+
+On three generated scenes of 640x360 with noise added, this is how near the results came to
+the pictures without noise (PSNR in dB, more is better). Both had their default thresholds,
+vectors in half samples, and blocks of 8 samples that share 4:
+
+| Scene | Noisy | `Degrain1` | `degrain` | `Degrain3` | `degrain`, 3 frames |
+|---|---|---|---|---|---|
+| panning, things moving in front | 36.0 | 39.1 | 39.7 | 41.5 | 42.2 |
+| zooming and turning | 36.1 | 39.1 | 39.7 | 41.9 | 42.8 |
+| the same, with finer detail | 36.1 | 38.2 | 38.7 | 40.3 | 41.1 |
+
+Differences from the original:
+
+- Motion is found by brightness alone. The original also looks at the colours by default, for
+  which `chroma=False` switches that off.
+- Thresholds are sums over 64 samples in steps of 8-bit video, for all block sizes and
+  formats. The original's are the same, but for half more to allow for the colours of 4:2:0.
+- `smoothness` takes the place of `truemotion`, `lambda`, `lsad`, `pnew`, `pzero` and
+  `pglobal`. There is no choice of search patterns, and no `dct`.
+- Blocks reach beyond the picture so that they cover all of it. The original leaves up to one
+  block at the right and the bottom as it is.
+- Samples between others are on a cubic curve (Catmull-Rom), for the colours too, whose
+  vectors the original rounds.
+- Weights are floats, and rounding happens once, at the end.
+- It also takes floats, and RGB if the motion was found in another clip.
+- Blocks are square, and at most 32 samples wide.
+- There is one limit for all planes, and no `limitc`. What counts as another scene is a setting
+  of the search. No motion is looked for between fields.
+- `compensate` always moves blocks all the way, and has no `time`.
+- Other filters of MVTools are missing: `Recalculate`, `Mask`, `SCDetection`, `Finest`,
+  `Flow`, `FlowBlur`, `FlowInter`, `FlowFPS`, `BlockFPS` and those for Depan.
+
 ## The frequency plugin
 
 `plugins/frequency` has `dfttest`, `bm3d` and `dct_filter`.
@@ -423,7 +462,8 @@ in 16 bits after a curve.
 
 A `convert` that changes colours needs 16 bytes per pixel in one piece. Vulkan lets
 a GPU limit that to 128 MiB, which 4096x2160 exceeds: rendering fails there, and
-`GpuUse::Off` helps. Desktop GPUs allow much more.
+`GpuUse::Off` helps. `find_motion` stays below that up to 7680x4320, but not with blocks
+of 16 or 32 there. Desktop GPUs allow much more.
 
 Tests skip this without a GPU. `REVONTULET_REQUIRE_GPU=1` makes them fail instead,
 and `REVONTULET_SOFTWARE_GPU=1` lets them use Mesa's software driver, lavapipe.
@@ -554,6 +594,18 @@ And with the doubling plugin:
 | `enlarge` to 2160p with `nnedi3` | 64 | 30 |
 | `enlarge` to 2160p with `eedi2` | 215 | 37 |
 | `enlarge` to 2160p with `sangnom` | 122 | 36 |
+
+And with the motion plugin, for one frame before and after unless it says otherwise:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 3.1 | 3.1 |
+| `find_motion` and `degrain` | 73 | 9.0 |
+| the same, without `overlap` | - | 6.2 |
+| the same, blocks of 16 that share 8 | 54 | 11 |
+| the same, blocks of 32 that share 16 | - | 20 |
+| the same, in quarters of a sample | - | 14 |
+| the same, three frames before and after | - | 21 |
 
 The times of `eedi2` were taken on their own. Then no filter took 5.3 ms on the GPU. Some
 hours before it was 3.9 ms, and `eedi2` took from 9 to 11.
