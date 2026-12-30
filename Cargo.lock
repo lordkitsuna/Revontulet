@@ -419,6 +419,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "revontulet-fields"
+version = "0.1.0"
+dependencies = [
+ "revontulet-api",
+ "revontulet-testkit",
+]
+
+[[package]]
 name = "revontulet-filters"
 version = "0.1.0"
 dependencies = [

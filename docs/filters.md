@@ -160,6 +160,28 @@ Differences from the originals, on purpose:
 - The tone mapping of vs-placebo, which follows each scene and the metadata, is
   missing.
 
+## The fields plugin
+
+`plugins/fields` has `bwdif`, after VapourSynth-Bwdif (LGPL-3.0-or-later), and
+`yadif`, after FFmpeg's vf_yadif (LGPL-2.1-or-later). `choose_fields` does what
+fieldhint does, without a file, and was written without its code.
+
+Tests compare both deinterlacers with FFmpeg's, in 8, 10 and 16 bits, for either
+field order and with one or two frames for each frame. `yadif` is equal, on the CPU
+and on the GPU. So is `bwdif`, but for two places where FFmpeg's differs from
+VapourSynth's:
+
+- FFmpeg makes the first and last frame from one field, and the other repeats a frame.
+- Above 8 bits, FFmpeg 8 treats the second row and the last but one as the outermost.
+  FFmpeg 7 does not. A test holds the original's numbers there.
+
+Differences from the originals, on purpose:
+
+- The field order comes from the frames. Without it, or an `order`, there is an
+  error. An `order` replaces what the frames state. The original of `bwdif` prefers
+  what they state.
+- Frames that state to be progressive stay as they are.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).
@@ -270,6 +292,16 @@ And with the colour plugin, converting included:
 | no filter, in linear RGB floats | 5.4 | 3.4 |
 | `tone_map` with Hable's curve | 8.3 | 3.9 |
 | `retinex_rgb`, default settings | 44 | 9.9 |
+
+And with the fields plugin, for each frame of the output:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 2.8 | 2.8 |
+| `bwdif`, one frame for each frame | 3.1 | 3.2 |
+| `yadif`, one frame for each frame | 3.0 | 2.8 |
+| `bwdif`, one frame for each field | 1.6 | 1.8 |
+| `yadif`, one frame for each field | 1.9 | 1.8 |
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24
