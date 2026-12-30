@@ -15,6 +15,7 @@ use super::comparison;
 use crate::blocks::REDUCED_BY;
 use crate::levels;
 use crate::number::Exact;
+use crate::rows;
 
 /// What counts as combed.
 #[derive(Clone, Copy, Debug)]
@@ -60,14 +61,9 @@ impl Mask {
                 y.saturating_sub(2)
             });
             let own = row(y);
-            samples.extend((0..width).map(|x| {
-                let (above, own, below) = (above[x].level(), own[x].level(), below[x].level());
-                let (over, under) = (own - above, own - below);
-                let stands_out =
-                    (over > limit && under > limit) || (over < -limit && under < -limit);
-                let far = far_above[x].level() + far_below[x].level();
-                stands_out && (far + 4 * own - 3 * (above + below)).abs() > 6 * limit
-            }));
+            let near = [far_above, above, own, below, far_below];
+            let combed = |x: usize| rows::is_combed(near.map(|row| row[x].level()), limit);
+            samples.extend((0..width).map(combed));
         }
         Self { samples, width }
     }
@@ -176,7 +172,7 @@ pub(crate) struct CombShaders {
 impl CombShaders {
     pub(crate) fn new(sample: SampleFormat, limits: CombLimits, planes: CombPlanes) -> Self {
         let mask = format!(
-            "{}{}
+            "{}{}{}
 const LIMIT = {};
 fn kept(at: vec2<i32>) -> i32 {{
     return level(woven(i32(candidate()), i32(field()), at));
@@ -189,16 +185,14 @@ fn pixel(at: vec2<i32>) -> f32 {{
     let own = kept(at);
     let above = kept(vec2(at.x, select(1, y - 1, y > 0)));
     let below = kept(vec2(at.x, select(y - 1, y + 1, y < last)));
-    let over = own - above;
-    let under = own - below;
-    if !((over > LIMIT && under > LIMIT) || (over < -LIMIT && under < -LIMIT)) {{ return 0.0; }}
     let far = kept(vec2(at.x, select(y + 2, y - 2, y >= 2)))
         + kept(vec2(at.x, select(max(y - 2, 0), y + 2, y + 2 <= last)));
-    return select(0.0, 1.0, abs(far + 4 * own - 3 * (above + below)) > 6 * LIMIT);
+    return select(0.0, 1.0, is_combed(far, above, own, below, LIMIT));
 }}
 ",
             levels::text(sample),
             candidates::TEXT,
+            rows::TEXT,
             limits.threshold,
         );
         let chroma = planes.chroma.unwrap_or(planes.luma);

@@ -182,6 +182,23 @@ Differences from the originals, on purpose:
   what they state.
 - Frames that state to be progressive stay as they are.
 
+`tdeint` deinterlaces after VapourSynth-TDeintMod (GPL-2.0-or-later). Tests hold it to
+checksums of what the original's own C++ code makes, on the CPU and on the GPU: in 8-bit
+4:2:0 for 22 changes of settings, and with default settings in 4:2:2, 4:4:4 and 10 bits.
+Differences on purpose:
+
+- The field order works as in `bwdif`, and progressive frames stay as they are.
+- `length` can be 16 at most, where the original has no limit.
+- With one frame for each frame, the first field is always the one that stays. The
+  original can keep the second (`field`).
+- `planes` is missing.
+- A step of 8-bit video is 256 steps in 16 bits, and not 257.
+- Fixed thresholds in place of the contrast (`mtql` and so on) are missing. With
+  `detects_motion` off it does what the original does if all of them are -2, but also
+  fills in the row at the edge.
+- `show` is missing.
+- `IsCombed` is missing: `match_fields` has a `fallback` for combed frames.
+
 `match_fields` and `decimate` undo telecine, after VFM and VDecimate of vivtc
 (LGPL-2.1-or-later). Tests hold these results, on the CPU and on the GPU:
 
@@ -328,6 +345,8 @@ And with the fields plugin, for each frame of the output:
 | `yadif`, one frame for each frame | 3.0 | 2.8 |
 | `bwdif`, one frame for each field | 1.6 | 1.8 |
 | `yadif`, one frame for each field | 1.9 | 1.8 |
+| `tdeint`, one frame for each frame | 9.7 | 3.7 |
+| `tdeint`, one frame for each field | 6.5 | 2.0 |
 | `match_fields`, default settings | 2.9 | 3.2 |
 | the same in mode 5, with all comb checks | 8.2 | 4.0 |
 | `decimate`, default settings | 3.7 | 3.6 |

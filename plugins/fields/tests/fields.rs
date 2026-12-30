@@ -1,21 +1,18 @@
 //! The filters on generated clips, against FFmpeg's and on the GPU.
 
 mod common;
+mod ffmpeg;
+mod properties;
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::ColourPrimaries;
 use revontulet_api::Error;
 use revontulet_api::FieldOrder;
-use revontulet_api::Filter;
-use revontulet_api::Frame;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
-use revontulet_api::Inputs;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
-use revontulet_api::RenderContext;
-use revontulet_api::Requests;
 use revontulet_api::SampleFormat;
 use revontulet_fields::DeinterlaceSettings;
 use revontulet_fields::FieldChoice;
@@ -126,7 +123,7 @@ fn deinterlacing_equals_ffmpeg() {
                 ] {
                     let made = made.expect("valid");
                     let expected =
-                        common::filtered(input.clone(), SIZE, pixels, &format!("{name}:{letter}"));
+                        ffmpeg::filtered(input.clone(), SIZE, pixels, &format!("{name}:{letter}"));
                     let found = common::raw(&made);
                     assert_eq!(found.len(), expected.len(), "{name} {pixels}");
                     for place in 0..found.len() {
@@ -278,37 +275,7 @@ fn coloured() -> Clip {
     let mut other = usual.clone();
     other.colour.primaries = ColourPrimaries::Bt2020;
     let clip = numbered(3, 8, FieldOrder::TopFirst);
-    let filter = Stated {
-        info: clip.info().clone(),
-        properties: vec![usual.clone(), usual, other],
-    };
-    Clip::from_filter(vec![clip], filter)
-}
-
-/// Gives frames these properties.
-struct Stated {
-    info: ClipInfo,
-    properties: Vec<FrameProperties>,
-}
-
-impl Filter for Stated {
-    fn name(&self) -> &'static str {
-        "stated"
-    }
-
-    fn output(&self) -> &ClipInfo {
-        &self.info
-    }
-
-    fn request(&self, n: usize, requests: &mut Requests) {
-        requests.frame(0, n);
-    }
-
-    fn render(&self, n: usize, inputs: &Inputs, _: &RenderContext<'_>) -> Result<Frame, Error> {
-        Ok(inputs
-            .get(0, n)?
-            .with_properties(self.properties[n].clone()))
-    }
+    properties::with_properties(clip, vec![usual.clone(), usual, other])
 }
 
 #[test]

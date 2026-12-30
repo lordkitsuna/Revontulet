@@ -3,12 +3,10 @@
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
-use revontulet_api::Error;
 use revontulet_api::FieldOrder;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
 use revontulet_api::FrameMut;
-use revontulet_api::FrameProperties;
 use revontulet_api::GpuFilter;
 use revontulet_api::GpuInputs;
 use revontulet_api::GpuPass;
@@ -27,8 +25,8 @@ use crate::nearby::Planes;
 use crate::number;
 use crate::number::Exact;
 use crate::number::Number;
-use crate::times;
 use crate::times::Moment;
+use crate::timing::Timing;
 use crate::yadif;
 
 /// How to deinterlace.
@@ -72,22 +70,9 @@ pub(crate) enum Method {
 struct Deinterlace {
     name: &'static str,
     method: Method,
-    input: ClipInfo,
-    output: ClipInfo,
-    both_fields: bool,
-    order: FieldOrder,
+    timing: Timing,
     has_guide: bool,
     shader: GpuShader,
-}
-
-/// What to do with a frame.
-struct Task {
-    /// The frame to read.
-    number: usize,
-    moment: Moment,
-    /// Whether even or odd rows are missing: 0 or 1. `None` leaves the frame as it is.
-    missing: Option<usize>,
-    properties: FrameProperties,
 }
 
 pub(crate) fn deinterlace(
@@ -96,49 +81,17 @@ pub(crate) fn deinterlace(
     method: Method,
     settings: &DeinterlaceSettings,
 ) -> Result<Clip> {
-    let invalid = |argument, reason: &str| Error::InvalidArgument {
-        filter: name,
-        argument,
-        reason: reason.to_owned(),
-    };
-    if settings.order == FieldOrder::Progressive {
-        return Err(invalid(
-            "order",
-            "progressive frames have no fields to separate",
-        ));
-    }
     let input = clip.info().clone();
-    let mut output = input.clone();
-    if settings.both_fields {
-        output.frame_count = input
-            .frame_count
-            .checked_mul(2)
-            .ok_or_else(|| invalid("clip", "it is too long for twice as many frames"))?;
-        output.frame_rate = input
-            .frame_rate
-            .and_then(|rate| times::multiplied(rate, 2, 1));
-    }
+    let guide = settings.guide.as_ref();
+    let timing = Timing::try_new(name, &input, settings.both_fields, settings.order, guide)?;
     let mut inputs = vec![clip];
-    if let Some(guide) = &settings.guide {
-        let info = guide.info();
-        if info.shape() != output.shape() || info.frame_count != output.frame_count {
-            let reason = format!(
-                "it needs the clip's format and size, and {} frames like the result",
-                output.frame_count
-            );
-            return Err(invalid("guide", &reason));
-        }
-        inputs.push(guide.clone());
-    }
+    inputs.extend(guide.cloned());
     let filter = Deinterlace {
         name,
         method,
-        shader: shader(method, output.sample, settings.guide.is_some()),
-        input,
-        output,
-        both_fields: settings.both_fields,
-        order: settings.order,
-        has_guide: settings.guide.is_some(),
+        shader: shader(method, input.sample, guide.is_some()),
+        has_guide: guide.is_some(),
+        timing,
     };
     Ok(Clip::from_filter(inputs, filter))
 }
@@ -275,49 +228,6 @@ struct Place {
 }
 
 impl Deinterlace {
-    /// Frame `n` of the output is made from this one, at this moment.
-    fn origin(&self, n: usize) -> (usize, Moment) {
-        if self.both_fields {
-            (n / 2, Moment::of(n))
-        } else {
-            (n, Moment::First)
-        }
-    }
-
-    fn task(&self, n: usize, found: &FrameProperties) -> Result<Task> {
-        let (number, moment) = self.origin(n);
-        let order = match self.order {
-            FieldOrder::Unspecified => found.field_order,
-            order => order,
-        };
-        let missing =
-            match (order, moment) {
-                (FieldOrder::Progressive, _) => None,
-                (FieldOrder::TopFirst, Moment::First)
-                | (FieldOrder::BottomFirst, Moment::Second) => Some(1),
-                (FieldOrder::BottomFirst, Moment::First)
-                | (FieldOrder::TopFirst, Moment::Second) => Some(0),
-                _ => {
-                    return Err(Error::InvalidArgument {
-                        filter: self.name,
-                        argument: "order",
-                        reason: format!("frame {number} does not state its field_order, so set it"),
-                    });
-                }
-            };
-        let mut properties = found.clone();
-        properties.field_order = FieldOrder::Progressive;
-        if self.both_fields {
-            times::halve(&mut properties, moment, self.input.frame_rate);
-        }
-        Ok(Task {
-            number,
-            moment,
-            missing,
-            properties,
-        })
-    }
-
     fn make<T: Exact>(
         &self,
         read: &Read<'_>,
@@ -325,8 +235,8 @@ impl Deinterlace {
         output: &mut FrameMut,
         one_step: T::Number,
     ) -> Result<()> {
-        let most = self.output.sample.max_value().unwrap_or(u16::MAX);
-        for plane in 0..self.output.plane_count() {
+        let most = self.timing.output.sample.max_value().unwrap_or(u16::MAX);
+        for plane in 0..self.timing.output.plane_count() {
             let planes = Planes {
                 before: rows(read.before, plane)?,
                 current: rows(read.current, plane)?,
@@ -377,11 +287,11 @@ impl Filter for Deinterlace {
     }
 
     fn output(&self) -> &ClipInfo {
-        &self.output
+        &self.timing.output
     }
 
     fn request(&self, n: usize, requests: &mut Requests) {
-        let (number, _) = self.origin(n);
+        let (number, _) = self.timing.origin(n);
         for offset in -1..=1 {
             requests.frame_clamped(0, number, offset);
         }
@@ -391,8 +301,8 @@ impl Filter for Deinterlace {
     }
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
-        let current = inputs.get(0, self.origin(n).0)?;
-        let task = self.task(n, current.properties())?;
+        let current = inputs.get(0, self.timing.origin(n).0)?;
+        let task = self.timing.task(n, current.properties())?;
         let Some(missing) = task.missing else {
             return Ok(current.with_properties(task.properties));
         };
@@ -421,7 +331,7 @@ impl Filter for Deinterlace {
                 None
             },
         };
-        match self.output.sample {
+        match self.timing.output.sample {
             SampleFormat::U8 => self.make::<u8>(&read, missing, &mut output, 1)?,
             sample @ SampleFormat::F32 => {
                 self.make::<f32>(&read, missing, &mut output, one_step(sample))?;
@@ -438,8 +348,8 @@ impl Filter for Deinterlace {
 
 impl GpuFilter for Deinterlace {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
-        let current = inputs.get(0, self.origin(n).0)?;
-        let task = self.task(n, current.properties())?;
+        let current = inputs.get(0, self.timing.origin(n).0)?;
+        let task = self.timing.task(n, current.properties())?;
         let Some(missing) = task.missing else {
             return Ok(GpuWork::same(&current, task.properties));
         };
@@ -459,7 +369,7 @@ impl GpuFilter for Deinterlace {
             None
         };
         let mut work = GpuWork::new(task.properties);
-        for plane in 0..self.output.plane_count() {
+        for plane in 0..self.timing.output.plane_count() {
             let mut pass = GpuPass::new(&self.shader, &GpuWork::output(plane));
             for frame in [&before, &current, &after, earlier, later] {
                 pass = pass.read(&frame.plane(plane));

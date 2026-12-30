@@ -9,11 +9,13 @@ use crate::DecimateSettings;
 use crate::DeinterlaceSettings;
 use crate::FieldChoice;
 use crate::FieldMatchSettings;
+use crate::TdeintSettings;
 use crate::decimate;
 use crate::deinterlace;
 use crate::deinterlace::Method;
 use crate::field_match;
 use crate::field_moves;
+use crate::tdeint;
 
 /// Adds the filters for interlaced video to [`Clip`].
 ///
@@ -37,6 +39,14 @@ pub trait FieldsExt: Sized {
     /// # Errors
     /// As for [`bwdif`](Self::bwdif).
     fn yadif(self, settings: &DeinterlaceSettings) -> Result<Clip>;
+
+    /// Looks at many fields around each moment, and weaves the fields together wherever the
+    /// picture stands still over most of them. That keeps every detail there. What moves is
+    /// filled in from the rows above and below, or from a `guide`.
+    ///
+    /// # Errors
+    /// For settings out of range, and as for [`bwdif`](Self::bwdif).
+    fn tdeint(self, settings: &TdeintSettings) -> Result<Clip>;
 
     /// Undoes telecine, which spreads the fields of film over more frames of video: finds
     /// the fields that belong together. Some frames then come twice, and
@@ -125,6 +135,10 @@ impl FieldsExt for Clip {
     fn yadif(self, settings: &DeinterlaceSettings) -> Result<Clip> {
         let checks_rows = settings.checks_rows;
         deinterlace::deinterlace(self, "yadif", Method::Yadif { checks_rows }, settings)
+    }
+
+    fn tdeint(self, settings: &TdeintSettings) -> Result<Clip> {
+        tdeint::tdeint(self, settings)
     }
 
     fn match_fields(self, settings: &FieldMatchSettings) -> Result<Clip> {

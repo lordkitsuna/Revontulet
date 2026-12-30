@@ -1,6 +1,7 @@
 //! Undoing telecine, against FFmpeg's `fieldmatch` and `decimate` and on the GPU.
 
 mod common;
+mod ffmpeg;
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
@@ -64,7 +65,7 @@ fn telecined(sample: SampleFormat, layout: PlaneLayout, order: FieldOrder) -> Cl
 }
 
 fn assert_equals_ffmpeg(made: &Clip, input: Vec<u8>, pixels: &str, filter: &str) {
-    let expected = common::filtered(input, SIZE, pixels, filter);
+    let expected = ffmpeg::filtered(input, SIZE, pixels, filter);
     let found = common::raw(made);
     assert_eq!(found.len(), expected.len(), "{filter} {pixels}");
     let frame = found.len() / made.info().frame_count;

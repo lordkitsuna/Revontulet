@@ -35,6 +35,13 @@ pub(crate) trait Number:
     /// Half of it. Whole numbers are rounded down.
     fn half(self) -> Self;
 
+    /// The mean. Whole numbers are rounded, and up if it is in the middle.
+    fn mean(self, other: Self) -> Self;
+
+    /// A cubic guess between rows, from the sum of the two next to it and the sum of those
+    /// 3 away.
+    fn cubic(near: Self, far: Self) -> Self;
+
     /// `factor` times this. Whole numbers get 8192 times as much, which
     /// [`unscaled`](Self::unscaled) undoes, so that they lose nothing in between.
     fn scaled(self, factor: i16) -> Self;
@@ -64,6 +71,14 @@ impl Number for i32 {
         self >> 1
     }
 
+    fn mean(self, other: Self) -> Self {
+        (self + other + 1) >> 1
+    }
+
+    fn cubic(near: Self, far: Self) -> Self {
+        (19 * near - 3 * far + 16) >> 5
+    }
+
     fn scaled(self, factor: i16) -> Self {
         self * Self::from(factor)
     }
@@ -76,6 +91,14 @@ impl Number for i32 {
 impl Number for f32 {
     fn half(self) -> Self {
         self * 0.5
+    }
+
+    fn mean(self, other: Self) -> Self {
+        (self + other) * 0.5
+    }
+
+    fn cubic(near: Self, far: Self) -> Self {
+        near * (19.0 / 32.0) - far * (3.0 / 32.0)
     }
 
     fn scaled(self, factor: i16) -> Self {
