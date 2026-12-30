@@ -1,0 +1,71 @@
+//! The trait that adds the filters to clips.
+
+use revontulet_api::Clip;
+use revontulet_api::Result;
+
+use crate::DpirSettings;
+use crate::Removes;
+use crate::Weights;
+use crate::denoised;
+use crate::denoised::Task;
+use crate::network::dpir;
+use crate::network::ffdnet;
+
+/// The strength of noise that is 1 for networks.
+const NOISE_STEPS: f32 = 255.0;
+
+/// The strength of blocks that is 1 for them.
+const BLOCK_STEPS: f32 = 100.0;
+
+/// Adds filters with neural networks to [`Clip`].
+///
+/// They take grey clips, and RGB clips in floats and in the curve that video usually has, such as
+/// that of BT.709 or sRGB. `convert` of `revontulet-filters` makes such clips. Samples are held
+/// between black and white before. Without a GPU these filters are very slow.
+pub trait NetworksExt: Sized {
+    /// Removes noise with FFDNet, which is small and fast. `strength` is how far samples usually
+    /// are from the true ones, in steps of 8-bit video, from 0 to 100.
+    ///
+    /// The weights are in `ffdnet_color.pth` for RGB and in `ffdnet_gray.pth` for grey clips. Those
+    /// with `clip` in their names are for noise that was cut off at black and white.
+    ///
+    /// # Errors
+    /// If the weights are not those of FFDNet or are for the other kind of clip, if the clip is not
+    /// RGB or grey in floats, if its frames are too large, or if the strength is out of range. When
+    /// rendering, if a frame is interlaced or in linear light.
+    fn ffdnet(self, weights: &Weights, strength: f32) -> Result<Clip>;
+
+    /// Removes noise or blocks with the network of DPIR, DRUNet. It is a little better than
+    /// [`ffdnet`](Self::ffdnet) and takes about ten times as long.
+    ///
+    /// # Errors
+    /// The same as for [`ffdnet`](Self::ffdnet).
+    fn dpir(self, weights: &Weights, settings: &DpirSettings) -> Result<Clip>;
+}
+
+impl NetworksExt for Clip {
+    fn ffdnet(self, weights: &Weights, strength: f32) -> Result<Clip> {
+        let task = Task {
+            name: "ffdnet",
+            weights,
+            network: ffdnet::network,
+            strength,
+            steps: NOISE_STEPS,
+        };
+        denoised::denoised(self, &task)
+    }
+
+    fn dpir(self, weights: &Weights, settings: &DpirSettings) -> Result<Clip> {
+        let task = Task {
+            name: "dpir",
+            weights,
+            network: dpir::network,
+            strength: settings.strength,
+            steps: match settings.removes {
+                Removes::Noise => NOISE_STEPS,
+                Removes::Blocks => BLOCK_STEPS,
+            },
+        };
+        denoised::denoised(self, &task)
+    }
+}

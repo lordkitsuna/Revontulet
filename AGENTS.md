@@ -114,6 +114,7 @@ replaces an old one and says so.
 | `plugins/doubling` | Filling in every second row along edges: SangNom, nnedi3 and EEDI2 |
 | `plugins/motion` | Finding motion, removing noise along it, blurring along it, and making frames in between |
 | `plugins/frequency` | Removing noise by its frequencies |
+| `plugins/networks` | Removing noise and blocks with neural networks: FFDNet and DPIR |
 | `plugins/quality` | Measuring how much a clip differs from another: SSIMULACRA2 and Butteraugli |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
@@ -138,7 +139,8 @@ runs them in Docker.
 - No filter code runs while the scheduler's lock is held.
 - Decoder output is compared with FFmpeg's software decode, frame by frame.
 - Tests use generated clips or those in `testdata/video`, never your own media.
-  `scripts/gen-test-clips.py` makes those clips and their checksums. The tests
+  `scripts/gen-test-clips.py` makes those clips and their checksums, and
+  `scripts/gen-test-networks.py` tiny neural networks. The tests
   need `ffmpeg` and `ffprobe` 6 or newer. `testdata/streams` holds Foxden's bare
   streams, for the decoders alone.
 - Tests that need a GPU are skipped without one. Set `REVONTULET_REQUIRE_GPU=1`

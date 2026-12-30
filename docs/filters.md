@@ -733,6 +733,66 @@ Differences from the originals:
 A render that makes one 1080p frame after the other needs up to 700 MB on the GPU for
 `ssimulacra2` and 800 MB for `butteraugli`. 4K takes four times that.
 
+## The networks plugin
+
+`plugins/networks` removes noise with neural networks. You need a file with the trained numbers
+of the network, its weights, which is not part of Revontulet (decision 0022). The authors offer
+them at <https://github.com/cszn/KAIR/releases/tag/v1.0>. That project is under the MIT licence:
+
+| Filter | After | For RGB | For grey clips | Size |
+|---|---|---|---|---|
+| `ffdnet` | FFDNet, vs-ffdnet (MIT) | `ffdnet_color.pth` | `ffdnet_gray.pth` | 3.4 and 1.9 MB |
+| `dpir` | DPIR, vs-dpir (MIT) | `drunet_color.pth` | `drunet_gray.pth` | 131 MB |
+| `dpir` with `Removes::Blocks` | the same | `drunet_deblocking_color.pth` | `drunet_deblocking_grayscale.pth` | 131 MB |
+
+`Weights::open` runs nothing that is in such a file. One that asks for more than tables of 32-bit
+floats and plain values is an error.
+
+Both take floats in the curve that video has, not linear light. For video, `convert` to RGB in
+floats first and back afterwards.
+
+Three real 1080p frames, cut to 960x544, with even noise added, and the mean of what is left.
+`bm3d` ran twice, with `basic`, `step` 4 and the right `sigma`:
+
+| Noise | Measure | Noisy | `bm3d` | `ffdnet` | `dpir` |
+|---|---|---|---|---|---|
+| 5 | PSNR | 34.2 | 37.0 | 38.2 | 38.5 |
+| 5 | SSIMULACRA2 | 74.9 | 78.0 | 79.5 | 80.1 |
+| 5 | Butteraugli | 1.22 | 0.98 | 0.87 | 0.83 |
+| 15 | PSNR | 24.7 | 30.0 | 32.1 | 32.5 |
+| 15 | SSIMULACRA2 | 26.9 | 45.9 | 53.5 | 55.5 |
+| 15 | Butteraugli | 3.47 | 2.23 | 1.84 | 1.77 |
+| 30 | PSNR | 19.0 | 25.9 | 28.9 | 29.3 |
+| 30 | SSIMULACRA2 | -23.6 | 8.2 | 23.6 | 27.8 |
+| 30 | Butteraugli | 6.85 | 3.75 | 3.01 | 2.88 |
+
+Even noise is what the networks were trained for. Film grain is not like that.
+
+Seconds for a frame on the Arc A750, and the memory there with one frame after the other. The
+CPU's time is worked out from a frame of 192x160 samples:
+
+| | `ffdnet` | `dpir` |
+|---|---|---|
+| 1080p | 0.21 | 1.9 |
+| 4K | 0.92 | 7.8 |
+| memory for 1080p | 1.2 GB | 1.9 GB |
+| 1080p on one thread of the CPU | about 65 | about 800 |
+
+With the authors' weights, both give what a plain second implementation gives, to 0.0004 steps
+of 8-bit video.
+
+- FFDNet looks 24 or 30 samples far, and tiles overlap by that much, so they change nothing.
+  DPIR looks at nearly the whole frame. Its tiles overlap by 64 samples, where vs-dpir takes 8 by
+  default. That changes samples by 0.02 steps on average, and by up to 1.5. A 1080p frame has
+  three tiles.
+- 8K is too large for both, on the CPU too, and is an error when the clip is made. Only `ffdnet`
+  for grey clips takes it.
+- `strength` is one number for the whole frame. vs-dpir also takes a clip.
+- Samples are held between 0 and 1 first, as vs-dpir does. vs-ffdnet does not.
+- Interlaced frames and linear light are refused.
+
+SCUNet, which is newer, is not ported. It has other kinds of layers.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).

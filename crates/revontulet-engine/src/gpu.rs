@@ -3,6 +3,7 @@
 mod failure;
 mod picture;
 mod pictures;
+mod placement;
 mod runner;
 mod scratch;
 mod shader_text;

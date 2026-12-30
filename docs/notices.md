@@ -18,6 +18,10 @@ licence file but without email addresses.
 | VapourSynth-DCTFilter | `dct_filter` | Copyright (c) 2017 HolyWu |
 | vapoursynth-sangnom | `sangnom` | Copyright (c) 2013 Victor Efimov |
 | vapoursynth-sangnom | `sangnom` | Copyright (c) 2016 james1201 |
+| KAIR | `ffdnet`, `dpir` | Copyright (c) 2019 Kai Zhang |
+| DPIR | `dpir` | Copyright (c) 2020 Kai Zhang |
+| vs-dpir | `dpir` | Copyright (c) 2021 HolyWu |
+| vs-ffdnet | `ffdnet` | Copyright (c) 2021 HolyWu |
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

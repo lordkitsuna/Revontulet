@@ -1,0 +1,170 @@
+//! Running a layer on the GPU.
+
+use revontulet_api::GpuPass;
+use revontulet_api::GpuPicture;
+use revontulet_api::GpuShader;
+use revontulet_api::GpuWork;
+
+use super::around::Around;
+use super::stretch;
+use crate::network::FOUR;
+use crate::network::Kind;
+use crate::network::Layer;
+use crate::store;
+
+/// The shaders of a layer. Layers of the same form have equal ones, which are only compiled
+/// once: where their weights are is a number.
+pub(crate) enum LayerShaders {
+    Around(Around),
+    /// For [`Kind::Halve`] and [`Kind::Double`].
+    Stretch(GpuShader),
+}
+
+/// `weight(number, place)` is one that many fours after `number`.
+pub(super) fn weight() -> String {
+    format!(
+        "
+fn weight(first: f32, place: i32) -> vec4<f32> {{
+    let at = i32(first) + place;
+    return weights(vec2(at % {fours}, at / {fours}));
+}}
+",
+        fours = store::FOURS,
+    )
+}
+
+/// `before(at)` is a sample of the source, with what is added to it before.
+pub(super) fn before(layer: &Layer) -> &'static str {
+    if layer.added_before.is_some() {
+        "fn before(at: vec2<i32>) -> vec4<f32> { return source(at) + added_before(at); }\n"
+    } else {
+        "fn before(at: vec2<i32>) -> vec4<f32> { return source(at); }\n"
+    }
+}
+
+/// `after(at, group, sum)` is a sample of the result.
+pub(super) fn after(layer: &Layer) -> String {
+    let mut text =
+        String::from("fn after(at: vec2<i32>, group: i32, sum: vec4<f32>) -> vec4<f32> {\n");
+    text += "    var made = sum;\n";
+    if layer.biases.is_some() {
+        text += "    made += weight(biases(), group);\n";
+    }
+    if layer.added_after.is_some() {
+        text += "    made += added_after(at);\n";
+    }
+    if layer.is_limited {
+        text += "    made = max(made, vec4(0.0));\n";
+    }
+    text + "    return made;\n}\n"
+}
+
+/// Declares what [`before`] needs.
+pub(super) fn with_before(shader: GpuShader, layer: &Layer) -> GpuShader {
+    let shader = shader.vector_source("source");
+    match layer.added_before {
+        Some(_) => shader.vector_source("added_before"),
+        None => shader,
+    }
+}
+
+/// Declares what [`after`] and [`weight`] need.
+pub(super) fn with_after(shader: GpuShader, layer: &Layer) -> GpuShader {
+    let mut shader = shader.vector_source("weights");
+    if layer.added_after.is_some() {
+        shader = shader.vector_source("added_after");
+    }
+    if layer.biases.is_some() {
+        shader = shader.number("biases");
+    }
+    shader
+}
+
+/// The pictures that a layer works with.
+pub(crate) struct Pictures<'pictures> {
+    pub weights: &'pictures GpuPicture,
+    /// All so far, by their numbers.
+    pub made: &'pictures [GpuPicture],
+    pub target: &'pictures GpuPicture,
+    /// Samples in a row and rows of the source.
+    pub size: [usize; 2],
+}
+
+impl Pictures<'_> {
+    /// Gives a pass what [`with_before`] declares.
+    pub(super) fn before(&self, pass: GpuPass, layer: &Layer) -> GpuPass {
+        let pass = pass.read(&self.made[layer.source]);
+        match layer.added_before {
+            Some(added) => pass.read(&self.made[added]),
+            None => pass,
+        }
+    }
+
+    /// Gives a pass what [`with_after`] declares.
+    pub(super) fn after(&self, pass: GpuPass, layer: &Layer) -> GpuPass {
+        let mut pass = pass.read(self.weights);
+        if let Some(added) = layer.added_after {
+            pass = pass.read(&self.made[added]);
+        }
+        if let Some(biases) = layer.biases {
+            pass = pass.number(biases as f32);
+        }
+        pass
+    }
+}
+
+impl LayerShaders {
+    pub(crate) fn new(layer: &Layer) -> Self {
+        match layer.kind {
+            Kind::Around => Self::Around(Around::new(layer)),
+            Kind::Halve | Kind::Double => Self::Stretch(stretch::shader(layer)),
+        }
+    }
+
+    pub(crate) fn run(&self, work: &mut GpuWork, layer: &Layer, pictures: &Pictures<'_>) {
+        match self {
+            Self::Around(around) => around.run(work, layer, pictures),
+            Self::Stretch(shader) => {
+                let pass = GpuPass::new(shader, pictures.target);
+                let pass = pictures.after(pictures.before(pass, layer), layer);
+                work.run(pass.number(layer.weights as f32));
+            }
+        }
+    }
+
+    /// What the pictures of a layer need for a source of `size`.
+    pub(crate) fn needs(layer: &Layer, size: [usize; 2]) -> PictureNeeds {
+        let read = PictureNeeds::new(size, layer.fours_in);
+        let needs = read.max(PictureNeeds::new(layer.size(size), layer.fours_out));
+        match layer.kind {
+            Kind::Around => needs.max(Around::needs(layer, size)),
+            Kind::Halve | Kind::Double => needs,
+        }
+    }
+}
+
+/// What the largest pictures take. A GPU limits both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PictureNeeds {
+    pub bytes: usize,
+    pub rows: usize,
+}
+
+impl PictureNeeds {
+    /// Of a picture with `fours` groups of planes.
+    pub(super) fn new([width, height]: [usize; 2], fours: usize) -> Self {
+        let rows = height.saturating_mul(fours);
+        let samples = rows.saturating_mul(width);
+        Self {
+            bytes: samples.saturating_mul(FOUR * size_of::<f32>()),
+            rows,
+        }
+    }
+
+    pub(crate) fn max(self, other: Self) -> Self {
+        Self {
+            bytes: self.bytes.max(other.bytes),
+            rows: self.rows.max(other.rows),
+        }
+    }
+}

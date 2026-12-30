@@ -55,7 +55,7 @@ impl Scratch {
 
 /// Takes the smallest of `free` that has at least `size` bytes, but not many more. A larger one
 /// may be needed for a larger picture.
-pub(crate) fn take_fitting(free: &mut Vec<Arc<GpuMemory>>, size: usize) -> Option<Arc<GpuMemory>> {
+fn take_fitting(free: &mut Vec<Arc<GpuMemory>>, size: usize) -> Option<Arc<GpuMemory>> {
     // The queue hands out memory that is this much too large, too.
     let fitting = size..=size.saturating_add(size / 4);
     let sizes = free.iter().map(|memory| memory.size()).enumerate();

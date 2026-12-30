@@ -1,0 +1,30 @@
+//! Filters that remove noise and the edges of blocks with trained neural networks.
+//!
+//! The trained numbers are not part of this plugin: download them once, and name the file.
+//!
+//! ```no_run
+//! use revontulet_networks::NetworksExt;
+//! use revontulet_networks::Weights;
+//!
+//! # fn clean(clip: revontulet_api::Clip) -> revontulet_api::Result<()> {
+//! let weights = Weights::open("ffdnet_color.pth")?;
+//! let clean = clip.ffdnet(&weights, 5.0)?;
+//! # Ok(())
+//! # }
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod denoised;
+mod network;
+mod networks_ext;
+mod settings;
+mod shaders;
+mod store;
+mod tiles;
+mod weights;
+
+pub use networks_ext::NetworksExt;
+pub use settings::DpirSettings;
+pub use settings::Removes;
+pub use weights::Weights;

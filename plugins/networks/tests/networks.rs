@@ -1,0 +1,143 @@
+//! The networks, against a second implementation in `scripts/gen-test-networks.py`, and on the
+//! GPU.
+
+use revontulet_api::Clip;
+use revontulet_api::ClipInfo;
+use revontulet_api::Error;
+use revontulet_api::FieldOrder;
+use revontulet_api::FrameProperties;
+use revontulet_api::FrameShape;
+use revontulet_api::PlaneLayout;
+use revontulet_api::Result;
+use revontulet_api::SampleFormat;
+use revontulet_api::TransferFunction;
+use revontulet_networks::DpirSettings;
+use revontulet_networks::NetworksExt;
+use revontulet_networks::Removes;
+use revontulet_networks::Weights;
+
+const WIDTH: usize = 35;
+const HEIGHT: usize = 21;
+
+/// Goes from -0.1 to 1.1, so some of it has to be held.
+fn clip(sample: SampleFormat, layout: PlaneLayout, properties: FrameProperties) -> Clip {
+    let shape = FrameShape::new(sample, layout, WIDTH, HEIGHT);
+    let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
+    revontulet_testkit::painted_clip(info, properties, |at| {
+        let number = (at.x * 7 + at.y * 13 + at.x * at.y + at.plane * 29) % 64;
+        number as f32 / 63.0 * 1.2 - 0.1
+    })
+}
+
+fn floats(layout: PlaneLayout) -> Clip {
+    clip(SampleFormat::F32, layout, FrameProperties::default())
+}
+
+fn weights(name: &str) -> Weights {
+    Weights::open(format!("tests/data/{name}.pth")).expect("the file is there")
+}
+
+fn dpir(removes: Removes, strength: f32) -> DpirSettings {
+    let mut settings = DpirSettings::default();
+    settings.removes = removes;
+    settings.strength = strength;
+    settings
+}
+
+/// Compares with the numbers in a file, and the GPU with the CPU.
+fn check(made: &Clip, name: &str) {
+    let expected = std::fs::read(format!("tests/data/{name}.f32")).expect("the file is there");
+    let (expected, _) = expected.as_chunks::<4>();
+    let mut expected = expected.iter().map(|&bytes| f32::from_le_bytes(bytes));
+    let frame = revontulet_testkit::render_frame(made, 0).expect("it renders");
+    for plane in 0..made.info().plane_count() {
+        let rows = frame.rows::<f32>(plane).expect("they are floats");
+        for (y, row) in rows.enumerate() {
+            for (x, sample) in row.iter().enumerate() {
+                let expected = expected.next().expect("the file has all samples");
+                assert!(
+                    (sample - expected).abs() < 1e-5,
+                    "{name}, plane {plane}, {x}, {y}: {sample} is not {expected}"
+                );
+            }
+        }
+    }
+    assert_eq!(expected.next(), None, "{name} has more samples");
+    revontulet_testkit::check_gpu(made, 2e-5);
+}
+
+#[test]
+fn ffdnet_equals_the_reference() -> Result<()> {
+    let colour = floats(PlaneLayout::Rgb).ffdnet(&weights("ffdnet_color"), 20.0)?;
+    check(&colour, "ffdnet_color");
+    let grey = floats(PlaneLayout::Grey).ffdnet(&weights("ffdnet_gray"), 20.0)?;
+    check(&grey, "ffdnet_gray");
+    Ok(())
+}
+
+/// The strength of blocks counts from 0 to 100.
+#[test]
+fn dpir_equals_the_reference() -> Result<()> {
+    let noise = dpir(Removes::Noise, 20.0);
+    let colour = floats(PlaneLayout::Rgb).dpir(&weights("drunet_color"), &noise)?;
+    check(&colour, "drunet_color");
+    let blocks = dpir(Removes::Blocks, 20.0);
+    let grey = floats(PlaneLayout::Grey).dpir(&weights("drunet_gray"), &blocks)?;
+    check(&grey, "drunet_gray");
+    Ok(())
+}
+
+fn message(made: Result<Clip>) -> String {
+    match made {
+        Ok(_) => panic!("it was accepted"),
+        Err(error) => error.to_string(),
+    }
+}
+
+#[test]
+fn weights_must_fit() {
+    let error = message(floats(PlaneLayout::Rgb).ffdnet(&weights("ffdnet_gray"), 5.0));
+    assert!(
+        error.ends_with("model.0.weight makes 7 planes of 5, but there are 13"),
+        "{error}"
+    );
+    let settings = DpirSettings::default();
+    let error = message(floats(PlaneLayout::Rgb).dpir(&weights("ffdnet_color"), &settings));
+    assert!(error.ends_with("it has no table m_head.weight"), "{error}");
+    let error = message(floats(PlaneLayout::Grey).ffdnet(&weights("drunet_gray"), 5.0));
+    assert!(error.ends_with("it has no table model.0.weight"), "{error}");
+    let missing = Weights::open("tests/data/missing.pth");
+    assert!(matches!(missing, Err(Error::Io { .. })), "{missing:?}");
+    let other = Weights::open("tests/data/ffdnet_gray.f32");
+    assert!(matches!(other, Err(Error::Open { .. })), "{other:?}");
+}
+
+#[test]
+fn wrong_clips_and_strengths_are_refused() {
+    let weights = weights("ffdnet_color");
+    for strength in [-1.0, 101.0, f32::NAN] {
+        let error = message(floats(PlaneLayout::Rgb).ffdnet(&weights, strength));
+        assert!(error.contains("invalid strength"), "{error}");
+    }
+    let plain = FrameProperties::default();
+    let made = clip(SampleFormat::U8, PlaneLayout::Rgb, plain.clone()).ffdnet(&weights, 5.0);
+    assert!(matches!(made, Err(Error::UnsupportedSample { .. })));
+    let made = clip(SampleFormat::F32, PlaneLayout::Yuv444, plain).ffdnet(&weights, 5.0);
+    assert!(matches!(made, Err(Error::UnsupportedLayout { .. })));
+}
+
+#[test]
+fn wrong_frames_are_refused() -> Result<()> {
+    let weights = weights("ffdnet_color");
+    let mut linear = FrameProperties::default();
+    linear.colour.transfer = TransferFunction::Linear;
+    let mut interlaced = FrameProperties::default();
+    interlaced.field_order = FieldOrder::TopFirst;
+    for (properties, part) in [(linear, "linear light"), (interlaced, "interlaced")] {
+        let made = clip(SampleFormat::F32, PlaneLayout::Rgb, properties).ffdnet(&weights, 5.0)?;
+        let error = revontulet_testkit::render_frame(&made, 0).expect_err("it is refused");
+        assert!(error.to_string().contains(part), "{error}");
+        revontulet_testkit::check_gpu_refuses(&made, 0, part);
+    }
+    Ok(())
+}

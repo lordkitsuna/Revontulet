@@ -458,6 +458,50 @@ fn every_picture_gets_the_memory_that_fits_best() {
     assert!(peak < needed + needed / 5, "{peak} instead of {needed}");
 }
 
+/// Pictures get smaller from step to step. All that come after the first two fit into their memory.
+#[test]
+fn small_pictures_share_the_memory_of_a_large_one() {
+    let plan: Plan = |inputs, n| {
+        let from = inputs.get(0, n)?;
+        let mut work = GpuWork::new(FrameProperties::default());
+        let copy = GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return source(at); }");
+        let copy = copy.source("source");
+        let mut made = vec![from.plane(0)];
+        for step in 0..6 {
+            let next = work.scratch(SIDE, SIDE >> step);
+            work.run(GpuPass::new(&copy, &next).read(&made[step]));
+            made.push(next);
+        }
+        let sum = "fn pixel(at: vec2<i32>) -> f32 { return a(at) + b(at) + c(at); }";
+        let sum = GpuShader::new(sum).source("a").source("b").source("c");
+        let end = GpuPass::new(&sum, &GpuWork::output(0));
+        work.run(end.read(&made[3]).read(&made[4]).read(&made[6]));
+        Ok(work)
+    };
+    let source = painted(SampleFormat::F32, PlaneLayout::Grey, 5, 3);
+    let filter = Planned {
+        output: source.info().clone(),
+        plan,
+    };
+    let clip = Clip::from_filter(vec![source.clone()], filter);
+    let settings = RenderSettings::default();
+    let output = Output::start(&clip, (0..8).collect(), &settings).expect("a valid graph");
+    let Some(memory) = output.gpu_memory().map(Arc::clone) else {
+        return;
+    };
+    for (n, frame) in output.enumerate() {
+        let expected = revontulet_testkit::render_frame(&source, n).expect("no filter fails");
+        let expected: Vec<f32> = samples(&expected)
+            .iter()
+            .map(|sample| 3.0 * sample)
+            .collect();
+        assert_eq!(samples(&frame.expect("the plan is sound")), expected, "{n}");
+    }
+    let needed = SIDE * (SIDE + SIDE / 2) * 4;
+    let peak = memory.peak();
+    assert!(peak < needed + needed / 5, "{peak} instead of {needed}");
+}
+
 /// How often the plans for `check_long_work` add 1.
 const STEPS: usize = 40;
 

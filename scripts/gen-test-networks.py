@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Makes tiny networks for the tests of plugins/networks, and what they should give.
+
+The weights are random. They are saved the way PyTorch does it, but without PyTorch. The results
+come from a second implementation, which is as plain as it can be. Needs NumPy.
+"""
+
+import io
+import pickle
+import struct
+import sys
+import types
+import zipfile
+from collections import OrderedDict
+from pathlib import Path
+
+import numpy as np
+
+DATA = Path(__file__).resolve().parent.parent / "plugins/networks/tests/data"
+WIDTH, HEIGHT = 35, 21
+
+
+def stand_in(module, name):
+    """Something that is saved as `module.name`."""
+    made = type(name, (), {"__module__": module, "__qualname__": name})
+    parts = module.split(".")
+    for end in range(1, len(parts) + 1):
+        sys.modules.setdefault(".".join(parts[:end]), types.ModuleType(parts[end - 1]))
+    setattr(sys.modules[module], name, made)
+    return made
+
+
+FLOAT_STORAGE = stand_in("torch", "FloatStorage")
+REBUILD = stand_in("torch._utils", "_rebuild_tensor_v2")
+
+
+class Store:
+    def __init__(self, name, size):
+        self.name, self.size = name, size
+
+
+class Table:
+    def __init__(self, store, shape):
+        self.store, self.shape = store, shape
+
+    def __reduce__(self):
+        steps = tuple(int(np.prod(self.shape[at + 1 :])) for at in range(len(self.shape)))
+        return REBUILD, (self.store, 0, self.shape, steps, False, OrderedDict())
+
+
+class Pickler(pickle._Pickler):
+    def __init__(self, file, is_old):
+        super().__init__(file, protocol=2)
+        self.is_old = is_old
+
+    def persistent_id(self, thing):
+        if not isinstance(thing, Store):
+            return None
+        note = ("storage", FLOAT_STORAGE, thing.name, "cpu", thing.size)
+        return note + (None,) if self.is_old else note
+
+    def save_type(self, thing, *rest):
+        # The stand-ins are classes, but in PyTorch one of them is a function.
+        self.save_global(thing, *rest)
+
+    dispatch = {**pickle._Pickler.dispatch, type: save_type}
+
+
+def save(path, tables, is_old):
+    program = io.BytesIO()
+
+    def dump(thing):
+        Pickler(program, is_old).dump(thing)
+
+    if is_old:
+        dump(0x1950A86A20F9469CFC6C)
+        dump(1001)
+        sizes = {"short": 2, "int": 4, "long": 4}
+        dump({"protocol_version": 1001, "little_endian": True, "type_sizes": sizes})
+    named = OrderedDict()
+    for number, (name, table) in enumerate(tables.items()):
+        named[name] = Table(Store(str(number), table.size), table.shape)
+    dump(named)
+    stores = [table.astype("<f4").tobytes() for table in tables.values()]
+    if is_old:
+        dump([str(number) for number in range(len(stores))])
+        for store in stores:
+            program.write(struct.pack("<q", len(store) // 4) + store)
+        path.write_bytes(program.getvalue())
+        return
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
+
+        def add(name, content):
+            archive.writestr(zipfile.ZipInfo(f"{path.stem}/{name}"), content)
+
+        add("data.pkl", program.getvalue())
+        for number, store in enumerate(stores):
+            add(f"data/{number}", store)
+        add("version", "3\n")
+
+
+def picture(planes):
+    plane, y, x = np.mgrid[0:planes, 0:HEIGHT, 0:WIDTH]
+    made = (x * 7 + y * 13 + x * y + plane * 29) % 64 / 63 * 1.2 - 0.1
+    return np.clip(made, 0, 1)
+
+
+def padded(made, step):
+    _, height, width = made.shape
+    return np.pad(made, ((0, 0), (0, -height % step), (0, -width % step)), "edge")
+
+
+def around(picture, weights, biases=None):
+    """Each sample comes from 3x3."""
+    _, height, width = picture.shape
+    wide = np.pad(picture, ((0, 0), (1, 1), (1, 1)))
+    made = np.zeros((weights.shape[0], height, width))
+    for y in range(3):
+        for x in range(3):
+            moved = wide[:, y : y + height, x : x + width]
+            made += np.einsum("tf,fyx->tyx", weights[:, :, y, x], moved)
+    return made if biases is None else made + biases[:, None, None]
+
+
+def halved(picture, weights):
+    made = 0
+    for y in range(2):
+        for x in range(2):
+            made = made + np.einsum("tf,fyx->tyx", weights[:, :, y, x], picture[:, y::2, x::2])
+    return made
+
+
+def doubled(picture, weights):
+    _, height, width = picture.shape
+    made = np.zeros((weights.shape[1], 2 * height, 2 * width))
+    for y in range(2):
+        for x in range(2):
+            made[:, y::2, x::2] = np.einsum("ft,fyx->tyx", weights[:, :, y, x], picture)
+    return made
+
+
+def ffdnet(tables, planes, strength):
+    whole = padded(picture(planes), 2)
+    quarters = [whole[plane, y::2, x::2] for plane in range(planes) for y in (0, 1) for x in (0, 1)]
+    made = np.stack([*quarters, np.full_like(quarters[0], strength)])
+    count = len(tables) // 2
+    for layer in range(count):
+        name = f"model.{2 * layer}"
+        made = around(made, tables[name + ".weight"], tables[name + ".bias"])
+        if layer + 1 < count:
+            made = np.maximum(made, 0)
+    for number, quarter in enumerate(made):
+        whole[number // 4, number % 4 // 2 :: 2, number % 2 :: 2] = quarter
+    return whole
+
+
+def dpir(tables, planes, strength):
+    whole = padded(picture(planes), 8)
+    made = np.concatenate([whole, np.full_like(whole[:1], strength)])
+
+    def pairs(made, part, first):
+        number = first
+        while f"{part}.{number}.res.0.weight" in tables:
+            between = around(made, tables[f"{part}.{number}.res.0.weight"])
+            between = np.maximum(between, 0)
+            made = made + around(between, tables[f"{part}.{number}.res.2.weight"])
+            number += 1
+        return made, number
+
+    made = around(made, tables["m_head.weight"])
+    kept = []
+    for size in (1, 2, 3):
+        kept.append(made)
+        made, count = pairs(made, f"m_down{size}", 0)
+        made = halved(made, tables[f"m_down{size}.{count}.weight"])
+    kept.append(made)
+    made, _ = pairs(made, "m_body", 0)
+    for size in (3, 2, 1):
+        made = doubled(made + kept[size], tables[f"m_up{size}.0.weight"])
+        made, _ = pairs(made, f"m_up{size}", 1)
+    return around(made + kept[0], tables["m_tail.weight"])
+
+
+def random_tables(shapes, seed):
+    source = np.random.default_rng(seed)
+    tables = OrderedDict()
+    for name, shape in shapes:
+        if len(shape) == 1:
+            table = source.normal(0, 0.1, shape)
+        else:
+            table = source.normal(0, 1 / np.sqrt(np.prod(shape[1:])), shape)
+        tables[name] = table.astype("f4")
+    return tables
+
+
+def ffdnet_shapes(sides):
+    for layer, (read, made) in enumerate(zip(sides, sides[1:])):
+        yield f"model.{2 * layer}.weight", (made, read, 3, 3)
+        yield f"model.{2 * layer}.bias", (made,)
+
+
+def dpir_shapes(planes, sides, planes_made=None):
+    def pair(part, number, side):
+        for layer in (0, 2):
+            yield f"{part}.{number}.res.{layer}.weight", (side, side, 3, 3)
+
+    yield "m_head.weight", (sides[0], planes + 1, 3, 3)
+    for size in (1, 2, 3):
+        yield from pair(f"m_down{size}", 0, sides[size - 1])
+        yield f"m_down{size}.1.weight", (sides[size], sides[size - 1], 2, 2)
+    for number in range(2):
+        yield from pair("m_body", number, sides[3])
+    for size in (3, 2, 1):
+        yield f"m_up{size}.0.weight", (sides[size], sides[size - 1], 2, 2)
+        yield from pair(f"m_up{size}", 1, sides[size - 1])
+    yield "m_tail.weight", (planes_made or planes, sides[0], 3, 3)
+
+
+def main():
+    DATA.mkdir(parents=True, exist_ok=True)
+    cases = [
+        ("ffdnet_color", ffdnet, 3, ffdnet_shapes([13, 6, 9, 12]), 20 / 255, True),
+        ("ffdnet_gray", ffdnet, 1, ffdnet_shapes([5, 7, 4]), 20 / 255, False),
+        ("drunet_color", dpir, 3, dpir_shapes(3, [5, 6, 9, 7]), 20 / 255, False),
+        ("drunet_gray", dpir, 1, dpir_shapes(1, [3, 4, 5, 6]), 20 / 100, True),
+    ]
+    for seed, (name, run, planes, shapes, strength, is_old) in enumerate(cases):
+        tables = random_tables(shapes, seed)
+        save(DATA / f"{name}.pth", tables, is_old)
+        made = run(tables, planes, strength)[:, :HEIGHT, :WIDTH]
+        (DATA / f"{name}.f32").write_bytes(made.astype("<f4").tobytes())
+    # Two that do not fit: one with a table too many, and one that makes too many planes.
+    more = [*ffdnet_shapes([5, 7, 4]), ("other", (2,))]
+    save(DATA / "ffdnet_more.pth", random_tables(more, 4), True)
+    wide = dpir_shapes(1, [1, 1, 1, 1], planes_made=3)
+    save(DATA / "drunet_wide.pth", random_tables(wide, 5), True)
+
+
+if __name__ == "__main__":
+    main()

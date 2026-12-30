@@ -136,9 +136,8 @@ impl Gpu {
         pictures: &mut Pictures<'_>,
     ) -> Result<Vec<SizedRun>> {
         let mut runs = Vec::with_capacity(passes.len());
-        for (number, pass) in passes.iter().enumerate() {
+        for pass in passes {
             runs.push(self.shader_run(pass, pictures)?);
-            pictures.finish_pass(number);
         }
         match pictures.missing_plane() {
             Some(plane) => Err(wrong(format!("no pass writes plane {plane} of the output"))),

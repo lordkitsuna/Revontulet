@@ -6,7 +6,6 @@ use revontulet_api::FrameShape;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_api::internals::ScratchShape;
-use revontulet_vulkan::GpuMemory;
 use revontulet_vulkan::MemoryRange;
 use revontulet_vulkan::PlanarMemory;
 use revontulet_vulkan::PlaneBytes;
@@ -105,14 +104,10 @@ impl Picture {
             .ok_or_else(|| wrong(format!("a scratch picture cannot be {width}x{height}")))
     }
 
-    /// A picture for use between passes, in the first `size` bytes of `memory`.
-    pub(crate) fn scratch(shape: &ScratchShape, memory: Arc<GpuMemory>, size: usize) -> Self {
+    /// A picture for use between passes. `range` has [`scratch_size`](Self::scratch_size) bytes.
+    pub(crate) fn scratch(shape: &ScratchShape, range: MemoryRange) -> Self {
         Self {
-            range: MemoryRange {
-                memory,
-                offset: 0,
-                size,
-            },
+            range,
             kind: if shape.is_vector {
                 SampleKind::Vector
             } else {
