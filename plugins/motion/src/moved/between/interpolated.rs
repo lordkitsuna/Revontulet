@@ -1,16 +1,13 @@
-//! The filter that makes frames between others.
+//! The filter that changes the frame rate.
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::Error;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
-use revontulet_api::FrameMut;
 use revontulet_api::FrameProperties;
 use revontulet_api::GpuFilter;
 use revontulet_api::GpuInputs;
-use revontulet_api::GpuPass;
-use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
 use revontulet_api::PlaneLayout;
@@ -18,24 +15,15 @@ use revontulet_api::Rational;
 use revontulet_api::RenderContext;
 use revontulet_api::Requests;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 
-use super::super::choice::Choice;
-use super::super::choice::Chooser;
-use super::super::choice::Vectors;
-use super::super::choice::Way;
-use super::super::plane::Moved;
-use super::super::plane_rules::PlaneRules;
-use super::super::samples::Number;
-use super::super::settings::NO_LIMIT;
+use super::mixer::Mixer;
+use super::mixer::Pair;
+use super::mixer::Shown;
+use super::place::Place;
 use super::settings::InterpolateSettings;
-use super::shaders;
-use super::timing::Place;
 use super::timing::Timing;
 use crate::Motion;
-use crate::blocks::Blocks;
 use crate::frames;
-use crate::search::levels::Level;
 
 pub(super) const NAME: &str = "interpolate";
 
@@ -46,23 +34,13 @@ const FORWARD: usize = 1;
 /// From each frame to the one before.
 const BACK: usize = 2;
 
-/// What a new frame is made from, and what it states.
-enum Shown {
-    Before(FrameProperties),
-    After(FrameProperties),
-    Both(FrameProperties),
-}
-
 struct Interpolated {
     info: ClipInfo,
     /// Of the input.
     frame_count: usize,
     frame_rate: Option<Rational>,
     timing: Timing,
-    blocks: Blocks,
-    planes: Vec<PlaneRules>,
-    chooser: Chooser,
-    moved: GpuShader,
+    mixer: Mixer,
 }
 
 pub(crate) fn interpolate(
@@ -89,17 +67,11 @@ pub(crate) fn interpolate(
     info.frame_rate = info.frame_rate.and_then(|rate| timing.rate(rate));
     let [forward, back] = [1, -1].map(|offset| motion.field(offset, NAME));
     let inputs = vec![clip, forward?.vectors.clone(), back?.vectors.clone()];
-    let planes = 0..info.plane_count();
     let filter = Interpolated {
-        planes: planes
-            .map(|plane| PlaneRules::new(&info, &motion.blocks, plane, NO_LIMIT))
-            .collect(),
         frame_count,
         frame_rate,
         timing,
-        chooser: Chooser::new(&motion.blocks, info.sample, info.width, info.height),
-        moved: shaders::moved(),
-        blocks: motion.blocks.clone(),
+        mixer: Mixer::new(&info, &motion.blocks),
         info,
     };
     Ok(Clip::from_filter(inputs, filter))
@@ -112,58 +84,13 @@ impl Interpolated {
         (!place.is_at_frame() && after < self.frame_count).then_some(after)
     }
 
-    /// What a new frame between two others states.
-    fn between(&self, before: &FrameProperties, after: &FrameProperties, place: Place) -> Shown {
+    /// What a new frame between two others shows and states.
+    fn shown(&self, before: &FrameProperties, after: &FrameProperties, place: Place) -> Shown {
         let mut properties = before.clone();
         let timing = self.timing;
         timing.set_time(&mut properties, Some(after), place, self.frame_rate);
-        if frames::can_be_mixed(after, before) {
-            return Shown::Both(properties);
-        }
-        if !place.is_nearer_to_next() {
-            return Shown::Before(properties);
-        }
-        // Its samples mean what it states itself.
-        let mut shown = after.clone();
-        shown.timestamp = properties.timestamp;
-        shown.duration = properties.duration;
-        shown.picture_type = None;
-        Shown::After(shown)
+        Shown::new(properties, after, place)
     }
-
-    fn mix<T: Number>(
-        &self,
-        [before, after]: [&Frame; 2],
-        vectors: &[Vectors; 2],
-        place: Place,
-        output: &mut FrameMut,
-    ) -> Result<()> {
-        let choice = Choice {
-            blocks: &self.blocks,
-            levels: [Level::first(before)?, Level::first(after)?],
-            steps: place.steps(),
-        };
-        let chosen = choice.vectors(vectors);
-        let [to_before, to_after] = moved(&chosen, place);
-        for rules in &self.planes {
-            let others = [(before, to_before.as_slice()), (after, to_after.as_slice())];
-            rules.render::<T>(before, &others, output)?;
-        }
-        Ok(())
-    }
-}
-
-/// Where the blocks of the new frame are in both others, and how much each counts.
-fn moved(chosen: &[[i32; 2]], place: Place) -> [Vec<Moved>; 2] {
-    let share = place.share();
-    [(-share, 1.0 - share), (1.0 - share, share)].map(|(length, share)| {
-        let moved = chosen.iter().map(|vector| Moved {
-            right: vector[0] as f32 * length,
-            down: vector[1] as f32 * length,
-            share,
-        });
-        moved.collect()
-    })
 }
 
 impl Filter for Interpolated {
@@ -197,32 +124,18 @@ impl Filter for Interpolated {
         };
         let after = inputs.get(CLIP, after_number)?;
         frames::refuse_interlaced(NAME, after.properties())?;
-        let properties = match self.between(before.properties(), after.properties(), place) {
+        let properties = match self.shown(before.properties(), after.properties(), place) {
             Shown::Before(properties) => return Ok(before.with_properties(properties)),
             Shown::After(properties) => return Ok(after.with_properties(properties)),
             Shown::Both(properties) => properties,
         };
-        let vectors = [
-            Vectors::new(inputs.get(FORWARD, place.before)?, Way::Forward)?,
-            Vectors::new(inputs.get(BACK, after_number)?, Way::Back)?,
-        ];
-        if !vectors.iter().all(|vectors| vectors.are_usable) {
-            let nearer = if place.is_nearer_to_next() {
-                after
-            } else {
-                before
-            };
-            return Ok(nearer.with_properties(properties));
-        }
-        let mut output = context.new_frame();
-        *output.properties_mut() = properties;
-        let frames = [before, after];
-        match self.info.sample {
-            SampleFormat::U8 => self.mix::<u8>(frames, &vectors, place, &mut output)?,
-            SampleFormat::F32 => self.mix::<f32>(frames, &vectors, place, &mut output)?,
-            _ => self.mix::<u16>(frames, &vectors, place, &mut output)?,
-        }
-        Ok(output.finish())
+        let pair = Pair {
+            before,
+            after,
+            forward: inputs.get(FORWARD, place.before)?,
+            back: inputs.get(BACK, after_number)?,
+        };
+        self.mixer.render(&pair, place, properties, context)
     }
 
     fn gpu(&self) -> Option<&dyn GpuFilter> {
@@ -243,43 +156,18 @@ impl GpuFilter for Interpolated {
         };
         let after = inputs.get(CLIP, after_number)?;
         frames::refuse_interlaced(NAME, after.properties())?;
-        let properties = match self.between(before.properties(), after.properties(), place) {
+        let properties = match self.shown(before.properties(), after.properties(), place) {
             Shown::Before(properties) => return Ok(GpuWork::same(&before, properties)),
             Shown::After(properties) => return Ok(GpuWork::same(&after, properties)),
             Shown::Both(properties) => properties,
         };
-        let forward = inputs.get(FORWARD, place.before)?;
-        let back = inputs.get(BACK, after_number)?;
-        let mut work = GpuWork::new(properties);
-        let levels = [&before, &after].map(|frame| self.chooser.level(&mut work, frame));
-        let [from_before, from_after] = &levels;
-        let chosen = self.chooser.run(
-            &mut work,
-            [from_before, from_after],
-            [&forward, &back],
-            place.steps(),
-        );
-        let share = place.share();
-        let nearer = if place.is_nearer_to_next() { 1.0 } else { 0.0 };
-        // How far the vectors lead, how much the frame counts, and how much with another scene.
-        let ways = [
-            [-share, 1.0 - share, 1.0 - nearer],
-            [1.0 - share, share, nearer],
-        ];
-        let [to_before, to_after] = ways.map(|numbers| {
-            let moved = work.vector_scratch(self.blocks.across, self.blocks.down);
-            let pass = GpuPass::new(&self.moved, &moved)
-                .read(&chosen)
-                .read(&forward.plane(2))
-                .read(&back.plane(2));
-            work.run(numbers.into_iter().fold(pass, GpuPass::number));
-            moved
-        });
-        for rules in &self.planes {
-            let others = [(&before, &to_before), (&after, &to_after)];
-            rules.run(&mut work, &before, &others, &to_before);
-        }
-        Ok(work)
+        let pair = Pair {
+            before,
+            after,
+            forward: inputs.get(FORWARD, place.before)?,
+            back: inputs.get(BACK, after_number)?,
+        };
+        self.mixer.plan(&pair, place, properties)
     }
 }
 
@@ -289,12 +177,14 @@ mod tests {
     use revontulet_api::FieldOrder;
     use revontulet_api::FrameShape;
     use revontulet_api::PictureType;
+    use revontulet_api::SampleFormat;
     use revontulet_testkit::Position;
 
     use super::*;
     use crate::MotionExt;
     use crate::NewRate;
     use crate::SearchSettings;
+    use crate::blocks::Blocks;
     use crate::motion::Field;
     use crate::motion::NOTHING_THERE;
 

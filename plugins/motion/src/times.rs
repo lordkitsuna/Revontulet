@@ -28,6 +28,11 @@ pub(crate) fn difference(one: Rational, other: Rational) -> Option<Rational> {
     fitted(left.checked_sub(right)?, denominator)
 }
 
+/// How long it is until `later`. `None` if that is not later, as when a clock starts again.
+pub(crate) fn time_until(later: Rational, start: Rational) -> Option<Rational> {
+    difference(later, start).filter(|length| length.numerator > 0)
+}
+
 /// Both numerators over the denominator that comes last.
 fn shared(one: Rational, other: Rational) -> [i128; 3] {
     [
@@ -56,6 +61,14 @@ fn fitted(numerator: i128, denominator: i128) -> Option<Rational> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn time_only_passes_until_something_later() {
+        let [early, late] = [1, 3].map(|seconds| Rational::new(seconds, 2));
+        assert_eq!(time_until(late, early), Some(Rational::new(1, 1)));
+        assert_eq!(time_until(early, late), None);
+        assert_eq!(time_until(early, early), None);
+    }
 
     #[test]
     fn times_in_nanoseconds_fit() {

@@ -37,6 +37,7 @@ pub use moved::InterpolateSettings;
 pub use moved::MaskKind;
 pub use moved::MaskSettings;
 pub use moved::NewRate;
+pub use moved::RebuildSettings;
 pub use search::Precision;
 pub use search::RefineSettings;
 pub use search::SearchSettings;

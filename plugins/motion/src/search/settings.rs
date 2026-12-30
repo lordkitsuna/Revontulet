@@ -3,6 +3,9 @@
 use revontulet_api::Error;
 use revontulet_api::Result;
 
+/// Motion can be known for frames that are this far apart.
+pub(crate) const MOST_FRAMES: usize = 6;
+
 /// How [`find_motion`](crate::MotionExt::find_motion) looks for motion.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -135,8 +138,8 @@ impl SearchSettings {
                 reason,
             })
         };
-        if !(1..=6).contains(&self.frames) {
-            let reason = format!("it is {}, but must be from 1 to 6", self.frames);
+        if !(1..=MOST_FRAMES).contains(&self.frames) {
+            let reason = format!("it is {}, but must be from 1 to {MOST_FRAMES}", self.frames);
             return invalid("frames", reason);
         }
         if ![4, 8, 16, 32].contains(&self.block_size) {

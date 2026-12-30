@@ -1,7 +1,8 @@
 //! Filters that use motion.
 //!
-//! Most take samples from where they were in other frames. What such a filter adds to a sample is a sum over frames and over the blocks that hold the
-//! sample, so it can add one frame after the other.
+//! Most take samples from where they were in other frames. What such a filter adds to a sample is
+//! a sum over frames and over the blocks that hold the sample, so it can add one frame after the
+//! other.
 
 mod between;
 mod blurred;
@@ -22,7 +23,9 @@ use revontulet_api::Result;
 use crate::Motion;
 pub use between::InterpolateSettings;
 pub use between::NewRate;
+pub use between::RebuildSettings;
 pub(crate) use between::interpolate;
+pub(crate) use between::rebuild_frames;
 pub use blurred::BlurSettings;
 pub(crate) use blurred::motion_blur;
 use followed::Followed;

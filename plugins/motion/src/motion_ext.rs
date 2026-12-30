@@ -9,6 +9,7 @@ use crate::DegrainSettings;
 use crate::InterpolateSettings;
 use crate::MaskSettings;
 use crate::Motion;
+use crate::RebuildSettings;
 use crate::RefineSettings;
 use crate::SearchSettings;
 use crate::moved;
@@ -68,6 +69,21 @@ pub trait MotionExt: Sized {
     /// of a clip with another size or length. When rendering, if frames are interlaced.
     fn interpolate(self, motion: &Motion, settings: &InterpolateSettings) -> Result<Clip>;
 
+    /// Makes single frames anew, such as damaged ones, from the nearest others before and after,
+    /// with everything moved to where it is at that time. The frames to make are never looked
+    /// at, nor is motion to them. Between two scenes, or frames that do not go together, it
+    /// shows the nearer one, or the earlier one halfway. At the start and the end of the clip it
+    /// shows the nearest one.
+    ///
+    /// For frames in a row, search for motion with `frames` set to one more than there are.
+    /// That can be up to 6, so up to 5 in a row can be made. For one alone, set it to 2.
+    ///
+    /// # Errors
+    /// If a listed frame is not in the clip, or all are listed. If the clip is RGB, or `motion`
+    /// is of a clip with another size or length or does not know enough frames. When rendering,
+    /// if frames that others are made from are interlaced.
+    fn rebuild_frames(self, motion: &Motion, settings: &RebuildSettings) -> Result<Clip>;
+
     /// Blurs things along their motion, as a shutter that stays open for longer does. A frame
     /// stays as it is if the one before or after is not there, shows another scene, is
     /// interlaced or states other colours.
@@ -105,6 +121,10 @@ impl MotionExt for Clip {
 
     fn interpolate(self, motion: &Motion, settings: &InterpolateSettings) -> Result<Clip> {
         moved::interpolate(self, motion, settings)
+    }
+
+    fn rebuild_frames(self, motion: &Motion, settings: &RebuildSettings) -> Result<Clip> {
+        moved::rebuild_frames(self, motion, settings)
     }
 
     fn motion_blur(self, motion: &Motion, settings: &BlurSettings) -> Result<Clip> {

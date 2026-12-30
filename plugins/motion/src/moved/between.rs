@@ -4,10 +4,15 @@
 //! moved to it and mixed.
 
 mod interpolated;
+mod mixer;
+mod place;
+mod rebuilt;
 mod settings;
 mod shaders;
 mod timing;
 
 pub(crate) use interpolated::interpolate;
+pub(crate) use rebuilt::rebuild_frames;
 pub use settings::InterpolateSettings;
 pub use settings::NewRate;
+pub use settings::RebuildSettings;

@@ -15,7 +15,7 @@
 mod finder;
 mod known;
 pub(crate) mod levels;
-mod settings;
+pub(crate) mod settings;
 pub(crate) mod shaders;
 
 use std::sync::Arc;

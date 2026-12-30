@@ -3,6 +3,7 @@
 use revontulet_api::FrameProperties;
 use revontulet_api::Rational;
 
+use super::place::Place;
 use crate::times;
 
 /// Where the new frames are among the old ones.
@@ -10,36 +11,6 @@ use crate::times;
 pub(super) struct Timing {
     /// How many times as many frames there are.
     times: Rational,
-}
-
-/// The place of a new frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Place {
-    /// The old frame before it, or at the same time.
-    pub before: usize,
-    /// How far it is on the way to the next one: this over `whole`.
-    part: u64,
-    whole: u64,
-}
-
-impl Place {
-    /// From 0 to 1.
-    pub(super) fn share(self) -> f32 {
-        (self.part as f64 / self.whole as f64) as f32
-    }
-
-    /// The same in steps of 1/1024, for calculations in whole numbers.
-    pub(super) fn steps(self) -> i32 {
-        ((self.part as f64 / self.whole as f64) * 1024.0).round() as i32
-    }
-
-    pub(super) fn is_nearer_to_next(self) -> bool {
-        self.part > self.whole - self.part
-    }
-
-    pub(super) fn is_at_frame(self) -> bool {
-        self.part == 0
-    }
 }
 
 impl Timing {
@@ -81,7 +52,7 @@ impl Timing {
     ) {
         let start = properties.timestamp;
         let until_next = next
-            .and_then(|next| times::difference(next.timestamp?, start?))
+            .and_then(|next| times::time_until(next.timestamp?, start?))
             .or(properties.duration)
             .or_else(|| times::divided(Rational::new(1, 1), rate?));
         let turned = Rational::new(self.times.denominator, self.times.numerator);
@@ -92,13 +63,7 @@ impl Timing {
             return;
         }
         properties.picture_type = None;
-        properties.timestamp = start.and_then(|start| {
-            let part = Rational::new(
-                i64::try_from(place.part).ok()?,
-                i64::try_from(place.whole).ok()?,
-            );
-            times::sum(start, times::multiplied(until_next?, part)?)
-        });
+        properties.timestamp = start.and_then(|start| place.time(start, until_next?));
     }
 }
 
@@ -145,6 +110,10 @@ mod tests {
         assert_eq!(time(1, Some(&next)), (Some(Rational::new(3, 40)), duration));
         assert_eq!(time(1, None), (Some(Rational::new(7, 120)), duration));
         assert_eq!(time(0, None), (Some(Rational::new(1, 24)), duration));
+        // The clock starts again.
+        let mut first = next;
+        first.timestamp = Some(Rational::new(0, 1));
+        assert_eq!(time(1, Some(&first)), time(1, None));
         // The frame knows better than the clip how long it is shown.
         let mut made = frame.clone();
         timing.set_time(&mut made, None, timing.place(1), Some(Rational::new(1, 1)));

@@ -490,6 +490,30 @@ Differences from the original:
   it is infinite, no number, or far beyond white.
 - There are no modes, and no `ml`.
 
+`rebuild_frames` makes listed frames anew from the nearest others, such as damaged ones or those
+that show the frame before again. Scripts do that with `FlowInter`, which makes a frame between
+any two. The listed frames are never read. Vectors are chosen as for `interpolate`. For ten real
+clips, frames were made again and compared with the true ones. These are the means for four
+frames of each, with blocks of 8 and of 16. "Repeated" shows the last good frame instead:
+
+| One frame | Repeated | `FlowInter`, 8 | `FlowInter`, 16 | `rebuild_frames`, 8 | `rebuild_frames`, 16 |
+|---|---|---|---|---|---|
+| SSIMULACRA2, more is better | -71.5 | 2.2 | -1.2 | 3.8 | 2.4 |
+| Butteraugli, less is better | 24.2 | 13.6 | 14.4 | 13.9 | 14.1 |
+| XPSNR, more is better | 30.2 | 35.4 | 35.1 | 35.9 | 35.8 |
+| PSNR, more is better | 25.1 | 32.3 | 32.0 | 32.9 | 32.9 |
+
+| Middle of three in a row | Repeated | `FlowInter`, 8 | `FlowInter`, 16 | `rebuild_frames`, 8 | `rebuild_frames`, 16 |
+|---|---|---|---|---|---|
+| SSIMULACRA2, more is better | -188.6 | -31.1 | -31.4 | -27.6 | -22.8 |
+| Butteraugli, less is better | 33.5 | 18.7 | 18.2 | 20.4 | 18.2 |
+| XPSNR, more is better | 27.1 | 32.3 | 32.3 | 32.8 | 32.7 |
+| PSNR, more is better | 22.4 | 28.9 | 28.8 | 29.2 | 29.3 |
+
+For one frame, Butteraugli prefers `FlowInter` with blocks of 8. For frames in a row, blocks of
+16 are the better choice by most measures. The differences from the original are those of
+`interpolate`. There is no `ml` and no `blend` either.
+
 `motion_blur` blurs things along their motion, as `FlowBlur` does. Every sample becomes the mean
 of what passes it while the shutter is open. `shutter` is a share of the time from one frame to
 the next, so 1 is `blur=100`, and `step` takes the place of `prec`.

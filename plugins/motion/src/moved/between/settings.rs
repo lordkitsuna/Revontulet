@@ -1,4 +1,4 @@
-//! The settings of `interpolate`.
+//! The settings of `interpolate` and `rebuild_frames`.
 
 use revontulet_api::Error;
 use revontulet_api::Rational;
@@ -24,6 +24,14 @@ pub enum NewRate {
     /// So many frames per second. The clip needs to have a constant frame rate, and at most 100
     /// times as many frames are made.
     Exactly(Rational),
+}
+
+/// Which frames [`rebuild_frames`](crate::MotionExt::rebuild_frames) makes anew.
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct RebuildSettings {
+    /// Their numbers, counted from 0, in any order. None by default.
+    pub frames: Vec<usize>,
 }
 
 impl Default for InterpolateSettings {
