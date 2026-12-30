@@ -20,6 +20,8 @@
 
 mod blocks;
 mod frames;
+#[cfg(test)]
+mod joined;
 mod motion;
 mod motion_ext;
 mod moved;
@@ -36,4 +38,5 @@ pub use moved::MaskKind;
 pub use moved::MaskSettings;
 pub use moved::NewRate;
 pub use search::Precision;
+pub use search::RefineSettings;
 pub use search::SearchSettings;

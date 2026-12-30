@@ -9,6 +9,7 @@ use crate::DegrainSettings;
 use crate::InterpolateSettings;
 use crate::MaskSettings;
 use crate::Motion;
+use crate::RefineSettings;
 use crate::SearchSettings;
 use crate::moved;
 use crate::search;
@@ -28,6 +29,16 @@ pub trait MotionExt: Sized {
     /// If a setting is out of range, or the clip is RGB. When rendering, if frames are
     /// interlaced.
     fn find_motion(self, settings: &SearchSettings) -> Result<Motion>;
+
+    /// Looks again for motion that is known already, with other blocks or in another clip. Each
+    /// block tries the known vectors around it, not moving at all, and then what lies near the
+    /// best of them and near those of its neighbours. So large blocks can find motion surely,
+    /// and smaller ones then follow the shapes of things.
+    ///
+    /// # Errors
+    /// If a setting is out of range, the clip is RGB, or `motion` is of a clip with another size
+    /// or length. When rendering, if frames are interlaced.
+    fn refine_motion(self, motion: &Motion, settings: &RefineSettings) -> Result<Motion>;
 
     /// Removes noise: each block becomes a mean of itself and of where it was in the frames
     /// around. The more a block differs there, the less it counts. Frames that are
@@ -78,6 +89,10 @@ pub trait MotionExt: Sized {
 impl MotionExt for Clip {
     fn find_motion(self, settings: &SearchSettings) -> Result<Motion> {
         search::find_motion(self, settings)
+    }
+
+    fn refine_motion(self, motion: &Motion, settings: &RefineSettings) -> Result<Motion> {
+        search::refine_motion(self, motion, settings)
     }
 
     fn degrain(self, motion: &Motion, settings: &DegrainSettings) -> Result<Clip> {

@@ -29,6 +29,29 @@ pub struct SearchSettings {
     pub scene_share: f32,
 }
 
+/// How [`refine_motion`](crate::MotionExt::refine_motion) improves motion. The settings are those
+/// of [`SearchSettings`].
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct RefineSettings {
+    /// How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. It can be
+    /// smaller or larger than before.
+    pub block_size: usize,
+    /// How many of those samples the next block shares, up to half of them. An even number, 4
+    /// by default.
+    pub overlap: usize,
+    /// How exact the vectors are. `Half` by default.
+    pub precision: Precision,
+    /// How much a block should move as was known, from 0 to 256. 16 by default.
+    pub smoothness: u16,
+    /// Blocks that differ by more than this count as changed, up to 16384. 400 by default.
+    pub scene_difference: u16,
+    /// If more than this share of the blocks has changed, the frames show different scenes.
+    /// From 0 to 1, and 0.5 by default. Where the known motion found another scene already, all
+    /// blocks count as changed. With 1 there are never other scenes.
+    pub scene_share: f32,
+}
+
 /// How exact vectors are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -66,11 +89,48 @@ impl Default for SearchSettings {
     }
 }
 
+impl Default for RefineSettings {
+    fn default() -> Self {
+        let SearchSettings {
+            block_size,
+            overlap,
+            precision,
+            smoothness,
+            scene_difference,
+            scene_share,
+            ..
+        } = SearchSettings::default();
+        Self {
+            block_size,
+            overlap,
+            precision,
+            smoothness,
+            scene_difference,
+            scene_share,
+        }
+    }
+}
+
+impl RefineSettings {
+    /// For motion that is known for so many frames before and after.
+    pub(super) fn search(&self, frames: usize) -> SearchSettings {
+        SearchSettings {
+            frames,
+            block_size: self.block_size,
+            overlap: self.overlap,
+            precision: self.precision,
+            smoothness: self.smoothness,
+            scene_difference: self.scene_difference,
+            scene_share: self.scene_share,
+        }
+    }
+}
+
 impl SearchSettings {
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self, filter: &'static str) -> Result<()> {
         let invalid = |argument, reason: String| {
             Err(Error::InvalidArgument {
-                filter: super::NAME,
+                filter,
                 argument,
                 reason,
             })

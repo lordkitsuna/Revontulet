@@ -472,47 +472,18 @@ mod tests {
     use super::*;
     use crate::MotionExt;
     use crate::SearchSettings;
-
-    /// Shows a frame of each of its clips.
-    struct Joined {
-        info: ClipInfo,
-    }
-
-    impl Filter for Joined {
-        fn name(&self) -> &'static str {
-            "joined"
-        }
-
-        fn output(&self) -> &ClipInfo {
-            &self.info
-        }
-
-        fn request(&self, n: usize, requests: &mut Requests) {
-            requests.frame(n, n);
-        }
-
-        fn render(&self, n: usize, inputs: &Inputs, _: &RenderContext<'_>) -> Result<Frame> {
-            Ok(inputs.get(n, n)?.clone())
-        }
-    }
+    use crate::joined;
 
     /// Five frames that move by 6 samples, of which number `changed` states something else.
     /// From number `scene` on they are brighter.
     fn moving(changed: usize, change: fn(&mut FrameProperties), scene: usize) -> Clip {
         let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 64, 64);
         let info = ClipInfo::try_new(shape, 5).expect("a valid clip");
-        let clips = (0..5).map(|n| {
-            let mut properties = FrameProperties::default();
-            if n == changed {
-                change(&mut properties);
-            }
-            revontulet_testkit::painted_clip(info.clone(), properties, move |at| {
-                let x = at.x as f32 - 6.0 * at.frame as f32;
-                let light = if at.frame >= scene { 180.0 } else { 60.0 };
-                light + 25.0 * ((x * 0.4).sin() + (at.y as f32 * 0.3 + x * 0.1).cos())
-            })
-        });
-        Clip::from_filter(clips.collect(), Joined { info })
+        joined::painted_clip(info, changed, change, move |at| {
+            let x = at.x as f32 - 6.0 * at.frame as f32;
+            let light = if at.frame >= scene { 180.0 } else { 60.0 };
+            light + 25.0 * ((x * 0.4).sin() + (at.y as f32 * 0.3 + x * 0.1).cos())
+        })
     }
 
     fn blurred(clip: Clip) -> Clip {

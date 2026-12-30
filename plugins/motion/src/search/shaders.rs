@@ -18,8 +18,8 @@ pub(super) struct Shaders {
     pub prepared: GpuShader,
     pub prepared_colours: GpuShader,
     pub halved: GpuShader,
-    /// The first vectors: from all around in the smallest picture, and from the smaller
-    /// picture in others.
+    /// The first vectors: from all around in the smallest picture, and in others from the smaller
+    /// one or from known motion.
     pub around: GpuShader,
     pub start: GpuShader,
     /// Tries the vectors of neighbours.
@@ -32,15 +32,17 @@ pub(super) struct Shaders {
     pub finer: ForLevels,
     /// Adds how much the colours differ.
     pub coloured: GpuShader,
-    /// Marks blocks that differ much, and counts them.
+    /// Marks blocks that differ much, and counts them. The second one marks all of them if known
+    /// motion says that there is another scene.
     pub differing: GpuShader,
+    pub differing_from_known: GpuShader,
     pub summed: GpuShader,
     pub finish: GpuShader,
     /// For frames that are not there.
     pub nothing: GpuShader,
 }
 
-/// The smallest picture has none before it to start from.
+/// The smallest picture has nothing to start from, unless motion is known.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum LevelKind {
     Smallest,
@@ -91,7 +93,7 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {
     consider(vec2(0, 0));
     var near: array<vec2<i32>, 8>;
     for (var i = 0; i < 8; i++) {
-        near[i] = 2 * vec2<i32>(coarse(at / 2 + AROUND[i]).xy);
+        near[i] = GROWTH * vec2<i32>(coarse(at / GROWTH + AROUND[i]).xy);
         var is_new = any(near[i] != expected);
         for (var j = 0; j < i; j++) { is_new = is_new && any(near[i] != near[j]); }
         if is_new { consider(near[i]); }
@@ -145,16 +147,17 @@ fn pixel(at: vec2<i32>) -> f32 {
 ";
 
 impl Shaders {
-    /// `blocks` are those of the full size.
+    /// `blocks` are those of the full size, and `growth` is that of the plan.
     pub(super) fn new(
         settings: &SearchSettings,
         sample: SampleFormat,
         layout: PlaneLayout,
         blocks: &Blocks,
+        growth: i32,
     ) -> Self {
         let samples = finder::samples(settings, layout);
         let search = |unit, kind, text: &str| {
-            let text = format!("{}{text}", block(settings, blocks, unit, kind));
+            let text = format!("{}{text}", block(settings, blocks, unit, kind, growth));
             GpuShader::new(text)
                 .vector_source("current")
                 .vector_source("other")
@@ -193,9 +196,14 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
             with_coarse(shader, kind).number("scale").number("step")
         };
         let limit = finder::scene_limit(settings, samples);
-        let differing = format!(
-            "fn pixel(at: vec2<i32>) -> f32 {{ return select(0.0, 1.0, vectors(at).z > {limit}.0); }}"
-        );
+        let differing = |or: &str| {
+            GpuShader::new(format!(
+                "
+fn pixel(at: vec2<i32>) -> f32 {{ return select(0.0, 1.0, vectors(at).z > {limit}.0{or}); }}
+"
+            ))
+            .vector_source("vectors")
+        };
         Self {
             prepared: prepared(sample),
             prepared_colours: prepared_colours(sample),
@@ -211,7 +219,9 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
                 .map(|sample| packed(blocks, sample)),
             finer: ForLevels::new(finer),
             coloured: coloured(blocks, layout),
-            differing: GpuShader::new(differing).vector_source("vectors"),
+            differing: differing(""),
+            differing_from_known: differing(" || known(vec2(0, 0)).z == 1.0")
+                .vector_source("known"),
             summed: GpuShader::new(SUMMED).source("counts"),
             finish: finish(settings, blocks, samples),
             nothing: GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return value(); }")
@@ -304,14 +314,20 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
 }
 
 /// WGSL that searches for one block. Its functions match those of `finder::Block`.
-fn block(settings: &SearchSettings, blocks: &Blocks, unit: Unit, kind: LevelKind) -> String {
+fn block(
+    settings: &SearchSettings,
+    blocks: &Blocks,
+    unit: Unit,
+    kind: LevelKind,
+    growth: i32,
+) -> String {
     let (size, step) = (blocks.size, blocks.step);
     let smoothness = usize::from(settings.smoothness) * size * size;
     let units = if unit == Unit::Whole { 1 } else { 4 };
     let expected = if kind == LevelKind::Smallest {
         "vec2(0, 0)".to_owned()
     } else {
-        format!("{} * vec2<i32>(coarse(at / 2).xy)", 2 * units)
+        "UNIT * GROWTH * vec2<i32>(coarse(at / GROWTH).xy)".to_owned()
     };
     let rows = match unit {
         Unit::Whole => WHOLE_ROWS,
@@ -321,6 +337,7 @@ fn block(settings: &SearchSettings, blocks: &Blocks, unit: Unit, kind: LevelKind
         "
 const SIZE = {size};
 const UNIT = {units};
+const GROWTH = {growth};
 const FOURS = {fours};
 const AROUND = array<vec2<i32>, 8>(
     vec2(-1, -1), vec2(0, -1), vec2(1, -1), vec2(-1, 0),

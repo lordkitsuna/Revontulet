@@ -3,6 +3,7 @@
 use revontulet_api::ClipInfo;
 use revontulet_api::PlaneLayout;
 
+use super::known::Start;
 use super::levels;
 use super::levels::Colours;
 use super::levels::Level;
@@ -31,12 +32,23 @@ pub(super) const FARTHEST: i32 = 128;
 
 /// How far a block moves, and the sum of the differences there.
 #[derive(Clone, Copy, Default)]
-struct Vector {
-    x: i32,
-    y: i32,
+pub(super) struct Vector {
+    pub x: i32,
+    pub y: i32,
     difference: i32,
     /// Whether all vectors next to it have been tried, and none was better.
     is_settled: bool,
+}
+
+impl Vector {
+    /// Without its difference.
+    pub(super) fn known(x: i32, y: i32) -> Self {
+        Self {
+            x,
+            y,
+            ..Self::default()
+        }
+    }
 }
 
 /// The planes of the output.
@@ -65,9 +77,9 @@ pub(super) struct Finder<'plan> {
 }
 
 /// The vectors of one size, a unit being one sample of it.
-struct Grid<'plan> {
-    blocks: &'plan Blocks,
-    vectors: Vec<Vector>,
+pub(super) struct Grid<'plan> {
+    pub blocks: &'plan Blocks,
+    pub vectors: Vec<Vector>,
 }
 
 impl Grid<'_> {
@@ -86,7 +98,7 @@ struct Block<'level> {
     /// Its place in the picture.
     x: i32,
     y: i32,
-    /// How far it should move by what is known from the smaller picture.
+    /// How far it should move by what is known before, or from the smaller picture.
     expected: (i32, i32),
     /// How many units one sample has: 1 or 4.
     unit: i32,
@@ -205,9 +217,17 @@ impl<'plan> Finder<'plan> {
         }
     }
 
-    /// Both have all sizes, from the largest to the smallest.
-    pub(super) fn find(&self, current: &[Level], other: &[Level], colours: &[Colours; 2]) -> Found {
-        let mut coarse: Option<Grid<'_>> = None;
+    /// Both have all sizes, from the largest to the smallest. `start` is what is known already.
+    pub(super) fn find(
+        &self,
+        current: &[Level],
+        other: &[Level],
+        colours: &[Colours; 2],
+        start: Option<Start<'plan>>,
+    ) -> Found {
+        let is_other_scene = start.as_ref().is_some_and(|start| start.is_other_scene);
+        let mut coarse = start.map(|start| start.grid);
+        let growth = self.plan.growth;
         for (number, size) in self.plan.levels.iter().enumerate().rev() {
             let (current, other) = (&current[number], &other[number]);
             let whole = |block: &Block<'_>, x, y, most| block.difference(other, x, y, most);
@@ -218,9 +238,11 @@ impl<'plan> Finder<'plan> {
                 block.consider((0, 0), whole);
                 if let Some(coarse) = &coarse {
                     for (right, down) in AROUND {
-                        let at = (at.0 / 2 + right as isize, at.1 / 2 + down as isize);
-                        let near = coarse.at(at.0, at.1);
-                        block.consider((2 * near.x, 2 * near.y), whole);
+                        let near = coarse.at(
+                            at.0 / growth as isize + right as isize,
+                            at.1 / growth as isize + down as isize,
+                        );
+                        block.consider((growth * near.x, growth * near.y), whole);
                     }
                 } else {
                     for y in -REACH..=REACH {
@@ -263,7 +285,7 @@ impl<'plan> Finder<'plan> {
             let place = [4 * corner[0] + vector.x, 4 * corner[1] + vector.y];
             vector.difference += colours[0].difference(&colours[1], blocks.size, corner, place);
         }
-        self.finished(&grid)
+        self.finished(&grid, is_other_scene)
     }
 
     /// Turns vectors into quarters of a sample.
@@ -307,12 +329,13 @@ impl<'plan> Finder<'plan> {
     ) -> Grid<'plan> {
         let mut vectors = Vec::with_capacity(blocks.across * blocks.down);
         let area = (blocks.size * blocks.size) as i32;
+        let growth = self.plan.growth;
         for row in 0..blocks.down {
             for column in 0..blocks.across {
                 let at = (column as isize, row as isize);
                 let expected = coarse.map_or((0, 0), |coarse| {
-                    let vector = coarse.at(at.0 / 2, at.1 / 2);
-                    (2 * unit * vector.x, 2 * unit * vector.y)
+                    let vector = coarse.at(at.0 / growth as isize, at.1 / growth as isize);
+                    (unit * growth * vector.x, unit * growth * vector.y)
                 });
                 let mut block = Block {
                     current,
@@ -332,10 +355,11 @@ impl<'plan> Finder<'plan> {
         Grid { blocks, vectors }
     }
 
-    fn finished(&self, grid: &Grid<'_>) -> Found {
+    /// `is_other_scene` counts all blocks as changed.
+    fn finished(&self, grid: &Grid<'_>, is_other_scene: bool) -> Found {
         let limit = scene_limit(self.settings, self.samples);
         let scale = scale(self.samples);
-        let is_changed = |vector: &&Vector| vector.difference > limit;
+        let is_changed = |vector: &&Vector| is_other_scene || vector.difference > limit;
         let changed = grid.vectors.iter().filter(is_changed).count();
         let count = grid.vectors.len();
         let is_other_scene = changed as f32 > self.settings.scene_share * count as f32;

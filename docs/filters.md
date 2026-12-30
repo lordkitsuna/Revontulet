@@ -358,8 +358,29 @@ Differences from the original:
 - There is one limit for all planes, and no `limitc`. What counts as another scene is a setting
   of the search. No motion is looked for between fields.
 - `compensate` always moves blocks all the way, and has no `time`.
-- Other filters of MVTools are missing: `Recalculate`, `Finest`, `Flow`, `FlowInter` and those
-  for Depan.
+- Other filters of MVTools are missing: `Finest`, `Flow`, `FlowInter` and those for Depan.
+
+`refine_motion` looks again for motion that is known already, as `Recalculate` does, but in its
+own way. The known vectors take the place of what the search finds in smaller pictures. Each
+block starts from the nearest one, where the original goes between four by default. All blocks
+are searched again. The original does that only for those that differ by more than `thsad`.
+
+It gained next to nothing by itself. For the clips above, `degrain` with one frame gave these
+means of SSIMULACRA2. The strong noise had 12 steps in the brightness and 7 in the colours, with a
+`strength` of 1200 and a `scene_difference` of 2000:
+
+| Blocks | Noise as above | Strong noise |
+|---|---|---|
+| 8 | 70.6 | 21.6 |
+| 16 | 70.7 | 24.8 |
+| 16, refined to 8 | 70.6 | 22.7 |
+| 8, refined to 4 | 69.2 | 15.7 |
+| `Degrain1`, 16 | 69.5 | - |
+| `Degrain1`, 16, `Recalculate` to 8 | 69.6 | - |
+
+So for strong noise, blocks of 16 do more than refining. `interpolate` and `motion_blur` came
+out a little worse by most measures with 16 refined to 8 than with 8. It is of use for scripts
+that need it, or to follow motion that was found in another clip, such as a blurred one.
 
 `interpolate` changes the frame rate, as `FlowFPS` and `BlockFPS` do, and makes the frames in
 between. Its way is its own. Each block of the new frame tries the vectors of blocks around it,
@@ -737,6 +758,7 @@ And with the motion plugin, for one frame before and after unless it says otherw
 | the same, without `overlap` | - | 6.2 |
 | the same, blocks of 16 that share 8 | 54 | 11 |
 | the same, blocks of 32 that share 16 | - | 20 |
+| the same, blocks of 16, refined to 8 that share 4 | 115 | 14 |
 | the same, in quarters of a sample | - | 14 |
 | the same, three frames before and after | - | 21 |
 | `find_motion` and `interpolate`, for each frame of twice as many | 84 | 6.1 |

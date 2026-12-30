@@ -28,6 +28,10 @@ pub(super) fn rounds(number: usize) -> usize {
 /// The sizes, from the largest to the smallest.
 pub(super) struct Plan {
     pub levels: Vec<Size>,
+    /// How many times larger a picture is than the one that its first vectors are of: 2 if they
+    /// are of the smaller picture, and 1 if they were known before. That goes for how long they
+    /// are, and for how many blocks share one.
+    pub growth: i32,
 }
 
 pub(super) struct Size {
@@ -37,6 +41,14 @@ pub(super) struct Size {
 }
 
 impl Plan {
+    /// Only the full size.
+    pub(super) fn full_size(settings: &SearchSettings, width: usize, height: usize) -> Self {
+        let mut plan = Self::new(settings, width, height);
+        plan.levels.truncate(1);
+        plan.growth = 1;
+        plan
+    }
+
     pub(super) fn new(settings: &SearchSettings, width: usize, height: usize) -> Self {
         let size = |width, height| Size {
             width,
@@ -49,7 +61,7 @@ impl Plan {
             levels.push(size(width, height));
             (width, height) = (width.div_ceil(2), height.div_ceil(2));
         }
-        Self { levels }
+        Self { levels, growth: 2 }
     }
 }
 
