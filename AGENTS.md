@@ -141,5 +141,7 @@ runs them in Docker.
 - Tests that need a GPU are skipped without one. Set `REVONTULET_REQUIRE_GPU=1`
   on a machine that has one. Run them there after any change to
   `revontulet-vulkan`, or to a GPU filter.
+- A filter after a project under the MIT, BSD or ISC licence gets that project's notice in
+  `docs/notices.md`.
 - `docs/pitfalls.md` lists what drivers and libraries get wrong. Read it before
   changing a decoder, and add to it.
