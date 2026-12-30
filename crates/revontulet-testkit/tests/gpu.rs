@@ -348,7 +348,6 @@ const SIDE: usize = 1024;
 /// share the memory between passes: each has to get its own samples back.
 #[test]
 fn long_work_of_many_frames_does_not_mix() {
-    const STEPS: usize = 40;
     let plan: Plan = |inputs, n| {
         let from = inputs.get(0, n)?;
         let mut work = GpuWork::new(FrameProperties::default());
@@ -376,6 +375,94 @@ fn long_work_of_many_frames_does_not_mix() {
         work.run(GpuPass::new(&end, &GpuWork::output(0)).read(&pictures[0]));
         Ok(work)
     };
+    check_long_work(plan, 2);
+}
+
+/// Every step has a picture of its own, but the memory goes from one to another. The first
+/// picture is needed until the end.
+#[test]
+fn pictures_share_memory_once_they_are_not_needed() {
+    let plan: Plan = |inputs, n| {
+        let from = inputs.get(0, n)?;
+        let mut work = GpuWork::new(FrameProperties::default());
+        let start = GpuShader::new(
+            "fn pixel(at: vec2<i32>) -> vec4<f32> { return vec4(source(at % vec2(5, 3))); }",
+        )
+        .source("source");
+        let first = work.vector_scratch(SIDE, SIDE);
+        work.run(GpuPass::new(&start, &first).read(&from.plane(0)));
+        let step = GpuShader::new(
+            "fn pixel(at: vec2<i32>) -> vec4<f32> { return before(at) + vec4(1.0); }",
+        )
+        .vector_source("before");
+        let mut picture = first.clone();
+        for _ in 0..STEPS {
+            let next = work.vector_scratch(SIDE, SIDE);
+            work.run(GpuPass::new(&step, &next).read(&picture));
+            picture = next;
+        }
+        let end = GpuShader::new(
+            "fn pixel(at: vec2<i32>) -> f32 {
+                let place = at + vec2(1000, 1020);
+                return made(place).w + first(place).x - first(at).x;
+            }",
+        )
+        .vector_source("made")
+        .vector_source("first");
+        let end = GpuPass::new(&end, &GpuWork::output(0));
+        work.run(end.read(&picture).read(&first));
+        Ok(work)
+    };
+    check_long_work(plan, 3);
+}
+
+/// Two pictures are needed at once, and memory for the larger one also fits the smaller one. The
+/// order in which it comes back must not matter for the next frame.
+#[test]
+fn every_picture_gets_the_memory_that_fits_best() {
+    let plan: Plan = |_, _| {
+        let mut work = GpuWork::new(FrameProperties::default());
+        let small = work.scratch(SIDE, 1000);
+        let large = work.scratch(SIDE, 1200);
+        let tiny = work.scratch(8, 8);
+        let start = GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return f32(at.x); }");
+        for picture in [&small, &large] {
+            work.run(GpuPass::new(&start, picture));
+        }
+        let copy = GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return source(at); }");
+        let copy = copy.source("source");
+        work.run(GpuPass::new(&copy, &tiny).read(&large));
+        let sum = "fn pixel(at: vec2<i32>) -> f32 { return one(at) + other(at); }";
+        let sum = GpuShader::new(sum).source("one").source("other");
+        let end = GpuPass::new(&sum, &GpuWork::output(0));
+        work.run(end.read(&small).read(&tiny));
+        Ok(work)
+    };
+    let source = painted(SampleFormat::F32, PlaneLayout::Grey, 5, 3);
+    let filter = Planned {
+        output: source.info().clone(),
+        plan,
+    };
+    let clip = Clip::from_filter(vec![source], filter);
+    let settings = RenderSettings::default();
+    let output = Output::start(&clip, (0..12).collect(), &settings).expect("a valid graph");
+    let Some(memory) = output.gpu_memory().map(Arc::clone) else {
+        return;
+    };
+    for frame in output {
+        let made = samples(&frame.expect("the plan is sound"));
+        assert_eq!(made[..5], [0.0, 2.0, 4.0, 6.0, 8.0]);
+    }
+    let needed = SIDE * (1000 + 1200) * 4;
+    let peak = memory.peak();
+    assert!(peak < needed + needed / 5, "{peak} instead of {needed}");
+}
+
+/// How often the plans for `check_long_work` add 1.
+const STEPS: usize = 40;
+
+/// `pictures` is how many of them are needed at once.
+fn check_long_work(plan: Plan, pictures: usize) {
     let source = painted(SampleFormat::F32, PlaneLayout::Grey, 5, 3);
     let filter = Planned {
         output: source.info().clone(),
@@ -396,10 +483,10 @@ fn long_work_of_many_frames_does_not_mix() {
             .collect();
         assert_eq!(samples(&frame.expect("the plan is sound")), expected, "{n}");
     }
-    let scratch = 2 * SIDE * SIDE * 16;
+    let scratch = pictures * SIDE * SIDE * 16;
     let peak = memory.peak();
     assert!(peak >= scratch, "it is counted: {peak}");
-    assert!(peak < scratch + scratch / 2, "only once: {peak}");
+    assert!(peak < scratch + SIDE * SIDE * 8, "only once: {peak}");
 }
 
 #[test]

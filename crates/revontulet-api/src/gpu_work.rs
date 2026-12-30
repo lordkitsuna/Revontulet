@@ -115,7 +115,8 @@ impl GpuWork {
         }
     }
 
-    /// A picture of floats that one pass can write and later ones read.
+    /// A picture of floats that one pass can write and later ones read. It only takes memory from
+    /// the first pass that writes it to the last one that uses it.
     pub fn scratch(&mut self, width: usize, height: usize) -> GpuPicture {
         self.add_scratch(width, height, false)
     }

@@ -26,14 +26,8 @@ pub(crate) struct Scratch {
 impl Scratch {
     /// At least `size` bytes, with leftovers in them.
     pub(crate) fn take(&mut self, queue: &ComputeQueue, size: usize) -> Result<Arc<GpuMemory>> {
-        // The queue hands out memory that is this much too large, too.
-        let fitting = size..=size.saturating_add(size / 4);
-        let place = self
-            .free
-            .iter()
-            .position(|memory| fitting.contains(&memory.size()));
-        match place {
-            Some(place) => Ok(self.free.remove(place)),
+        match take_fitting(&mut self.free, size) {
+            Some(memory) => Ok(memory),
             None => queue
                 .allocate(size)
                 .map(Arc::new)
@@ -41,7 +35,7 @@ impl Scratch {
         }
     }
 
-    /// Takes back what a frame used, once its work is submitted. `memory_use`
+    /// Takes back what a frame used, once its work is submitted or has failed. `memory_use`
     /// counts all that is kept.
     pub(crate) fn give_back(&mut self, used: Vec<Arc<GpuMemory>>, memory_use: &Arc<MemoryUse>) {
         if used.is_empty() {
@@ -57,4 +51,16 @@ impl Scratch {
         self.counted = None;
         self.counted = Some(GpuSamples::new(Arc::new(()), size, memory_use));
     }
+}
+
+/// Takes the smallest of `free` that has at least `size` bytes, but not many more. A larger one
+/// may be needed for a larger picture.
+pub(crate) fn take_fitting(free: &mut Vec<Arc<GpuMemory>>, size: usize) -> Option<Arc<GpuMemory>> {
+    // The queue hands out memory that is this much too large, too.
+    let fitting = size..=size.saturating_add(size / 4);
+    let sizes = free.iter().map(|memory| memory.size()).enumerate();
+    let (place, _) = sizes
+        .filter(|(_, size)| fitting.contains(size))
+        .min_by_key(|&(_, size)| size)?;
+    Some(free.remove(place))
 }

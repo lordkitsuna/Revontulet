@@ -113,19 +113,37 @@ impl Gpu {
         let samples = self.new_samples(shape)?;
         let memory = transfer::planes(&samples)?;
         let mut scratch = self.scratch.lock().map_err(|_| wrong(ANOTHER_FAILED))?;
-        let mut pictures =
-            Pictures::try_new(&self.queue, shape, memory, &work.scratch, &mut scratch)?;
-        let mut runs = Vec::with_capacity(work.passes.len());
-        for pass in &work.passes {
-            runs.push(self.shader_run(pass, &mut pictures)?);
-        }
-        if let Some(plane) = pictures.is_output_written.iter().position(|done| !done) {
-            return Err(wrong(format!("no pass writes plane {plane} of the output")));
-        }
-        self.submit(runs)?;
-        // The next frame overwrites them, which the GPU does after this one.
-        scratch.give_back(pictures.into_scratch(), &self.memory);
+        let mut pictures = Pictures::try_new(
+            &self.queue,
+            shape,
+            memory,
+            &work.scratch,
+            &work.passes,
+            &mut scratch,
+        )?;
+        let runs = self.shader_runs(&work.passes, &mut pictures);
+        let used = pictures.into_memory();
+        let submitted = runs.and_then(|runs| self.submit(runs));
+        // The next frame overwrites it, which the GPU does after this one.
+        scratch.give_back(used, &self.memory);
+        submitted?;
         Ok(internals::new_gpu_frame(shape, work.properties, samples))
+    }
+
+    fn shader_runs(
+        &self,
+        passes: &[GpuPass],
+        pictures: &mut Pictures<'_>,
+    ) -> Result<Vec<SizedRun>> {
+        let mut runs = Vec::with_capacity(passes.len());
+        for (number, pass) in passes.iter().enumerate() {
+            runs.push(self.shader_run(pass, pictures)?);
+            pictures.finish_pass(number);
+        }
+        match pictures.missing_plane() {
+            Some(plane) => Err(wrong(format!("no pass writes plane {plane} of the output"))),
+            None => Ok(runs),
+        }
     }
 
     /// Submits runs in several parts if there are many.
@@ -166,7 +184,7 @@ impl Gpu {
         Ok(())
     }
 
-    fn shader_run(&self, pass: &GpuPass, pictures: &mut Pictures) -> Result<SizedRun> {
+    fn shader_run(&self, pass: &GpuPass, pictures: &mut Pictures<'_>) -> Result<SizedRun> {
         let shader = internals::shader(pass);
         let declared = internals::declared(shader);
         let mut sources = Vec::new();

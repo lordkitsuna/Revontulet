@@ -6,13 +6,12 @@ use revontulet_api::FrameShape;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_api::internals::ScratchShape;
-use revontulet_vulkan::ComputeQueue;
+use revontulet_vulkan::GpuMemory;
 use revontulet_vulkan::MemoryRange;
 use revontulet_vulkan::PlanarMemory;
 use revontulet_vulkan::PlaneBytes;
 
 use crate::gpu::failure::wrong;
-use crate::gpu::scratch::Scratch;
 
 /// Workgroups are this many invocations wide and high.
 pub(crate) const GROUP_SIDE: usize = 8;
@@ -91,38 +90,38 @@ impl Picture {
         })
     }
 
-    /// A picture for use between passes, in memory from `spare`.
-    pub(crate) fn scratch(
-        queue: &ComputeQueue,
-        shape: &ScratchShape,
-        spare: &mut Scratch,
-    ) -> Result<Self> {
+    /// How many bytes a picture for use between passes takes.
+    pub(crate) fn scratch_size(shape: &ScratchShape) -> Result<usize> {
         let &ScratchShape {
             width,
             height,
             is_vector,
         } = shape;
-        let (kind, sample_bytes) = match is_vector {
-            true => (SampleKind::Vector, VECTOR_BYTES),
-            false => (SampleKind::Float, 4),
-        };
-        let size = width
+        let sample_bytes = if is_vector { VECTOR_BYTES } else { 4 };
+        width
             .checked_mul(height)
             .and_then(|samples| samples.checked_mul(sample_bytes))
             .filter(|&size| size > 0)
-            .ok_or_else(|| wrong(format!("a scratch picture cannot be {width}x{height}")))?;
-        let memory = spare.take(queue, size)?;
-        Ok(Self {
+            .ok_or_else(|| wrong(format!("a scratch picture cannot be {width}x{height}")))
+    }
+
+    /// A picture for use between passes, in the first `size` bytes of `memory`.
+    pub(crate) fn scratch(shape: &ScratchShape, memory: Arc<GpuMemory>, size: usize) -> Self {
+        Self {
             range: MemoryRange {
                 memory,
                 offset: 0,
                 size,
             },
-            kind,
-            width,
-            height,
-            stride: width,
-        })
+            kind: if shape.is_vector {
+                SampleKind::Vector
+            } else {
+                SampleKind::Float
+            },
+            width: shape.width,
+            height: shape.height,
+            stride: shape.width,
+        }
     }
 
     pub(crate) fn is_same_place(&self, other: &Self) -> bool {
