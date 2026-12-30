@@ -102,6 +102,38 @@ impl Weights {
         }
     }
 
+    /// Mixes each of `count` samples with those on both sides. `outwards` are the weights from
+    /// the sample itself on, which cannot add up to 0.
+    pub(crate) fn around(outwards: &[f64], count: usize) -> Self {
+        let reach = outwards.len() - 1;
+        let last = count - 1;
+        let taps = (2 * reach + 1).min(count);
+        let sum = 2.0 * outwards.iter().sum::<f64>() - outwards[0];
+        let mut first = Vec::with_capacity(count);
+        let mut weights = Vec::with_capacity(count * taps);
+        let mut own = vec![0.0; taps];
+        for n in 0..count {
+            let start = n.saturating_sub(reach).min(count - taps);
+            own.fill(0.0);
+            for (distance, weight) in outwards.iter().enumerate() {
+                // Beyond the edge, the last sample repeats.
+                own[(n + distance).min(last) - start] += weight;
+                if distance > 0 {
+                    own[n.saturating_sub(distance) - start] += weight;
+                }
+            }
+            first.push(start);
+            weights.extend(own.iter().map(|weight| (weight / sum) as f32));
+        }
+        Self {
+            taps,
+            first,
+            weights,
+            is_identity: reach == 0,
+            input_count: count,
+        }
+    }
+
     pub(crate) fn input_count(&self) -> usize {
         self.input_count
     }

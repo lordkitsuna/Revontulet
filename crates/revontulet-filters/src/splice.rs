@@ -114,7 +114,7 @@ impl GpuFilter for Splice {
 }
 
 /// When frame `n` is shown, in seconds. `None` if the fraction is too large.
-fn time_of(n: usize, rate: Rational) -> Option<Rational> {
+pub(crate) fn time_of(n: usize, rate: Rational) -> Option<Rational> {
     let numerator = i64::try_from(n).ok()?.checked_mul(rate.denominator)?;
     Rational::new(numerator, rate.numerator).reduced()
 }

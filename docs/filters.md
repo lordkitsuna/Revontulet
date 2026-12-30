@@ -22,6 +22,77 @@ of a fractal with noise, without dithering:
 - zimg also applies its kernel to planes that keep their size, so Mitchell's
   bicubic blurs them. `resize` and `convert` leave such planes alone.
 
+## Formulas
+
+`calculate` does what `Expr` does in VapourSynth, and in part what akarin's version adds.
+Formulas are Rust values (decision 0021). This is how to write what `Expr` has:
+
+| `std.Expr` | `calculate` |
+|---|---|
+| `x`, `y`, `z` | `Formula::clip(0)`, `(1)`, `(2)` |
+| `+ - * /`, `abs`, `sqrt`, `exp`, `log` | the same operators, `.abs()`, `.sqrt()`, `.exp()`, `.ln()` |
+| `pow`, `min`, `max` | `.pow(..)`, `.min(..)`, `.max(..)` |
+| `a b > c d ?` | `a.is_above(b).choose(c, d)` |
+| `<`, `>=`, `<=`, `=` | `.is_below(..)`, `.is_at_least(..)`, `.is_at_most(..)`, `.is_equal_to(..)` |
+| `and`, `or`, `not` | `&`, <code>&#124;</code>, `!` |
+| `a b xor` | <code>(&a &#124; &b) & !(&a & &b)</code> |
+| `dup`, `swap` | a Rust variable |
+| an empty text for a plane | `PlaneFormulas::new([Some(..), None, None])` |
+
+| `akarin.Expr` | `calculate` |
+|---|---|
+| `x[-1,2]` | `Read::clip(0).shifted(-1, 2)` |
+| `X`, `Y`, `N`, `width`, `height` | `Formula::column()`, `row()`, `frame()`, `width()`, `height()` |
+| `sin`, `cos`, `floor`, `round`, `clamp` | `.sin()`, `.cos()`, `.floor()`, `.round()`, `.clamp(.., ..)` |
+| `**` | `.pow(..)` |
+| variables | Rust variables |
+| `x.Prop`, `x[]`, mirrored edges, `sort`, `%`, `trunc`, operations on bits | missing |
+
+`Read::clip(0).later(1)` reads another frame, for which neither has a word.
+
+Differences:
+
+- Numbers go from 0 to 255 in every format, where `Expr` has those of the format itself. So
+  `scale` factors for more bits are to be left out. The format stays that of the first clip.
+- Floats have no limited range, so black is 0 and white 255 there, and not 16 and 235.
+- Halves are rounded up. `Expr` rounds them to the even number, so the mean of 0 and 1 is 0 there
+  and 1 here.
+- Something divided by 0 is 0, and not infinite, which is white in whole numbers.
+- A comparison is no number. Write `.choose(1.0, 0.0)` for that, and `.is_above(0.0)` for a number
+  that `Expr` takes as true.
+
+## Masks, planes and order
+
+The rest of the small functions of VapourSynth that scripts are made of:
+
+| VapourSynth | Here |
+|---|---|
+| `Maximum`, `Minimum`, `mt_expand_multi`, `mt_inpand_multi` | `grow`, `shrink` |
+| `MaskedMerge` | `merge` |
+| `BoxBlur`, a plain `TCanny` | `blur` with `Blur::Mean`, `Blur::Gaussian` |
+| `Convolution`, `Sobel`, `Prewitt` | `Read::weighted` in a formula |
+| `Merge`, `MakeDiff`, `MergeDiff`, `Binarize`, `Invert`, `Levels`, `Limiter`, `Lut` | a formula |
+| `ShufflePlanes`, `SplitPlanes` | `plane`, `join_planes` |
+| `SelectEvery`, `Interleave`, `Reverse`, `AssumeFPS` | `select_every`, `interleave`, `reverse`, `set_frame_rate` |
+| `Loop`, `FreezeFrames`, `DuplicateFrames`, `DeleteFrames`, `ReplaceFrames` | `rearrange` |
+| `StackHorizontal`, `StackVertical`, `AddBorders` | `stack`, `add_borders` |
+| `FlipHorizontal`, `FlipVertical`, `Turn180`, `Transpose` | `turn` |
+
+Differences, on purpose:
+
+- Beyond the edges the last sample repeats, as in `BoxBlur`. `Convolution` mirrors the picture,
+  which differs for 5 weights in a row or more.
+- `blur` rounds once, at the end. `BoxBlur` rounds more often, and then gives 74 for 73.3.
+- `grow` and `shrink` go as far across as down, and have no `threshold`. The passes of `BoxBlur`
+  are missing: blur again.
+- A grey mask counts for all planes. Without scaling its place by the chroma location, it is
+  about half a chroma sample off in 4:2:0 at most.
+- Values are always from 0 to 255, also the colour of `add_borders`.
+- `turn` refuses pictures whose colours would lie where no frame can state it. The filters of
+  VapourSynth leave the statement as it was, and the colours are off by a sample of brightness.
+- Filters that decide by a frame's content (`FrameEval`, `PlaneStats`) are missing.
+  Frames have no place yet for what a script finds out about them.
+
 ## The smoothing plugin
 
 `plugins/smooth` rebuilds filters known from VapourSynth. Licences of what it
@@ -358,7 +429,7 @@ Differences from the original:
 - There is one limit for all planes, and no `limitc`. What counts as another scene is a setting
   of the search. No motion is looked for between fields.
 - `compensate` always moves blocks all the way, and has no `time`.
-- Other filters of MVTools are missing: `Finest`, `Flow`, `FlowInter` and those for Depan.
+- Other filters of MVTools are missing: `Finest`, `Flow` and those for Depan.
 
 `refine_motion` looks again for motion that is known already, as `Recalculate` does, but in its
 own way. The known vectors take the place of what the search finds in smaller pictures. Each
@@ -729,6 +800,14 @@ And with the fields plugin, for each frame of the output:
 Of five decoded frames, `decimate` gives four. `match_fields` takes about 2 ms of the
 GPU's time for each frame. The CPU only counts combs where it has to, and has many
 threads, so on this machine it is faster at undoing telecine if nothing else runs.
+
+And with `calculate`, for all planes:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | 3.0 | 2.9 |
+| how much changed since the frame before, times 4 | 3.3 | 2.8 |
+| edges after Sobel, from 8 samples around | 4.9 | 3.3 |
 
 And with the doubling plugin:
 

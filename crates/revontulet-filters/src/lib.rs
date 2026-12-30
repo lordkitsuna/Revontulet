@@ -2,21 +2,38 @@
 
 #![forbid(unsafe_code)]
 
+mod blur;
+mod calculate;
 mod chroma_grid;
+mod compose;
 mod convert;
 mod crop;
 mod filters_ext;
 mod frame_range;
 mod gpu_resampler;
+mod masks;
 mod plane_rows;
+mod planes;
+mod rearrange;
 mod resampler;
 mod resize;
 mod resize_kernel;
 mod set_colour;
 mod splice;
 mod trim;
+mod turn;
 
+pub use blur::Blur;
+pub use calculate::Condition;
+pub use calculate::Formula;
+pub use calculate::PlaneFormulas;
+pub use calculate::Read;
+pub use compose::Borders;
+pub use compose::Direction;
 pub use convert::Conversion;
 pub use convert::Dither;
 pub use filters_ext::FiltersExt;
+pub use masks::Shape;
+pub use rearrange::Pick;
 pub use resize_kernel::ResizeKernel;
+pub use turn::Turn;

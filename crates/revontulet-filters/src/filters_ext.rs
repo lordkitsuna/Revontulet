@@ -4,16 +4,33 @@ use std::ops::RangeBounds;
 
 use revontulet_api::Clip;
 use revontulet_api::ColourDescription;
+use revontulet_api::PlaneLayout;
+use revontulet_api::Rational;
 use revontulet_api::Result;
 
+use crate::Blur;
+use crate::Borders;
 use crate::Conversion;
+use crate::Direction;
+use crate::Pick;
+use crate::PlaneFormulas;
 use crate::ResizeKernel;
+use crate::Shape;
+use crate::Turn;
+use crate::blur;
+use crate::calculate;
+use crate::compose;
 use crate::convert;
 use crate::crop;
+use crate::masks;
+use crate::masks::Extreme;
+use crate::planes;
+use crate::rearrange;
 use crate::resize;
 use crate::set_colour;
 use crate::splice;
 use crate::trim;
+use crate::turn;
 
 /// Adds the built-in filters to [`Clip`].
 ///
@@ -72,6 +89,160 @@ pub trait FiltersExt: Sized {
     /// colour property that is needed, or if chroma rows of an interlaced frame
     /// would have to be mixed.
     fn convert(self, conversion: &Conversion) -> Result<Clip>;
+
+    /// Makes every sample by a formula, from this clip and `others`. [`Formula`](crate::Formula)
+    /// shows how to write one. The result has the format of this clip and what its frames
+    /// state. The others need its length, but can have other formats: an 8-bit grey mask goes
+    /// with any clip. Every plane that is read needs the size of the one that is made.
+    ///
+    /// Samples are taken as they are, even if the clips state different colours. Black and white
+    /// are other numbers in floats than in most other clips: see [`Formula`](crate::Formula).
+    ///
+    /// With thousands of operations, the first frame takes some seconds longer on the GPU.
+    ///
+    /// # Errors
+    /// If a clip has another length, or if a formula reads what is not there, is too
+    /// long, or has a number that is infinite. Also, when rendering, if a formula reads other
+    /// rows of an interlaced frame than the one it makes.
+    fn calculate(
+        self,
+        others: impl IntoIterator<Item = Clip>,
+        formulas: &PlaneFormulas,
+    ) -> Result<Clip>;
+
+    /// Shows one plane, counted from 0, as a grey picture. That without colour in U and V
+    /// becomes 128 of 255, also in floats.
+    ///
+    /// # Errors
+    /// If there is no such plane.
+    fn plane(self, plane: usize) -> Result<Clip>;
+
+    /// Makes a clip of the first planes of three: this one, and then `others`. That undoes
+    /// [`plane`](Self::plane), but floats can change in their last digits. The frames state what
+    /// those of this clip do, and its sample format is that of the result.
+    ///
+    /// # Errors
+    /// If `layout` does not have three planes, or the clips do not have the sizes that it needs
+    /// or the same length.
+    fn join_planes(self, others: [Clip; 2], layout: PlaneLayout) -> Result<Clip>;
+
+    /// Shows `other` where `mask` is white, this clip where it is black, and a mix where it is
+    /// grey. If the mask has one plane, it counts for all, and is scaled for smaller ones.
+    /// Otherwise each plane has its own.
+    ///
+    /// # Errors
+    /// If `other` has another format, size or length, or the mask another size, length or
+    /// layout. Also, when rendering, if the mask is interlaced and has to be scaled down.
+    fn merge(self, other: Clip, mask: Clip) -> Result<Clip>;
+
+    /// Makes each sample the largest one up to `radius` samples around it, at most 64, so that
+    /// what is bright grows by that. In U and V too, each counting its own samples.
+    ///
+    /// # Errors
+    /// If the radius is too large. Also, when rendering, if a frame is interlaced.
+    fn grow(self, radius: usize, shape: Shape) -> Result<Clip>;
+
+    /// Makes each sample the smallest one around it, so that what is bright shrinks. See
+    /// [`grow`](Self::grow).
+    ///
+    /// # Errors
+    /// If the radius is too large. Also, when rendering, if a frame is interlaced.
+    fn shrink(self, radius: usize, shape: Shape) -> Result<Clip>;
+
+    /// Mixes each sample with those around it, along rows and columns. Beyond the edges the
+    /// last sample repeats. U and V are blurred by as many of their own samples, which is
+    /// twice as far in 4:2:0.
+    ///
+    /// # Errors
+    /// If a number is out of range. Also, when rendering, if `down` is not [`Blur::None`] and a
+    /// frame is interlaced.
+    fn blur(self, across: Blur, down: Blur) -> Result<Clip>;
+
+    /// Makes a clip of `frame_count` frames, of which `choose` says for each number where it
+    /// comes from: this clip, which is 0, or one of `others`. So frames can be left out,
+    /// repeated, moved or replaced. All clips need the same format and size.
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::Result;
+    /// use revontulet_filters::FiltersExt;
+    /// use revontulet_filters::Pick;
+    ///
+    /// /// Takes frames 100 to 199 from another clip.
+    /// fn replaced(clip: Clip, other: Clip) -> Result<Clip> {
+    ///     let count = clip.info().frame_count;
+    ///     clip.rearrange([other], count, |n| Pick::new(usize::from((100..200).contains(&n)), n))
+    /// }
+    /// ```
+    ///
+    /// The frame rate stays that of this clip, and times count from 0 at that rate. If there is
+    /// none, the frames have no timestamps.
+    ///
+    /// # Errors
+    /// If a clip has another format or size. When rendering, if `choose` names a frame that is
+    /// not there.
+    fn rearrange(
+        self,
+        others: impl IntoIterator<Item = Clip>,
+        frame_count: usize,
+        choose: impl Fn(usize) -> Pick + Send + Sync + 'static,
+    ) -> Result<Clip>;
+
+    /// Plays the frames backwards. The fields of interlaced frames change their order too.
+    ///
+    /// # Errors
+    /// Not for a valid clip.
+    fn reverse(self) -> Result<Clip>;
+
+    /// Shows the first frame of this clip and of each of `others`, then the second ones, and so
+    /// on, at a frame rate that is as many times higher. If the clips have different rates, the
+    /// result has none.
+    ///
+    /// # Errors
+    /// If a clip has another format, size or length.
+    fn interleave(self, others: impl IntoIterator<Item = Clip>) -> Result<Clip>;
+
+    /// Of every `cycle` frames, keeps those whose numbers are in `offsets`, in that order.
+    /// `select_every(2, &[0])` keeps every second frame. The frame rate changes with that.
+    ///
+    /// # Errors
+    /// If an offset is not below `cycle`, or no frame is left.
+    fn select_every(self, cycle: usize, offsets: &[usize]) -> Result<Clip>;
+
+    /// Plays the same frames at another rate. Times count from 0 at that rate.
+    ///
+    /// # Errors
+    /// If the rate is not above 0.
+    fn set_frame_rate(self, rate: Rational) -> Result<Clip>;
+
+    /// Flips or turns the picture. Samples keep their values.
+    ///
+    /// # Errors
+    /// If a 4:2:2 clip would be turned by a quarter. Also, when rendering, if rows of an
+    /// interlaced frame would change places, or if the colours of 4:2:0 or 4:2:2 would come to
+    /// lie where no [`ChromaLocation`](revontulet_api::ChromaLocation) says. That is so for
+    /// `Left`, the usual one, if left and right change places. Convert such a clip to 4:4:4
+    /// first.
+    fn turn(self, turn: Turn) -> Result<Clip>;
+
+    /// Shows this clip and `others` next to each other, up to 14 in all, for example to compare
+    /// them. The frames state what those of this clip do.
+    ///
+    /// # Errors
+    /// If a clip has another sample format, layout or length, or does not fit next to the
+    /// others. Also, when rendering, if interlaced frames would start at an odd row.
+    fn stack(self, others: impl IntoIterator<Item = Clip>, direction: Direction) -> Result<Clip>;
+
+    /// Adds rows and columns of one colour around the picture. `colour` is a number from 0 to
+    /// 255 for each plane, whatever the format. Black is `[16.0, 128.0, 128.0]` for whole numbers
+    /// in limited range, `[0.0, 128.0, 128.0]` for those in full range and for floats, and
+    /// `[0.0; 3]` for RGB.
+    ///
+    /// # Errors
+    /// If a border would start or end inside of a chroma sample, or the picture gets too
+    /// large. Also, when rendering, if an odd number of rows goes on top of an interlaced frame,
+    /// or on top of its colours.
+    fn add_borders(self, borders: Borders, colour: [f32; 3]) -> Result<Clip>;
 }
 
 impl FiltersExt for Clip {
@@ -80,9 +251,7 @@ impl FiltersExt for Clip {
     }
 
     fn splice(self, others: impl IntoIterator<Item = Clip>) -> Result<Clip> {
-        let mut clips = vec![self];
-        clips.extend(others);
-        splice::splice(clips)
+        splice::splice(joined(self, others))
     }
 
     fn crop(self, columns: impl RangeBounds<usize>, rows: impl RangeBounds<usize>) -> Result<Clip> {
@@ -100,4 +269,80 @@ impl FiltersExt for Clip {
     fn convert(self, conversion: &Conversion) -> Result<Clip> {
         convert::convert(self, conversion)
     }
+
+    fn calculate(
+        self,
+        others: impl IntoIterator<Item = Clip>,
+        formulas: &PlaneFormulas,
+    ) -> Result<Clip> {
+        calculate::calculate(joined(self, others), formulas)
+    }
+
+    fn plane(self, plane: usize) -> Result<Clip> {
+        planes::plane(self, plane)
+    }
+
+    fn join_planes(self, others: [Clip; 2], layout: PlaneLayout) -> Result<Clip> {
+        let [second, third] = others;
+        planes::join_planes([self, second, third], layout)
+    }
+
+    fn merge(self, other: Clip, mask: Clip) -> Result<Clip> {
+        masks::merge(self, other, mask)
+    }
+
+    fn grow(self, radius: usize, shape: Shape) -> Result<Clip> {
+        masks::extreme(self, Extreme::Largest, radius, shape)
+    }
+
+    fn shrink(self, radius: usize, shape: Shape) -> Result<Clip> {
+        masks::extreme(self, Extreme::Smallest, radius, shape)
+    }
+
+    fn blur(self, across: Blur, down: Blur) -> Result<Clip> {
+        blur::blur(self, across, down)
+    }
+
+    fn rearrange(
+        self,
+        others: impl IntoIterator<Item = Clip>,
+        frame_count: usize,
+        choose: impl Fn(usize) -> Pick + Send + Sync + 'static,
+    ) -> Result<Clip> {
+        rearrange::rearrange(joined(self, others), frame_count, choose)
+    }
+
+    fn reverse(self) -> Result<Clip> {
+        rearrange::reverse(self)
+    }
+
+    fn interleave(self, others: impl IntoIterator<Item = Clip>) -> Result<Clip> {
+        rearrange::interleave(joined(self, others))
+    }
+
+    fn select_every(self, cycle: usize, offsets: &[usize]) -> Result<Clip> {
+        rearrange::select_every(self, cycle, offsets)
+    }
+
+    fn set_frame_rate(self, rate: Rational) -> Result<Clip> {
+        rearrange::set_frame_rate(self, rate)
+    }
+
+    fn turn(self, turn: Turn) -> Result<Clip> {
+        turn::turn(self, turn)
+    }
+
+    fn stack(self, others: impl IntoIterator<Item = Clip>, direction: Direction) -> Result<Clip> {
+        compose::stack(joined(self, others), direction)
+    }
+
+    fn add_borders(self, borders: Borders, colour: [f32; 3]) -> Result<Clip> {
+        compose::add_borders(self, borders, colour)
+    }
+}
+
+fn joined(first: Clip, others: impl IntoIterator<Item = Clip>) -> Vec<Clip> {
+    let mut clips = vec![first];
+    clips.extend(others);
+    clips
 }
