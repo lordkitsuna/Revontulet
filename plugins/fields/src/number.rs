@@ -7,6 +7,8 @@ use std::ops::Sub;
 
 use revontulet_api::Sample;
 
+use crate::levels;
+
 /// What the shaders need to do the same. `Number` is the type to calculate with.
 pub(crate) fn text(is_integer: bool) -> &'static str {
     if is_integer {
@@ -91,6 +93,9 @@ pub(crate) trait Exact: Sample {
 
     fn number(self) -> Self::Number;
 
+    /// The sample as a whole number, as [`levels`] has it.
+    fn level(self) -> i32;
+
     /// Holds whole numbers to the range from 0 to `most`.
     fn from_number(number: Self::Number, most: u16) -> Self;
 }
@@ -99,6 +104,10 @@ impl Exact for u8 {
     type Number = i32;
 
     fn number(self) -> i32 {
+        self.into()
+    }
+
+    fn level(self) -> i32 {
         self.into()
     }
 
@@ -114,6 +123,10 @@ impl Exact for u16 {
         self.into()
     }
 
+    fn level(self) -> i32 {
+        self.into()
+    }
+
     fn from_number(number: i32, most: u16) -> Self {
         number.clamp(0, most.into()) as Self
     }
@@ -124,6 +137,10 @@ impl Exact for f32 {
 
     fn number(self) -> Self {
         self
+    }
+
+    fn level(self) -> i32 {
+        levels::of_float(self)
     }
 
     fn from_number(number: Self, _most: u16) -> Self {

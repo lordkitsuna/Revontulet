@@ -182,6 +182,32 @@ Differences from the originals, on purpose:
   what they state.
 - Frames that state to be progressive stay as they are.
 
+`match_fields` and `decimate` undo telecine, after VFM and VDecimate of vivtc
+(LGPL-2.1-or-later). Tests hold these results, on the CPU and on the GPU:
+
+- On clean telecine, `match_fields` gives the same frames as FFmpeg 7's
+  `fieldmatch` in all 6 modes and with all 3 kinds of comb check.
+- On fields that match badly, FFmpeg decides otherwise than the original's C++ code.
+  There `match_fields` makes the original's choice for all 24 frames, with each of 13
+  settings.
+- `decimate` gives the same frames as FFmpeg's.
+
+Differences from the originals, on purpose:
+
+- The field order works as in `bwdif`, and progressive frames stay as they are.
+- The originals note on each frame whether it is combed, for the script to act on. A
+  filter on the GPU cannot, so `match_fields` takes a `fallback` clip and uses its
+  frame instead. The metrics cannot be read either.
+- A `comb_threshold` of -1, which calls everything combed, is missing.
+- The frames of a cycle share its time equally. The original does so in proportion to
+  what they had, which on the GPU is not known either.
+- If the last cycle is not complete, all its frames stay.
+- Files with corrections (`ovr`) are missing. `choose_fields` can do that.
+- Both also take floats, and compare them as 16-bit numbers.
+
+TIVTC is the older version of the same idea. Its filters that write and read files of
+metrics in two passes are missing.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).
@@ -302,6 +328,14 @@ And with the fields plugin, for each frame of the output:
 | `yadif`, one frame for each frame | 3.0 | 2.8 |
 | `bwdif`, one frame for each field | 1.6 | 1.8 |
 | `yadif`, one frame for each field | 1.9 | 1.8 |
+| `match_fields`, default settings | 2.9 | 3.2 |
+| the same in mode 5, with all comb checks | 8.2 | 4.0 |
+| `decimate`, default settings | 3.7 | 3.6 |
+| `match_fields`, then `decimate` | 3.7 | 5.5 |
+
+Of five decoded frames, `decimate` gives four. `match_fields` takes about 2 ms of the
+GPU's time for each frame. The CPU only counts combs where it has to, and has many
+threads, so on this machine it is faster at undoing telecine if nothing else runs.
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24

@@ -1,6 +1,6 @@
 [package]
 name = "revontulet-fields"
-description = "Deinterlacing, and moving fields between frames, as a plugin for Revontulet"
+description = "Deinterlacing and undoing telecine, as a plugin for Revontulet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

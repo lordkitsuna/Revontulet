@@ -1,9 +1,6 @@
 //! The filters on generated clips, against FFmpeg's and on the GPU.
 
-use std::io::Write;
-use std::process::Command;
-use std::process::Stdio;
-use std::thread;
+mod common;
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
@@ -68,68 +65,11 @@ fn numbered(frames: usize, height: usize, order: FieldOrder) -> Clip {
     revontulet_testkit::painted_clip(info, stated(order), |at| (at.frame * 10 + at.y) as f32)
 }
 
-fn rendered(clip: &Clip, n: usize) -> Frame {
-    revontulet_testkit::render_frame(clip, n).expect("the frame renders")
-}
-
 /// The first sample of each row.
 fn rows(clip: &Clip, n: usize) -> Vec<u8> {
-    let frame = rendered(clip, n);
+    let frame = common::rendered(clip, n);
     let rows = frame.rows::<u8>(0).expect("bytes");
     rows.map(|row| row[0]).collect()
-}
-
-/// All samples of all frames, as FFmpeg stores raw video.
-fn raw(clip: &Clip) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for n in 0..clip.info().frame_count {
-        let frame = rendered(clip, n);
-        for plane in 0..clip.info().plane_count() {
-            if clip.info().sample == SampleFormat::U8 {
-                for row in frame.rows::<u8>(plane).expect("bytes") {
-                    bytes.extend_from_slice(row);
-                }
-            } else {
-                for row in frame.rows::<u16>(plane).expect("two bytes") {
-                    bytes.extend(row.iter().flat_map(|sample| sample.to_le_bytes()));
-                }
-            }
-        }
-    }
-    bytes
-}
-
-/// What FFmpeg makes of raw video.
-fn filtered(input: Vec<u8>, pixels: &str, filter: &str) -> Vec<u8> {
-    let size = format!("{}x{}", SIZE.0, SIZE.1);
-    let mut child = Command::new("ffmpeg")
-        .args([
-            "-v", "error", "-f", "rawvideo", "-pix_fmt", pixels, "-s", &size,
-        ])
-        .args([
-            "-r",
-            "25",
-            "-i",
-            "-",
-            "-vf",
-            filter,
-            "-fps_mode",
-            "passthrough",
-        ])
-        .args(["-f", "rawvideo", "-pix_fmt", pixels, "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("the tests need ffmpeg");
-    let mut to = child.stdin.take().expect("it is a pipe");
-    let writer = thread::spawn(move || to.write_all(&input));
-    let output = child.wait_with_output().expect("ffmpeg runs");
-    writer
-        .join()
-        .expect("no panic")
-        .expect("ffmpeg reads it all");
-    assert!(output.status.success(), "ffmpeg failed on {filter}");
-    output.stdout
 }
 
 /// Whether FFmpeg's bwdif makes this byte differently from VapourSynth's, which the
@@ -169,7 +109,7 @@ fn deinterlacing_equals_ffmpeg() {
             (FieldOrder::BottomFirst, "bff"),
         ] {
             let clip = scene(sample, layout, order);
-            let input = raw(&clip);
+            let input = common::raw(&clip);
             for both_fields in [false, true] {
                 let mut settings = DeinterlaceSettings::default();
                 settings.both_fields = both_fields;
@@ -185,8 +125,9 @@ fn deinterlacing_equals_ffmpeg() {
                     ),
                 ] {
                     let made = made.expect("valid");
-                    let expected = filtered(input.clone(), pixels, &format!("{name}:{letter}"));
-                    let found = raw(&made);
+                    let expected =
+                        common::filtered(input.clone(), SIZE, pixels, &format!("{name}:{letter}"));
+                    let found = common::raw(&made);
                     assert_eq!(found.len(), expected.len(), "{name} {pixels}");
                     for place in 0..found.len() {
                         let is_skipped = name.starts_with("bwdif")
@@ -254,7 +195,7 @@ fn bwdif_gives_the_numbers_of_the_original() {
     let clip = revontulet_testkit::painted_clip(info, stated(FieldOrder::TopFirst), paint);
     let mut settings = DeinterlaceSettings::default();
     settings.both_fields = false;
-    let frame = rendered(&clip.bwdif(&settings).expect("valid"), 1);
+    let frame = common::rendered(&clip.bwdif(&settings).expect("valid"), 1);
     for (y, (row, expected)) in frame
         .rows::<u16>(0)
         .expect("10 bits")
@@ -277,8 +218,8 @@ fn floats_agree_with_16_bits() {
     let settings = DeinterlaceSettings::default();
     let (whole, floats) = (whole.bwdif(&settings), floats.bwdif(&settings));
     let (whole, floats) = (
-        rendered(&whole.expect("valid"), 5),
-        rendered(&floats.expect("valid"), 5),
+        common::rendered(&whole.expect("valid"), 5),
+        common::rendered(&floats.expect("valid"), 5),
     );
     for (whole, floats) in whole
         .rows::<u16>(0)
@@ -381,7 +322,7 @@ fn deinterlaced_frames_have_new_times() {
         (2, Rational::new(3, 1)),
         (3, Rational::new(181_001, 60_000)),
     ] {
-        let properties = rendered(&made, n).properties().clone();
+        let properties = common::rendered(&made, n).properties().clone();
         assert_eq!(properties.timestamp, Some(timestamp), "{n}");
         assert_eq!(properties.duration, Some(Rational::new(1001, 60_000)));
         assert_eq!(properties.field_order, FieldOrder::Progressive);
@@ -390,7 +331,7 @@ fn deinterlaced_frames_have_new_times() {
     let made = clip.bwdif(&settings).expect("valid");
     assert_eq!(made.info().frame_count, 3);
     assert_eq!(
-        rendered(&made, 1).properties().duration,
+        common::rendered(&made, 1).properties().duration,
         Some(Rational::new(1001, 30_000))
     );
 }
@@ -442,15 +383,15 @@ fn separating_and_weaving_give_the_same_back() {
             .expect("valid");
         assert_eq!(fields.info().height, 4);
         assert_eq!(rows(&fields, 2), [first, first + 2, first + 4, first + 6]);
-        let properties = rendered(&fields, 3).properties().clone();
+        let properties = common::rendered(&fields, 3).properties().clone();
         assert_eq!(properties.timestamp, Some(Rational::new(181_001, 60_000)));
         let woven = fields.clone().weave_fields(order).expect("valid");
         assert_eq!(woven.info(), clip.info());
         for n in 0..3 {
             assert_eq!(rows(&woven, n), rows(&clip, n));
             assert_eq!(
-                rendered(&woven, n).properties(),
-                rendered(&clip, n).properties()
+                common::rendered(&woven, n).properties(),
+                common::rendered(&clip, n).properties()
             );
         }
         revontulet_testkit::check_gpu(&fields, 0.0);
@@ -479,7 +420,7 @@ fn choose_fields_takes_rows_of_two_frames() {
     assert_eq!(rows(&made, 0), [10, 31, 12, 33, 14]);
     assert_eq!(rows(&made, 1), [20, 21, 22, 23, 24]);
     assert_eq!(
-        rendered(&made, 0).properties().field_order,
+        common::rendered(&made, 0).properties().field_order,
         FieldOrder::Progressive
     );
     revontulet_testkit::check_gpu(&made, 0.0);
@@ -502,7 +443,7 @@ fn choose_fields_has_new_times_if_given_a_rate() {
         .expect("valid");
     assert_eq!(kept.info().frame_rate, None);
     assert_eq!(
-        rendered(&kept, 3).properties().timestamp,
+        common::rendered(&kept, 3).properties().timestamp,
         Some(Rational::new(3, 1))
     );
     let rate = Rational::new(24_000, 1001);
@@ -511,7 +452,7 @@ fn choose_fields_has_new_times_if_given_a_rate() {
         .choose_fields(choices.clone(), Some(rate))
         .expect("valid");
     assert_eq!(made.info().frame_rate, Some(rate));
-    let properties = rendered(&made, 3).properties().clone();
+    let properties = common::rendered(&made, 3).properties().clone();
     assert_eq!(properties.timestamp, Some(Rational::new(1001, 8000)));
     assert_eq!(properties.duration, Some(Rational::new(1001, 24_000)));
     assert!(

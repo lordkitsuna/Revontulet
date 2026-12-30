@@ -12,7 +12,7 @@ convert bit depth and colours. `plugins/nl-means` is a denoiser,
 `plugins/sharpen` has CAS and aWarpSharp2, `plugins/grain` adds grain and removes
 banding, `plugins/edges` finds edges and removes those between blocks,
 `plugins/descale` undoes an enlargement, `plugins/colour` changes colours, maps
-tones and has Retinex, and `plugins/fields` deinterlaces. All of them work on the GPU if there is one, and on the CPU
+tones and has Retinex, and `plugins/fields` deinterlaces and undoes telecine. All of them work on the GPU if there is one, and on the CPU
 otherwise. Only the last step of `canny` always runs on the CPU.
 
 ## Development

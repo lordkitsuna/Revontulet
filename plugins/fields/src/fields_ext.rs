@@ -5,10 +5,14 @@ use revontulet_api::FieldOrder;
 use revontulet_api::Rational;
 use revontulet_api::Result;
 
+use crate::DecimateSettings;
 use crate::DeinterlaceSettings;
 use crate::FieldChoice;
+use crate::FieldMatchSettings;
+use crate::decimate;
 use crate::deinterlace;
 use crate::deinterlace::Method;
+use crate::field_match;
 use crate::field_moves;
 
 /// Adds the filters for interlaced video to [`Clip`].
@@ -33,6 +37,52 @@ pub trait FieldsExt: Sized {
     /// # Errors
     /// As for [`bwdif`](Self::bwdif).
     fn yadif(self, settings: &DeinterlaceSettings) -> Result<Clip>;
+
+    /// Undoes telecine, which spreads the fields of film over more frames of video: finds
+    /// the fields that belong together. Some frames then come twice, and
+    /// [`decimate`](Self::decimate) removes those.
+    ///
+    /// It keeps one field of each frame, and takes the other from there or from a frame
+    /// beside it. The names are those of the originals, for the default settings:
+    ///
+    /// | Name | First field | Second field |
+    /// |---|---|---|
+    /// | `p` | this frame | the frame before |
+    /// | `c` | this frame | this frame |
+    /// | `n` | this frame | the frame after |
+    /// | `b` | the frame before | this frame |
+    /// | `u` | the frame after | this frame |
+    ///
+    /// A mode compares some of these. Where `comb_check` applies it then tries others,
+    /// and takes one that has clearly fewer combs:
+    ///
+    /// | Mode | Compares | Then tries |
+    /// |---|---|---|
+    /// | 0 | `p`, `c` | the other of those |
+    /// | 1 | `p`, `c` | `n` |
+    /// | 2 | `p`, `c` | `u` |
+    /// | 3 | `p`, `c` | `n`, `u`, `b` |
+    /// | 4 | `p`, `c`, `n` | the other of `p` and `c` |
+    /// | 5 | `p`, `c`, `n` | `u`, `b` |
+    ///
+    /// # Errors
+    /// For RGB, for settings out of range, and if `output` or `fallback` does not fit.
+    /// When rendering, if the field order is neither stated nor given, or `fallback`
+    /// states other colours.
+    fn match_fields(self, settings: &FieldMatchSettings) -> Result<Clip>;
+
+    /// Removes one frame of each cycle: the one that repeats the frame before it most. This
+    /// is the second step of undoing telecine, and turns 30000/1001 frames per second
+    /// into 24000/1001.
+    ///
+    /// The others share the time of their cycle equally. The last cycle keeps all its
+    /// frames, and their times, if it is not complete. The frame rate of the clip is that
+    /// of the complete cycles.
+    ///
+    /// # Errors
+    /// For settings out of range, and if `output` does not have as many frames. When
+    /// rendering, if two frames of a cycle state different colours.
+    fn decimate(self, settings: &DecimateSettings) -> Result<Clip>;
 
     /// Makes a frame of half the height from each field, so twice as many frames.
     /// `Unspecified` goes by the order that each frame states.
@@ -75,6 +125,14 @@ impl FieldsExt for Clip {
     fn yadif(self, settings: &DeinterlaceSettings) -> Result<Clip> {
         let checks_rows = settings.checks_rows;
         deinterlace::deinterlace(self, "yadif", Method::Yadif { checks_rows }, settings)
+    }
+
+    fn match_fields(self, settings: &FieldMatchSettings) -> Result<Clip> {
+        field_match::match_fields(self, settings)
+    }
+
+    fn decimate(self, settings: &DecimateSettings) -> Result<Clip> {
+        decimate::decimate(self, settings)
     }
 
     fn separate_fields(self, order: FieldOrder) -> Result<Clip> {

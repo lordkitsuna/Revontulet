@@ -15,15 +15,23 @@
 
 #![forbid(unsafe_code)]
 
+mod blocks;
 mod bwdif;
+mod decimate;
 mod deinterlace;
+mod field_match;
 mod field_moves;
 mod fields_ext;
+mod levels;
 mod nearby;
 mod number;
 mod times;
+mod wide;
 mod yadif;
 
+pub use decimate::DecimateSettings;
 pub use deinterlace::DeinterlaceSettings;
+pub use field_match::CombCheck;
+pub use field_match::FieldMatchSettings;
 pub use field_moves::FieldChoice;
 pub use fields_ext::FieldsExt;

@@ -110,7 +110,7 @@ replaces an old one and says so.
 | `plugins/edges` | Edge masks and deblocking |
 | `plugins/descale` | Undoing an enlargement |
 | `plugins/colour` | Hue, saturation, tone mapping and Retinex |
-| `plugins/fields` | Deinterlacing, and moving fields between frames |
+| `plugins/fields` | Deinterlacing and undoing telecine |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
 Which crate may depend on which is in `scripts/check_layers.py`.
