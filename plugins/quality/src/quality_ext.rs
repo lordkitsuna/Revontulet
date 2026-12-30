@@ -1,0 +1,52 @@
+//! The trait that adds the measures to clips.
+
+use revontulet_api::Clip;
+use revontulet_api::Result;
+
+use crate::ButteraugliSettings;
+use crate::butteraugli;
+use crate::ssimulacra2;
+
+/// Adds measures of quality to [`Clip`].
+pub trait QualityExt: Sized {
+    /// Compares each frame with that of `original` by SSIMULACRA2. The result has one float
+    /// sample for each frame: 100 if both are the same, about 90 if nobody sees a difference,
+    /// 70 for high, 50 for medium and 30 for low quality. It can be below 0.
+    ///
+    /// Both clips have to be RGB in floats and linear light, with the primaries of BT.709.
+    /// `convert` of `revontulet-filters` makes that of any clip: ask it for `SampleFormat::F32`,
+    /// `PlaneLayout::Rgb`, `TransferFunction::Linear` and `ColourPrimaries::Bt709`. The scores
+    /// depend on what the clip states before. The original program takes pictures as sRGB.
+    ///
+    /// The result of a frame is NaN if a sample of it or of the original is NaN, infinite, or
+    /// more than a million times as bright as white.
+    ///
+    /// # Errors
+    /// If a clip is not RGB in floats, has less than 8 rows or columns, or both have different
+    /// sizes or lengths. When rendering, if a frame does not state linear light and those
+    /// primaries, or is interlaced.
+    fn ssimulacra2(self, original: Clip) -> Result<Clip>;
+
+    /// Compares each frame with that of `original` by Butteraugli. By default the result has one
+    /// float sample for each frame: 0 if both are the same, below 1 if hardly anybody sees a
+    /// difference, and more the worse it is. See [`ButteraugliResult`] for other results.
+    ///
+    /// The clips have to be the same as for [`ssimulacra2`](Self::ssimulacra2), and the result is
+    /// NaN for the same frames, also all of a map.
+    ///
+    /// [`ButteraugliResult`]: crate::ButteraugliResult
+    ///
+    /// # Errors
+    /// The same as for [`ssimulacra2`](Self::ssimulacra2), and if the brightness is out of range.
+    fn butteraugli(self, original: Clip, settings: ButteraugliSettings) -> Result<Clip>;
+}
+
+impl QualityExt for Clip {
+    fn ssimulacra2(self, original: Clip) -> Result<Clip> {
+        ssimulacra2::ssimulacra2(self, original)
+    }
+
+    fn butteraugli(self, original: Clip, settings: ButteraugliSettings) -> Result<Clip> {
+        butteraugli::butteraugli(self, original, settings)
+    }
+}

@@ -6,8 +6,9 @@ Scripts and plugins are small Rust crates built against one public API.
 **Status:** early. It decodes 4:2:0 H.264, HEVC, AV1 and VP9 on the GPU with
 Vulkan Video, most other H.264, HEVC, AV1, VP9, VP8 and FFV1 on the CPU, and
 everything else with your FFmpeg (version 6 or newer). It renders filter graphs
-on all cores and writes Y4M. Built-in filters trim, splice, crop, resize, and
-convert bit depth and colours. `plugins/nl-means` is a denoiser,
+on all cores and writes Y4M. Built-in filters cut,
+join and rearrange frames and pictures, resize, convert bit depth and colours, blur,
+change masks, and make samples by any formula. `plugins/nl-means` is a denoiser,
 `plugins/smooth` has classic smoothing filters such as RemoveGrain,
 `plugins/sharpen` has CAS and aWarpSharp2, `plugins/grain` adds grain and removes
 banding, `plugins/edges` finds edges and removes those between blocks,
@@ -15,7 +16,8 @@ banding, `plugins/edges` finds edges and removes those between blocks,
 tones and has Retinex, `plugins/fields` deinterlaces and undoes telecine,
 `plugins/frequency` removes noise by its frequencies, `plugins/motion` finds motion,
 removes noise and blurs along it and makes frames in between, and `plugins/doubling` enlarges
-and deinterlaces along edges with SangNom, nnedi3 and EEDI2. All of them work on the GPU if
+and deinterlaces along edges with SangNom, nnedi3 and EEDI2. `plugins/quality` measures
+how much a clip differs from another, with SSIMULACRA2 and Butteraugli. All of them work on the GPU if
 there is one, and on the CPU otherwise. Only the last step of `canny` always runs on the CPU.
 
 ## Development
@@ -27,8 +29,8 @@ Docker instead.
 
 ## Reports wanted
 
-Decoding on the GPU is tested on AMD cards with Mesa's RADV driver only. With
-another GPU, please run
+Decoding on the GPU is tested on AMD cards with Mesa's RADV driver and on an Intel
+Arc A750 with Mesa's ANV, which needs `ANV_DEBUG=video-decode`. With another GPU, please run
 `cargo run --release -p revontulet --example check_decoding` and open an issue
 with what it prints. It names the GPU and its driver, but no files of yours.
 

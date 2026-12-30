@@ -114,6 +114,7 @@ replaces an old one and says so.
 | `plugins/doubling` | Filling in every second row along edges: SangNom, nnedi3 and EEDI2 |
 | `plugins/motion` | Finding motion, removing noise along it, blurring along it, and making frames in between |
 | `plugins/frequency` | Removing noise by its frequencies |
+| `plugins/quality` | Measuring how much a clip differs from another: SSIMULACRA2 and Butteraugli |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
 Which crate may depend on which is in `scripts/check_layers.py`.

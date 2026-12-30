@@ -693,6 +693,46 @@ number or infinite spoils its whole block, as in the original.
 FFT3DFilter is not ported. Its licence is version 2 of the GPL alone, which does not go
 together with version 3. `dfttest` does the same kind of work.
 
+## The quality plugin
+
+`plugins/quality` measures how much each frame differs from that of another clip, as eyes
+would judge it. The result is a clip with one grey float sample for each frame:
+
+| Filter | After | The same picture | Hardly visible | Worse |
+|---|---|---|---|---|
+| `ssimulacra2` | ssimulacra2 2.1 by Cloudinary | 100 | about 90 | less, also below 0 |
+| `butteraugli` | Butteraugli of libjxl 0.13 | 0 | below 1 | more |
+
+`butteraugli` can also give the largest difference of a frame, or all of them as a picture.
+
+Both want RGB in floats and linear light, which `convert` makes.
+
+Frames of six real 1080p clips, damaged in different ways, got these scores:
+
+| Frame | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| ssimulacra2, original | 17.418 | 74.135 | 52.357 | 67.892 | -9.419 | 74.961 |
+| `ssimulacra2` | 17.422 | 74.229 | 52.383 | 67.983 | -9.417 | 74.994 |
+| Butteraugli, original | 8.85575 | 1.20709 | 3.39066 | 1.37747 | 19.96109 | 1.10900 |
+| `butteraugli` | 8.85575 | 1.20709 | 3.39066 | 1.37747 | 19.96110 | 1.10900 |
+
+The original of SSIMULACRA2 loses digits where both pictures are nearly the same. Calculated
+with 64 bits, frames 2 and 4 get 74.229 and 67.983.
+
+Differences from the originals:
+
+- They read files and take pictures without a stated colour space as sRGB. Here the clip has to
+  state its colours. Video in the curve of BT.709 is not sRGB, so its scores differ a little from
+  those of frames that were saved as pictures first.
+- `brightness` is `intensity_target` of Butteraugli, and 80 as in its program.
+- Transparency is not looked at.
+- Pictures with less than 8 rows or columns and interlaced frames are refused.
+- The result of a frame is NaN if one of its samples is no number, infinite, or more than a
+  million times as bright as white.
+
+A render that makes one 1080p frame after the other needs up to 700 MB on the GPU for
+`ssimulacra2` and 800 MB for `butteraugli`. 4K takes four times that.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).
@@ -711,7 +751,7 @@ in 16 bits after a curve.
 
 A `convert` that changes colours needs 16 bytes per pixel in one piece. Vulkan lets
 a GPU limit that to 128 MiB, which 4096x2160 exceeds: rendering fails there, and
-`GpuUse::Off` helps. `find_motion` stays below that up to 7680x4320, but not with blocks
+`GpuUse::Off` helps. The same holds for the quality plugin. `find_motion` stays below that up to 7680x4320, but not with blocks
 of 16 or 32 there. Desktop GPUs allow much more.
 
 Tests skip this without a GPU. `REVONTULET_REQUIRE_GPU=1` makes them fail instead,
@@ -872,6 +912,43 @@ And with the motion plugin, for one frame before and after unless it says otherw
 
 The times of `eedi2` were taken on their own. Then no filter took 5.3 ms on the GPU. Some
 hours before it was 3.9 ms, and `eedi2` took from 9 to 11.
+
+And with the quality plugin. Each number has the decoding in it, a blur as the damage, and both
+clips in linear RGB, which is all that "no filter" does:
+
+| 1080p H.264 with | CPU | GPU |
+|---|---|---|
+| no filter | - | 5.6 |
+| `ssimulacra2` | 75 | 13 |
+| `butteraugli` | 177 | 16 |
+
+On the Arc A750 below, the two take 13 and 17 ms.
+
+The same clip on two cards, the best of three runs. The Arc is an Intel A750 with a processor
+of 16 threads, and decodes with `ANV_DEBUG=video-decode`:
+
+| 1080p H.264 with | Radeon RX 6800 XT | Arc A750 |
+|---|---|---|
+| no filter | 4.6 | 3.0 |
+| `contrast_adaptive_sharpen` | 4.9 | 3.0 |
+| `warp_sharp` | 4.4 | 3.2 |
+| `add_grain` | 4.9 | 3.1 |
+| `deband` | 4.8 | 3.0 |
+| `deblock` | 4.5 | 3.4 |
+| `canny` | 5.9 | 10.6 |
+| `dct_filter` | 4.5 | 3.1 |
+| `dfttest` | 23 | 23 |
+| `sangnom` | 5.8 | 4.3 |
+| `nnedi3` | 6.9 | 24 |
+| `eedi2` | 5.6 | 5.3 |
+| `find_motion` and `degrain` | 12 | 9.7 |
+| `find_motion` and `interpolate`, for each new frame | 7.9 | 7.8 |
+| `find_motion` and `motion_blur` | 17 | 16 |
+| `bwdif` | 4.6 | 3.1 |
+| undoing telecine | 7.0 | 6.3 |
+
+The Radeon had a slow day: without a filter it takes 3 ms at other times. The last step of
+`canny` is on the CPU, which has fewer threads next to the Arc.
 
 Decoding is the limit in most of these. On that Radeon, `nl_means` with default
 settings takes 12 ms per frame, uploading and downloading included. The 24

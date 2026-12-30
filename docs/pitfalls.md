@@ -8,7 +8,8 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
 - Mesa's ANV (Intel) hides Vulkan Video unless `ANV_DEBUG` names `video-decode`
   (Mesa 26.3.1). Without it the device has no video extension and no video queue.
   Mesa reads the variable once, when the driver loads. H.265 also needs the HuC
-  firmware. Mesa can be built without H.264 and H.265.
+  firmware. Mesa can be built without H.264 and H.265. With it, all our decoding tests
+  pass on an Arc A750.
 - RADV (Mesa 26.3) decodes every inter frame of 10-bit VP9 (profile 2) wrong, in
   FFmpeg's Vulkan decoder too. `driver_quirks` refuses it. Try again with newer
   Mesa versions, using `vp9_profile2.ivf`.

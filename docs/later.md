@@ -32,8 +32,8 @@ cache, or let shaders share memory within a workgroup, which needs an addition t
 
 ## When the machines are available
 
-- Tests on Intel (Mesa's ANV) and on an integrated GPU, and a benchmark target
-  for the latter (decision 0012).
+- Tests on an integrated GPU, and a benchmark target for it (decision 0012). The tests have
+  run on an Arc A750 with Mesa's ANV.
 
 ## HEVC film grain across seeks
 

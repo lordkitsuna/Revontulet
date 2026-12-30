@@ -475,6 +475,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "revontulet-quality"
+version = "0.1.0"
+dependencies = [
+ "revontulet-api",
+ "revontulet-testkit",
+]
+
+[[package]]
 name = "revontulet-sharpen"
 version = "0.1.0"
 dependencies = [
