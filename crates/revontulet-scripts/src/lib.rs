@@ -15,6 +15,7 @@
 
 mod along_motion;
 mod based_aa;
+mod contrasharpen;
 mod crossfade;
 mod dehalo;
 mod edge_lines;

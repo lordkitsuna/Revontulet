@@ -20,6 +20,7 @@ use crate::ReplaceRepeatedSettings;
 use crate::YahrSettings;
 use crate::along_motion;
 use crate::based_aa;
+use crate::contrasharpen;
 use crate::crossfade;
 use crate::dehalo;
 use crate::edge_lines;
@@ -264,6 +265,36 @@ pub trait ScriptsExt: Sized {
         frames: usize,
         filter: impl FnOnce(Clip) -> Result<Clip>,
     ) -> Result<Clip>;
+
+    /// Sharpens what a noise filter has made soft: give the filtered clip here, and the one before
+    /// it as `original`. Nothing changes by more than the filter changed the samples around it, so
+    /// noise does not come back. `radius` is how far the sharpening looks, from 1 to 3. 1 is
+    /// usual. Only the brightness changes, or all of RGB. Samples are taken as they are, even if the
+    /// clips state different colours.
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::Result;
+    /// use revontulet_scripts::ScriptsExt;
+    /// use revontulet_smooth::SmoothExt;
+    ///
+    /// fn cleaned(clip: Clip) -> Result<Clip> {
+    ///     clip.clone().flux_smooth(7.0, Some(7.0))?.contrasharpen(clip, 1)
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    /// If `radius` is something else, or the clips differ in format, size or length.
+    /// When rendering, if a frame is interlaced.
+    fn contrasharpen(self, original: Clip, radius: usize) -> Result<Clip>;
+
+    /// The same for a clip that lost its halos, with the clip before that as `original`. Samples
+    /// stay between both clips. `level` is the strength, from 0 to 10. 1.4 is usual.
+    ///
+    /// # Errors
+    /// If `level` is something else, or the clips differ in format, size or length.
+    /// When rendering, if a frame of this clip is interlaced.
+    fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -358,5 +389,13 @@ impl ScriptsExt for Clip {
         filter: impl FnOnce(Clip) -> Result<Clip>,
     ) -> Result<Clip> {
         along_motion::filter_along_motion(self, motion, frames, filter)
+    }
+
+    fn contrasharpen(self, original: Clip, radius: usize) -> Result<Clip> {
+        contrasharpen::contrasharpen(self, original, radius)
+    }
+
+    fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip> {
+        contrasharpen::contrasharpen_dehaloed(self, original, level)
     }
 }

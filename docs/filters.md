@@ -734,6 +734,25 @@ cleaned. For `degrain` itself that was worse than searching in the noisy clip.
 soifunc does. `mc_dfttest` of soifunc is `degrain` with motion from a clip that `dfttest` cleaned.
 Its `magic_denoise` is missing.
 
+### Sharpening afterwards
+
+`contrasharpen` makes a cleaned clip look sharper, but seldom brings it closer to the clean one. On
+2026-12-31 it ran with `radius` 1 after three filters on eight of the clips, all but the two that
+are animated:
+
+| Filter | SSIMULACRA2 | Butteraugli | XPSNR | PSNR |
+|---|---|---|---|---|
+| `dfttest`, twice the noise's power, 2 frames, along motion | 74.9 | 1.11 | 41.2 | 41.3 |
+| then `contrasharpen` | 74.6 | 1.20 | 41.4 | 40.8 |
+| `degrain`, 3 frames, `strength` 400 | 72.8 | 1.30 | 41.7 | 40.4 |
+| then `contrasharpen` | 72.1 | 1.38 | 41.6 | 39.8 |
+| `flux_smooth`, along motion | 68.2 | 1.54 | 40.7 | 38.2 |
+| then `contrasharpen` | 66.0 | 1.68 | 40.5 | 37.5 |
+| `degrain`, 3 frames, `strength` 800, which is too much | 66.7 | 1.85 | 40.9 | 39.8 |
+| then `contrasharpen` | 67.5 | 1.88 | 41.1 | 39.6 |
+
+So it suits clips that were cleaned too much. By the first two measures, `radius` 2 was worse than 1.
+
 ## The frequency plugin
 
 `plugins/frequency` has `dfttest`, `bm3d` and `dct_filter`.
@@ -1138,6 +1157,8 @@ originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` a
 | `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
 | `replace_repeated` | `replace_dupes` of soifunc | makes frames anew that only repeat the one before |
 | `undo_decimation` | `decimation_fixer` of soifunc | makes frames that were removed by mistake |
+| `contrasharpen` | `contrasharpening` of vs-jetpack | brings back sharpness that a noise filter took away |
+| `contrasharpen_dehaloed` | `contrasharpening_dehalo` of vs-jetpack | the same after removing halos |
 | `filter_along_motion` | `MCDenoise` of soifunc | lets any filter that looks at frames in a row follow motion |
 
 Differences on purpose:
@@ -1175,6 +1196,10 @@ Differences on purpose:
   if both scenes look much alike.
 - Its `threshold` is in steps of 8-bit video too: 0.0005 is 0.13. As it is a mean over the picture, a
   small thing that moves alone, such as a mouth, can stay below it.
+- `contrasharpen` and `contrasharpen_dehaloed` repeat the last sample at the edges of the picture, where
+  the originals mirror it. Away from there, floats differ from them by less than 0.001 of a step.
+  They change the brightness alone or all of RGB. Other limits (`mode`) and sharpeners (`sharp`)
+  are missing. In whole numbers, they round less often than the originals.
 - `filter_along_motion` takes the motion from the script and works with any number of frames that it
   is known for. The original searches by itself, with 2 frames to each side, and moves single
   samples with `Flow`, where this moves blocks.
