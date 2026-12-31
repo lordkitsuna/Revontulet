@@ -14,6 +14,7 @@ use crate::DeringSettings;
 use crate::DetailMaskSettings;
 use crate::EdgeCleanerSettings;
 use crate::EdgeLinesSettings;
+use crate::FineDehalo2Settings;
 use crate::FineDehaloSettings;
 use crate::GuidedFilterSettings;
 use crate::LinearLightSettings;
@@ -361,6 +362,17 @@ pub trait ScriptsExt: Sized {
         transfer: TransferFunction,
         range: ColourRange,
     ) -> Result<Clip>;
+
+    /// Removes the second ring of halos, which is dark around dark lines and bright around bright
+    /// ones, a few samples from the line. For the first ring, use
+    /// [`fine_dehalo`](Self::fine_dehalo) or another halo remover. Only the brightness changes.
+    ///
+    /// It takes such a ring for granted: beside clean lines it draws a faint one the other way.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or the clip is in RGB. When rendering, if a frame is
+    /// interlaced.
+    fn fine_dehalo2(self, settings: &FineDehalo2Settings) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -482,5 +494,9 @@ impl ScriptsExt for Clip {
         range: ColourRange,
     ) -> Result<Clip> {
         linear_light::good_resize(self, width, height, transfer, range)
+    }
+
+    fn fine_dehalo2(self, settings: &FineDehalo2Settings) -> Result<Clip> {
+        dehalo::fine_dehalo2(self, settings)
     }
 }

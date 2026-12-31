@@ -1018,7 +1018,7 @@ Differences from the original, on purpose:
 
 ## Removing halos and ringing
 
-`dehalo_alpha`, `fine_dehalo`, `dering` (known as HQDering), `edge_cleaner` and `yahr` in
+`dehalo_alpha`, `fine_dehalo`, `fine_dehalo2`, `dering` (known as HQDering), `edge_cleaner` and `yahr` in
 `crates/revontulet-scripts` follow those of vs-jetpack (MIT). Tests hold them to its results
 inside the picture: `dehalo_alpha`, `fine_dehalo` and `dering` in floats, to a fifth of a step of
 8-bit video, and in 8 bits `edge_cleaner` to one step and `yahr` to two. Differences on
@@ -1027,6 +1027,12 @@ purpose:
 - At the edges of the picture the last samples repeat, where the original mirrors them. `dering`,
   `edge_cleaner` and `yahr` leave the outermost samples as they are.
 - They always work on the brightness alone.
+- `fine_dehalo2` finds edges with a square of 3x3 weights. The original uses the same nine numbers
+  as one row or column, and so hardly finds any. It also weighs samples in reverse for level lines.
+  On a drawn picture with a second ring, this one removed 38 % of the ring, and the original
+  5 to 10 %. Tests hold it to the original with these two changes, in 16 bits. In floats the
+  original does not limit its masks to black and white, and this one does. `mask_radius` is
+  missing, as it changes nothing there. So are `mode` and `attach_masks`.
 - `dehalo_alpha` and `fine_dehalo` run once. For several rounds, call them again. `edgeproc`,
   `contra`, `pre_ss`, other edge masks, different radii across and down, and blurs of your own are
   missing.
