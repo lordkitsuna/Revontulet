@@ -1,7 +1,8 @@
 //! Finding blocks that look alike on the CPU.
 
+use super::grouping::Grouping;
+use super::grouping::Removal;
 use super::plane::Levels;
-use super::settings::Bm3dSettings;
 use super::settings::SIZE;
 
 /// How many blocks a group has.
@@ -25,14 +26,27 @@ pub(crate) struct Search {
     pub range: usize,
     pub followed: usize,
     pub followed_range: usize,
+    /// How many blocks of each other frame can get into a group.
+    pub joining: usize,
+    /// Whether a block that is near two followed ones can get into a group twice.
+    pub repeats: bool,
 }
 
 impl Search {
-    pub(crate) fn new(settings: &Bm3dSettings) -> Self {
+    pub(crate) fn new(grouping: &Grouping) -> Self {
+        let settings = &grouping.settings;
+        // As in the originals.
+        let is_simple = grouping.removal == Removal::Frequencies;
         Self {
             range: settings.range,
             followed: settings.followed,
             followed_range: settings.followed_range,
+            joining: if is_simple {
+                settings.followed
+            } else {
+                MEMBERS
+            },
+            repeats: is_simple,
         }
     }
 }
@@ -65,14 +79,27 @@ impl Best {
         }
     }
 
-    /// Looks at all blocks up to `range` rows and columns from `around`.
-    fn search(&mut self, block: &[[i16; SIZE]; SIZE], plane: &Levels, around: Place, range: usize) {
+    /// Looks at all blocks up to `range` rows and columns from `around`, but not at those as near
+    /// to `known`.
+    fn search(
+        &mut self,
+        block: &[[i16; SIZE]; SIZE],
+        plane: &Levels,
+        around: Place,
+        range: usize,
+        known: &[Place],
+    ) {
         let height = plane.samples.len() / plane.width;
         let places = |middle: usize, length: usize| {
             middle.saturating_sub(range)..=(middle + range).min(length - SIZE)
         };
         for y in places(around.y, height) {
             for x in places(around.x, plane.width) {
+                let is_near =
+                    |known: &Place| known.x.abs_diff(x) <= range && known.y.abs_diff(y) <= range;
+                if known.iter().any(is_near) {
+                    continue;
+                }
                 let mut sums = [0; SIZE];
                 for (row, own) in block.iter().enumerate() {
                     let other = plane.part(x, y + row);
@@ -92,7 +119,7 @@ impl Best {
 pub(crate) fn alike(planes: &[Levels], own: Place, search: Search) -> [Place; MEMBERS] {
     let block: [_; SIZE] = std::array::from_fn(|row| *planes[own.frame].part(own.x, own.y + row));
     let mut best = Best::new(own);
-    best.search(&block, &planes[own.frame], own, search.range);
+    best.search(&block, &planes[own.frame], own, search.range, &[]);
     let first = best;
     let before = (0..own.frame).rev().collect::<Vec<_>>();
     let after = (own.frame + 1..planes.len()).collect::<Vec<_>>();
@@ -100,11 +127,13 @@ pub(crate) fn alike(planes: &[Levels], own: Place, search: Search) -> [Place; ME
         let mut last = first;
         for frame in frames {
             let mut found = Best::new(Place { frame, ..own });
-            for around in &last.places[..search.followed] {
+            for (number, around) in last.places[..search.followed].iter().enumerate() {
+                let known = if search.repeats { 0 } else { number };
+                let known = &last.places[..known];
                 let around = Place { frame, ..*around };
-                found.search(&block, &planes[frame], around, search.followed_range);
+                found.search(&block, &planes[frame], around, search.followed_range, known);
             }
-            for at in 0..search.followed {
+            for at in 0..search.joining {
                 best.insert(found.differences[at], found.places[at]);
             }
             last = found;

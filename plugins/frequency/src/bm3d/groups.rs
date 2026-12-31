@@ -1,4 +1,4 @@
-//! The first filter of `bm3d`: it finds groups of blocks and removes their noise.
+//! The first filter: it finds groups of blocks and removes their noise.
 //!
 //! A plane of its output has two pictures below each other for each frame that it looked
 //! at: the sums of all blocks that belong there, each multiplied by how much its group
@@ -15,6 +15,7 @@ use revontulet_api::GpuInputs;
 use revontulet_api::GpuPicture;
 use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
+use revontulet_api::PlaneLayout;
 use revontulet_api::RenderContext;
 use revontulet_api::Requests;
 use revontulet_api::Result;
@@ -23,20 +24,22 @@ use revontulet_api::SampleFormat;
 use super::cosines;
 use super::cosines::Waves;
 use super::group;
+use super::grouping::Grouping;
+use super::grouping::Removal;
+use super::low_rank;
 use super::matching;
 use super::matching::Place;
 use super::matching::Search;
 use super::plane;
 use super::plane::Levels;
 use super::plane::Plane;
-use super::settings::Bm3dSettings;
-use super::settings::NAME;
 use super::settings::SIZE;
 use super::shaders::Filtered;
 use super::shaders::Shaders;
 use crate::interlaced;
 
 struct Groups {
+    name: &'static str,
     output: ClipInfo,
     input: SampleFormat,
     /// 0 for planes that are not filtered.
@@ -46,12 +49,15 @@ struct Groups {
     reach: isize,
     search: Search,
     has_basic: bool,
+    weakens_by_basic: bool,
+    removal: Removal,
     shares_places: bool,
     waves: Waves,
     shaders: Shaders,
 }
 
-pub(crate) fn groups(clip: Clip, settings: &Bm3dSettings) -> Result<Clip> {
+pub(crate) fn groups(clip: Clip, grouping: &Grouping) -> Result<Clip> {
+    let settings = &grouping.settings;
     let input = clip.info().sample;
     let mut output = clip.info().clone();
     output.sample = SampleFormat::F32;
@@ -59,6 +65,7 @@ pub(crate) fn groups(clip: Clip, settings: &Bm3dSettings) -> Result<Clip> {
     output.validate()?;
     let waves = cosines::waves();
     let filter = Groups {
+        name: grouping.name,
         output,
         input,
         sigma: std::array::from_fn(|plane| {
@@ -70,11 +77,13 @@ pub(crate) fn groups(clip: Clip, settings: &Bm3dSettings) -> Result<Clip> {
         }),
         step: settings.step,
         reach: isize::try_from(settings.frames).expect("there are few"),
-        search: Search::new(settings),
+        search: Search::new(grouping),
         has_basic: settings.basic.is_some(),
+        weakens_by_basic: grouping.weakens_by_basic(),
+        removal: grouping.removal,
         shares_places: settings.shares_places,
         waves,
-        shaders: Shaders::new(settings, &waves),
+        shaders: Shaders::new(grouping, &waves),
     };
     let mut inputs = vec![clip];
     inputs.extend(settings.basic.clone());
@@ -146,6 +155,16 @@ impl Groups {
         Ok(frames)
     }
 
+    /// What a sample without any signal is, in steps of 8-bit video.
+    fn middle(&self, plane: usize) -> f32 {
+        let is_colour = plane > 0 && self.output.layout != PlaneLayout::Rgb;
+        if is_colour && self.input != SampleFormat::F32 {
+            128.0
+        } else {
+            0.0
+        }
+    }
+
     fn planes(&self, frames: &[&Frame], plane: usize) -> Result<Vec<Plane>> {
         let planes = frames.iter();
         planes
@@ -180,7 +199,10 @@ impl Groups {
                 for (at, sums) in sums.iter_mut().enumerate() {
                     let sigma = self.sigma[set[at]];
                     let mut blocks = group::read(&noisy[at], &places);
-                    let weight = if self.has_basic {
+                    let weight = if let Removal::LowRank(low_rank) = self.removal {
+                        let limit = low_rank::limit(sigma);
+                        low_rank::remove(&mut blocks, self.middle(set[at]), limit, low_rank)
+                    } else if self.weakens_by_basic {
                         let mut basic = group::read(&basic[at], &places);
                         let noise = group::noise_power(sigma);
                         group::weaken(&self.waves, &mut blocks, &mut basic, noise)
@@ -197,7 +219,7 @@ impl Groups {
 
 impl Filter for Groups {
     fn name(&self) -> &'static str {
-        NAME
+        self.name
     }
 
     fn output(&self) -> &ClipInfo {
@@ -233,7 +255,12 @@ impl Filter for Groups {
                 let planes = set.iter();
                 planes.map(|&plane| self.planes(frames, plane)).collect()
             };
-            let (noisy, basic_planes) = (read(&clip)?, read(&basic)?);
+            let noisy = read(&clip)?;
+            let basic_planes = if self.weakens_by_basic {
+                read(&basic)?
+            } else {
+                Vec::new()
+            };
             // The first plane finds the places, even if it is not filtered itself.
             let matched_frames = if self.has_basic { &basic } else { &clip };
             let matched = if self.shares_places { 0 } else { first };
@@ -296,8 +323,9 @@ impl GpuFilter for Groups {
             for &plane in &set {
                 filtered.push(Filtered {
                     noisy: planes(&clip, plane),
-                    basic: self.has_basic.then(|| planes(&basic, plane)),
+                    basic: self.weakens_by_basic.then(|| planes(&basic, plane)),
                     sigma: self.sigma[plane],
+                    middle: self.middle(plane),
                     output: GpuWork::output(plane),
                 });
             }

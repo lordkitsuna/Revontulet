@@ -1,4 +1,4 @@
-//! The second filter of `bm3d`: it adds up what the groups of all frames around a frame
+//! The second filter: it adds up what the groups of all frames around a frame
 //! give for it.
 
 use revontulet_api::Clip;
@@ -18,13 +18,13 @@ use revontulet_api::Result;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 
+use super::grouping::Grouping;
 use super::groups;
 use super::plane;
-use super::settings::Bm3dSettings;
-use super::settings::NAME;
 use crate::interlaced;
 
 struct AddedUp {
+    name: &'static str,
     output: ClipInfo,
     is_filtered: [bool; 3],
     /// How many frames before and after to look at.
@@ -34,8 +34,10 @@ struct AddedUp {
 }
 
 /// `groups` is what the first filter makes of `clip`.
-pub(crate) fn added_up(clip: Clip, groups: Clip, settings: &Bm3dSettings) -> Clip {
+pub(crate) fn added_up(clip: Clip, groups: Clip, grouping: &Grouping) -> Clip {
+    let settings = &grouping.settings;
     let filter = AddedUp {
+        name: grouping.name,
         output: clip.info().clone(),
         is_filtered: std::array::from_fn(|plane| settings.filters(plane)),
         reach: settings.frames,
@@ -134,7 +136,7 @@ impl AddedUp {
 
 impl Filter for AddedUp {
     fn name(&self) -> &'static str {
-        NAME
+        self.name
     }
 
     fn output(&self) -> &ClipInfo {
@@ -150,7 +152,7 @@ impl Filter for AddedUp {
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         let current = inputs.get(0, n)?;
-        interlaced::refuse(NAME, current.properties())?;
+        interlaced::refuse(self.name, current.properties())?;
         let mut frames = Vec::with_capacity(2 * self.reach + 1);
         for (frame, place) in self.origins(n) {
             let groups = inputs.get(1, frame)?;
@@ -183,7 +185,7 @@ impl Filter for AddedUp {
 impl GpuFilter for AddedUp {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
         let current = inputs.get(0, n)?;
-        interlaced::refuse(NAME, current.properties())?;
+        interlaced::refuse(self.name, current.properties())?;
         let mut work = GpuWork::new(current.properties().clone());
         for plane in 0..self.output.plane_count() {
             let output = GpuWork::output(plane);

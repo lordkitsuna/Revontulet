@@ -6,9 +6,11 @@ use revontulet_api::Result;
 use crate::Bm3dSettings;
 use crate::DctFilterSettings;
 use crate::DfttestSettings;
+use crate::WnnmSettings;
 use crate::bm3d;
 use crate::dct_filter;
 use crate::dfttest;
+use crate::wnnm;
 
 /// Adds the filters of this plugin to [`Clip`].
 pub trait FrequencyExt: Sized {
@@ -46,6 +48,19 @@ pub trait FrequencyExt: Sized {
     /// For settings out of range. Also, when rendering, if a frame is interlaced, as its
     /// rows belong to two moments.
     fn dfttest(self, settings: &DfttestSettings) -> Result<Clip>;
+
+    /// Removes noise. As [`bm3d`](Self::bm3d) it finds those blocks of 8x8 samples that are most
+    /// alike, but then keeps only what is strong in several of them at once, by weighted nuclear
+    /// norm minimization. That leaves fewer patterns behind.
+    ///
+    /// Frames around the current one that are interlaced or state other colours are not
+    /// used.
+    ///
+    /// # Errors
+    /// For settings out of range, planes smaller than a block, and a basic clip that does
+    /// not fit. Also, when rendering, if a frame is interlaced, as its rows belong to two
+    /// moments.
+    fn wnnm(self, settings: &WnnmSettings) -> Result<Clip>;
 }
 
 impl FrequencyExt for Clip {
@@ -59,5 +74,9 @@ impl FrequencyExt for Clip {
 
     fn dfttest(self, settings: &DfttestSettings) -> Result<Clip> {
         dfttest::dfttest(self, settings)
+    }
+
+    fn wnnm(self, settings: &WnnmSettings) -> Result<Clip> {
+        wnnm::wnnm(self, settings)
     }
 }

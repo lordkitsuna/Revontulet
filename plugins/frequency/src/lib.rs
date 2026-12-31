@@ -1,4 +1,5 @@
-//! Filters that take a picture apart into frequencies, and change those.
+//! Filters that take a picture apart into frequencies, and change those. `wnnm` removes noise too,
+//! but by what alike blocks share.
 //!
 //! ```no_run
 //! use revontulet_frequency::DfttestSettings;
@@ -28,6 +29,7 @@ mod plane;
 mod settings;
 mod shaders;
 mod window;
+mod wnnm;
 
 pub use bm3d::Bm3dSettings;
 pub use dct_filter::DctFilterSettings;
@@ -37,3 +39,4 @@ pub use settings::Rule;
 pub use settings::Sigma;
 pub use settings::SigmaPoint;
 pub use window::Window;
+pub use wnnm::WnnmSettings;

@@ -743,12 +743,15 @@ got the noise itself, as far as they have a setting for it.
 | `dfttest`, twice the noise's power | 74.2 | 1.11 | 42.5 | 42.0 |
 | `degrain`, 3 frames | 74.0 | 1.24 | 41.2 | 41.1 |
 | `dfttest` | 72.4 | 1.29 | 40.5 | 40.5 |
+| `wnnm`, `frames` 1, 1.9 times the noise | 72.3 | 1.20 | 41.3 | 41.3 |
 | `bm3d`, `frames` 1, twice | 71.5 | 1.30 | 40.9 | 40.6 |
+| `wnnm`, 1.9 times the noise | 71.1 | 1.24 | 41.2 | 41.0 |
 | `nl_means` | 71.1 | 1.24 | 42.0 | 41.0 |
 | `degrain`, 1 frame | 70.6 | 1.44 | 39.2 | 39.4 |
 | `bm3d` | 70.3 | 1.31 | 40.6 | 40.4 |
 | `bilateral`, 1.5 and 12 | 65.5 | 1.33 | 40.9 | 40.2 |
 | `flux_smooth`, 7 and 7 | 64.8 | 1.70 | 37.9 | 37.7 |
+| `wnnm` | 62.1 | 1.88 | 36.5 | 36.9 |
 | `temporal_smooth` | 59.4 | 2.05 | 35.8 | 36.1 |
 | none | 58.9 | 2.06 | 35.6 | 36.1 |
 | `median`, 1 | 51.6 | 2.13 | 38.0 | 36.9 |
@@ -825,7 +828,7 @@ So it suits clips that were cleaned too much. By the first two measures, `radius
 
 ## The frequency plugin
 
-`plugins/frequency` has `dfttest`, `bm3d` and `dct_filter`.
+`plugins/frequency` has `dfttest`, `bm3d`, `wnnm` and `dct_filter`.
 
 `dfttest` is after VapourSynth-DFTTest (GPL-3.0-or-later). Tests
 hold it to numbers of the original's own C++ code, on the CPU and on the GPU, for 30
@@ -890,8 +893,37 @@ Without `basic`, a frequency right at the limit can be kept on the CPU and remov
 GPU. That is rare, and changes samples of that group by a quarter of `sigma` at most. A float sample that is no number or
 infinite spoils all blocks of its groups.
 
-On the GPU `bm3d` needs this many bytes for each sample of the clip. Planes that are not
-filtered count too:
+`wnnm` is after VapourSynth-WNNM (MIT) and its port in vszip. It finds alike blocks as `bm3d` does.
+Then it keeps what is strong in several of them at once, and removes the rest. Tests hold it to
+numbers of that port for 14 sets of settings, on the CPU and on the GPU.
+
+- `sigma` does little if it is the strength of the noise, as in the original. About twice that
+  cleans best: see the table of noise filters. From 2.2 times on, details suffer more.
+- `basic` only helps to find alike blocks, so running it twice gains little. `step` 4 gains more.
+- `keeps_mean` is `residual`, `weighs_groups` is `adaptive_aggregation`, and `basic` is `rclip`. The
+  other names are those of `bm3d`. Blocks always have 8x8 samples and groups 8 blocks, the
+  defaults of the original.
+- The original takes floats only. In whole numbers U and V have 128 steps added. Those are taken
+  off first, so colours come out as in floats.
+- `range` 1 is refused. A group at the edge would not find 8 blocks, and then the original takes
+  fewer. In planes of less than 10 rows or columns that can still be so. There the block itself
+  fills the group, so the result differs from the original's.
+- As in the original, up to 8 blocks of each frame can get into a group, and none twice. In
+  `bm3d` it is `followed`, and one can get in twice.
+- All other differences on purpose are those of `bm3d`.
+
+| 1080p, 8-bit 4:2:0, ms per frame | Radeon RX 6800 XT | Arc A750 |
+|---|---|---|
+| no filter | 1.2 | 2.4 |
+| `bm3d` | 7.7 | 14.2 |
+| `wnnm` | 7.4 | 15.2 |
+| `wnnm`, `frames` 1 | 14.0 | 22.8 |
+| `wnnm`, `step` 4 | 21.2 | 30.9 |
+
+These clips were made and not decoded, so the numbers are lower than those above.
+
+On the GPU `bm3d` and `wnnm` need about this many bytes for each sample of the clip. Planes that
+are not filtered count too:
 
 | `frames` | 0 | 1 | 2 | 4 |
 |---|---|---|---|---|

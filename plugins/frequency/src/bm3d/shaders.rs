@@ -16,7 +16,14 @@ use revontulet_api::PlaneSize;
 
 use super::cosines::Waves;
 use super::group;
+use super::grouping::Grouping;
+use super::grouping::Removal;
+use super::low_rank;
+use super::low_rank_shaders::LowRankScratch;
+use super::low_rank_shaders::LowRankShaders;
+use super::low_rank_shaders::Numbers;
 use super::matching::MAX_DIFFERENCE;
+use super::matching::Search;
 use super::plane;
 use super::plane::LEVELS;
 use super::plane::MAX_LEVEL;
@@ -29,6 +36,7 @@ pub(crate) struct Shaders {
     rounds: usize,
     /// How many frames to look at.
     frames: usize,
+    /// Whether the basic clip is transformed too.
     has_basic: bool,
     /// Turns samples into whole levels, to compare blocks with.
     levels: GpuShader,
@@ -45,6 +53,8 @@ pub(crate) struct Shaders {
     filter: GpuShader,
     columns_back: GpuShader,
     rows_back: GpuShader,
+    /// What takes the place of all transforms and `filter`, if anything does.
+    low_rank: Option<LowRankShaders>,
     /// Adds blocks to their places. The second one also adds to what is there.
     first_sum: GpuShader,
     sum: GpuShader,
@@ -60,7 +70,20 @@ pub(crate) struct Filtered {
     pub noisy: Vec<GpuPicture>,
     pub basic: Option<Vec<GpuPicture>>,
     pub sigma: f32,
+    /// What a sample without any signal is, in steps of 8-bit video.
+    pub middle: f32,
     pub output: GpuPicture,
+}
+
+/// Which places a window looks around.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// The group's own.
+    Near,
+    /// The best ones of another frame.
+    Followed,
+    /// The same, but each block is looked at only once.
+    FollowedOnce,
 }
 
 /// Looking for alike blocks around some places.
@@ -74,12 +97,13 @@ struct Window {
 }
 
 impl Window {
-    fn new(step: usize, places: usize, range: usize, is_followed: bool) -> Self {
+    fn new(step: usize, places: usize, range: usize, kind: Kind) -> Self {
+        let is_followed = kind != Kind::Near;
         Self {
             places,
             range,
             differences: differences(step, places, range, is_followed),
-            best: best(places, range, is_followed),
+            best: best(places, range, kind),
         }
     }
 
@@ -110,6 +134,7 @@ pub(crate) struct Scratch {
     noisy: [GpuPicture; 2],
     basic: [GpuPicture; 2],
     weights: GpuPicture,
+    low_rank: Option<LowRankScratch>,
     sums: [GpuPicture; 2],
 }
 
@@ -189,10 +214,21 @@ fn begin(block: vec2<i32>) -> vec2<i32> {{
 }
 
 impl Shaders {
-    pub(crate) fn new(settings: &Bm3dSettings, waves: &Waves) -> Self {
+    pub(crate) fn new(grouping: &Grouping, waves: &Waves) -> Self {
+        let settings = &grouping.settings;
+        let search = Search::new(grouping);
+        let followed = if search.repeats {
+            Kind::Followed
+        } else {
+            Kind::FollowedOnce
+        };
+        let low_rank = match grouping.removal {
+            Removal::Frequencies => None,
+            Removal::LowRank(low_rank) => Some(low_rank),
+        };
         let step = settings.step;
         let frames = 2 * settings.frames + 1;
-        let has_basic = settings.basic.is_some();
+        let has_basic = grouping.weakens_by_basic();
         Self {
             step,
             rounds: SIZE.div_ceil(step),
@@ -208,15 +244,16 @@ fn pixel(at: vec2<i32>) -> f32 {{
             ))
             .source("plane")
             .number("scale"),
-            near: Window::new(step, 1, settings.range, false),
-            followed: Window::new(step, settings.followed, settings.followed_range, true),
-            merge: merge(frames, settings.followed),
-            rows: rows(step, frames),
+            near: Window::new(step, 1, settings.range, Kind::Near),
+            followed: Window::new(step, settings.followed, settings.followed_range, followed),
+            merge: merge(frames, search.joining),
+            rows: rows(step, frames, low_rank.is_none()),
             columns: lines("y", false),
             weights: weights(waves, has_basic),
             filter: filter(waves, has_basic),
             columns_back: lines("y", true),
             rows_back: lines("x", true),
+            low_rank: low_rank.map(LowRankShaders::new),
             first_sum: sum(settings, false),
             sum: sum(settings, true),
             split: GpuShader::new(
@@ -270,6 +307,10 @@ fn pixel(at: vec2<i32>) -> f32 {
             },
             noisy,
             weights: work.scratch(blocks[0], blocks[1]),
+            low_rank: self
+                .low_rank
+                .is_some()
+                .then(|| LowRankScratch::new(work, blocks)),
             sums: [0, 1].map(|_| work.vector_scratch(size.width, size.height * self.frames)),
         }
     }
@@ -362,6 +403,47 @@ fn pixel(at: vec2<i32>) -> f32 {
         scratch: &Scratch,
     ) {
         let places = &scratch.places[number];
+        if let (Some(shaders), Some(low_rank)) = (&self.low_rank, &scratch.low_rank) {
+            let [cleaned, numbers] = &scratch.noisy;
+            let pass = GpuPass::new(&self.rows, numbers).read(places);
+            let pass = filtered.noisy.iter().fold(pass, GpuPass::read);
+            work.run(round.add_to(pass).number(scale).number(filtered.middle));
+            let limit = low_rank::limit(filtered.sigma);
+            let numbers = Numbers {
+                blocks: numbers,
+                middle: filtered.middle,
+            };
+            shaders.run(work, low_rank, numbers, limit, [cleaned, &scratch.weights]);
+        } else {
+            self.weaken(work, round, filtered, scale, scratch, places);
+        }
+        let one = &scratch.noisy[0];
+        let shader = if number == 0 {
+            &self.first_sum
+        } else {
+            &self.sum
+        };
+        let mut pass = GpuPass::new(shader, &scratch.sums[number % 2])
+            .read(places)
+            .read(one)
+            .read(&scratch.weights);
+        if number > 0 {
+            pass = pass.read(&scratch.sums[(number + 1) % 2]);
+        }
+        work.run(round.add_to(pass).number((round.end[1] + SIZE) as f32));
+    }
+
+    /// Removes the noise of the groups at `places` by their frequencies. The cleaned blocks are in
+    /// the first of the scratch pictures.
+    fn weaken(
+        &self,
+        work: &mut GpuWork,
+        round: &Round,
+        filtered: &Filtered,
+        scale: f32,
+        scratch: &Scratch,
+        places: &GpuPicture,
+    ) {
         let mut forward = |planes: &[GpuPicture], numbers: &[GpuPicture; 2]| {
             let pass = GpuPass::new(&self.rows, &numbers[0]).read(places);
             let pass = planes.iter().fold(pass, GpuPass::read);
@@ -390,19 +472,6 @@ fn pixel(at: vec2<i32>) -> f32 {
         work.run(pass.table(&self.waves));
         let pass = GpuPass::new(&self.rows_back, one).read(other);
         work.run(pass.table(&self.waves));
-        let shader = if number == 0 {
-            &self.first_sum
-        } else {
-            &self.sum
-        };
-        let mut pass = GpuPass::new(shader, &scratch.sums[number % 2])
-            .read(places)
-            .read(one)
-            .read(&scratch.weights);
-        if number > 0 {
-            pass = pass.read(&scratch.sums[(number + 1) % 2]);
-        }
-        work.run(round.add_to(pass).number((round.end[1] + SIZE) as f32));
     }
 }
 
@@ -459,28 +528,45 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
 
 /// Sorts the best 8 of all places that were compared. A sample has two of them, each as its
 /// place and how much it differs.
-fn best(places: usize, range: usize, is_followed: bool) -> GpuShader {
+fn best(places: usize, range: usize, kind: Kind) -> GpuShader {
+    let is_followed = kind != Kind::Near;
     let middle = if is_followed {
         "unpacked(last(vec2(at.x / 4 * 4 + window / 2, at.y))[window % 2 * 2])"
     } else {
         "vec2(0, 0)"
+    };
+    let known = if kind == Kind::FollowedOnce {
+        "
+    for (var i = 0; i < window; i++) {
+        let far = abs(place - middle(at, i));
+        if max(far.x, far.y) <= RANGE { return true; }
+    }"
+    } else {
+        ""
     };
     let text = format!(
         "{PACKED}{BEST}
 const RANGE = {range};
 const SIDE = 2 * RANGE + 1;
 const WIDTH = {};
+fn middle(at: vec2<i32>, window: i32) -> vec2<i32> {{
+    return {middle};
+}}
+fn is_known(place: vec2<i32>, at: vec2<i32>, window: i32) -> bool {{{known}
+    return false;
+}}
 fn pixel(at: vec2<i32>) -> vec4<f32> {{
     clear(f32(OWN));
     for (var window = 0; window < {places}; window++) {{
-        let first = {middle} - RANGE;
+        let first = middle(at, window) - RANGE;
         let corner = vec2(at.x / 4 * WIDTH, (at.y * {places} + window) * SIDE);
         for (var y = 0; y < SIDE; y++) {{
             for (var x = 0; x < WIDTH; x++) {{
                 let four = differences(corner + vec2(x, y));
                 if !any(four < vec4(worst[7])) {{ continue; }}
                 for (var i = 0; i < 4; i++) {{
-                    insert(four[i], packed(first + vec2(x * 4 + i, y)));
+                    let place = first + vec2(x * 4 + i, y);
+                    if !is_known(place, at, window) {{ insert(four[i], packed(place)); }}
                 }}
             }}
         }}
@@ -498,9 +584,9 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
     shader
 }
 
-/// Puts the best 8 of the own frame and the followed ones of the others together. A sample
+/// Puts the best 8 of the own frame and the best `joining` of each other one together. A sample
 /// has the places of four.
-fn merge(frames: usize, followed: usize) -> GpuShader {
+fn merge(frames: usize, joining: usize) -> GpuShader {
     use std::fmt::Write;
 
     let own = frames / 2;
@@ -509,7 +595,7 @@ fn merge(frames: usize, followed: usize) -> GpuShader {
         .chain((0..own).rev())
         .chain(own + 1..frames);
     for frame in order {
-        let count = if frame == own { 8 } else { followed };
+        let count = if frame == own { 8 } else { joining };
         write!(
             inserts,
             "
@@ -541,9 +627,9 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
     })
 }
 
-/// Reads a row of four blocks of a group and transforms it. The first four blocks of a group
-/// are above the others.
-fn rows(step: usize, frames: usize) -> GpuShader {
+/// Reads a row of four blocks of a group. It is transformed, or `middle` is taken from it. The
+/// first four blocks of a group are above the others.
+fn rows(step: usize, frames: usize, is_transformed: bool) -> GpuShader {
     use std::fmt::Write;
 
     let mut cases = String::new();
@@ -554,6 +640,16 @@ fn rows(step: usize, frames: usize) -> GpuShader {
         )
         .expect("a string takes all text");
     }
+    let (columns, wave, middle) = if is_transformed {
+        let wave = format!("waves(cell.x * {SIZE} + x) * ");
+        (format!("0; x < {SIZE}"), wave, "")
+    } else {
+        (
+            "cell.x; x <= cell.x".to_owned(),
+            String::new(),
+            " - middle()",
+        )
+    };
     let text = format!(
         "{PACKED}{}
 fn plane(frame: i32, at: vec2<i32>) -> f32 {{
@@ -570,15 +666,15 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
     for (var i = 0; i < 4; i++) {{ spots[i] = own + unpacked(codes[i]); }}
     let frames = vec4<i32>(codes) / FRAME;
     var sum = vec4<f32>(0.0);
-    for (var x = 0; x < {SIZE}; x++) {{
-        sum += waves(cell.x * {SIZE} + x) * vec4(
+    for (var x = {columns}; x++) {{
+        sum += {wave}vec4(
             plane(frames.x, spots[0] + vec2(x, 0)),
             plane(frames.y, spots[1] + vec2(x, 0)),
             plane(frames.z, spots[2] + vec2(x, 0)),
             plane(frames.w, spots[3] + vec2(x, 0))
         );
     }}
-    return sum * scale();
+    return sum * scale(){middle};
 }}
 ",
         begin(step),
@@ -589,7 +685,12 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
     let shader = (0..frames).fold(shader, |shader, frame| {
         shader.source(&format!("plane{frame}"))
     });
-    placed(shader).number("scale").table("waves")
+    let shader = placed(shader).number("scale");
+    if is_transformed {
+        shader.table("waves")
+    } else {
+        shader.number("middle")
+    }
 }
 
 /// Transforms blocks in one direction, `x` or `y`.

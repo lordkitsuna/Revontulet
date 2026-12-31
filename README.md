@@ -14,7 +14,7 @@ change masks, and make samples by any formula. `plugins/nl-means` is a denoiser,
 banding, `plugins/edges` finds edges and removes those between blocks,
 `plugins/descale` undoes an enlargement, `plugins/colour` changes colours, maps
 tones and has Retinex, `plugins/fields` deinterlaces and undoes telecine,
-`plugins/frequency` removes noise by its frequencies, `plugins/motion` finds motion,
+`plugins/frequency` removes noise by its frequencies or by what blocks share, `plugins/motion` finds motion,
 removes noise and blurs along it and makes frames in between, and `plugins/doubling` enlarges
 and deinterlaces along edges with SangNom, nnedi3, EEDI2 and EEDI3. `plugins/quality` measures
 how much a clip differs from another, with SSIMULACRA2, Butteraugli and XPSNR. `plugins/networks`

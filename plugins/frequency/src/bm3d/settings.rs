@@ -6,10 +6,8 @@ use revontulet_api::Error;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 
-use super::added_up;
-use super::groups;
-
-pub(crate) const NAME: &str = "bm3d";
+use super::grouping::Grouping;
+use super::grouping::Removal;
 
 /// Rows and columns of a block.
 pub(crate) const SIZE: usize = 8;
@@ -61,17 +59,18 @@ impl Default for Bm3dSettings {
 }
 
 impl Bm3dSettings {
-    fn check(&self, clip: &Clip) -> Result<()> {
+    /// `name` is that of the filter to check them for, and `least_range` the least it can have.
+    pub(crate) fn check(&self, name: &'static str, clip: &Clip, least_range: usize) -> Result<()> {
         let invalid = |argument, reason| {
             Err(Error::InvalidArgument {
-                filter: NAME,
+                filter: name,
                 argument,
                 reason,
             })
         };
         for (argument, value, least, most) in [
             ("step", self.step, 1, SIZE),
-            ("range", self.range, 1, 16),
+            ("range", self.range, least_range, 16),
             ("frames", self.frames, 0, 4),
             ("followed", self.followed, 1, 8),
             ("followed_range", self.followed_range, 1, 8),
@@ -120,8 +119,10 @@ impl Bm3dSettings {
 }
 
 pub(crate) fn bm3d(clip: Clip, settings: &Bm3dSettings) -> Result<Clip> {
-    clip.info().validate()?;
-    settings.check(&clip)?;
-    let groups = groups::groups(clip.clone(), settings)?;
-    Ok(added_up::added_up(clip, groups, settings))
+    let grouping = Grouping {
+        name: "bm3d",
+        settings: settings.clone(),
+        removal: Removal::Frequencies,
+    };
+    grouping.filter(clip)
 }

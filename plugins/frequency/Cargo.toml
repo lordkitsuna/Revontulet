@@ -1,6 +1,6 @@
 [package]
 name = "revontulet-frequency"
-description = "Removing noise by its frequencies, as a plugin for Revontulet"
+description = "Removing noise by its frequencies or by what blocks share, as a plugin for Revontulet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
