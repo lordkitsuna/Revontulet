@@ -1539,6 +1539,8 @@ video, the others to one.
 | `soothe` | vs-jetpack | makes a sharpened clip calmer, by comparing frames |
 | `darken_lines` | `fast_line_darken` of vs-jetpack | makes lines of drawings darker, and thinner if you like |
 | `deblock_qed` | vs-jetpack | removes the edges of 8x8 blocks, and what they left inside the blocks |
+| `vinverse` | vs-jetpack | removes what is left of combing |
+| `even_out_fades` | `FixInterlacedFades` of vs-jetpack | repairs fades in which every second row is brighter |
 | `in_linear_light` | `LinearLight` of vs-jetpack | uses any filter on values proportional to light |
 | `good_resize` | `good_resize` of soifunc | resizes with methods that suit each part |
 | `filter_along_motion` | `MCDenoise` of soifunc | lets any filter that looks at frames in a row follow motion |
@@ -1680,6 +1682,19 @@ Differences on purpose:
   that is infinite or no number spoils the inside of that block too.
   With generated 1080p, it takes 2.1 ms per frame on the Radeon and 6.3 ms on the Arc, and a single
   `deblock` 1.1 and 2.7 ms.
+- `vinverse` and `even_out_fades` equal vs-jetpack's in floats, on pictures of 96x64 with combing and
+  with a fade (2026-12-31): to 0.001 of a step. `vinverse` repeats the last row at the top and bottom,
+  where the original mirrors, so three rows there differ. `sharpness` is `contra_str`,
+  `kept_if_unlike` is `scl` and `most_change` is `amnt`, which always counts here: floats never
+  change by more than 255 steps. Other blurs cannot be chosen, and `planes` is missing. Where two
+  changes are equally large but point to different sides, rounding can decide in the original.
+- `even_out_fades` takes any format, and the original only floats. Whole numbers are rounded, so fields
+  can stay one step apart, which shows in a dark fade: convert to 16 bits or floats before.
+  `AVERAGE` is `Average` and `MATCH` is `Nearer`. `colour` is 255 times `color`, plus 128 for U and V.
+  A whole picture as the colour of the fade is missing, and so is `planes`. A sample that is infinite
+  or no number spoils its whole frame.
+- With generated 1080p, `vinverse` takes 0.9 ms per frame on the Radeon and 3.6 ms on the Arc, and
+  `even_out_fades` 1.3 and 4.6 ms.
 - `contrasharpen` and `contrasharpen_dehaloed` repeat the last sample at the edges of the picture, where
   the originals mirror it. Away from there, floats differ from them by less than 0.001 of a step.
   They change the brightness alone or all of RGB. Other limits (`mode`) and sharpeners (`sharp`)

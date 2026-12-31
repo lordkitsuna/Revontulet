@@ -22,6 +22,7 @@ use crate::DeringSettings;
 use crate::DetailMaskSettings;
 use crate::EdgeCleanerSettings;
 use crate::EdgeLinesSettings;
+use crate::FadeStrength;
 use crate::FineDehalo2Settings;
 use crate::FineDehaloSettings;
 use crate::FineSharpSettings;
@@ -35,6 +36,7 @@ use crate::RingingMaskSettings;
 use crate::SootheSettings;
 use crate::TextureMaskSettings;
 use crate::VineDehaloSettings;
+use crate::VinverseSettings;
 use crate::YahrSettings;
 use crate::along_motion;
 use crate::based_aa;
@@ -48,6 +50,7 @@ use crate::darken_lines;
 use crate::deblock_qed;
 use crate::dehalo;
 use crate::edge_lines;
+use crate::fades;
 use crate::fine_sharp;
 use crate::guided_filter;
 use crate::linear_light;
@@ -59,6 +62,7 @@ use crate::qtgmc::Work;
 use crate::remove_banding;
 use crate::scene_starts;
 use crate::soothe;
+use crate::vinverse;
 
 /// Adds filters that are put together from others to [`Clip`].
 pub trait ScriptsExt: Sized {
@@ -478,6 +482,30 @@ pub trait ScriptsExt: Sized {
     /// first.
     fn deblock_qed(self, settings: &DeblockQedSettings) -> Result<Clip>;
 
+    /// Repairs fades to or from one colour that were made after telecine, so that every second row of
+    /// a frame is brighter. Use it after putting the frames together again, and only on the frames
+    /// of a fade: it can damage others. `colour` is a number from 0 to 255 for each plane, whatever
+    /// the format. Black is `[16.0, 128.0, 128.0]` for whole numbers in limited range,
+    /// `[0.0, 128.0, 128.0]` for those in full range and for floats, and `[0.0; 3]` for RGB.
+    ///
+    /// The steps from frame to frame stay uneven. Close to the end of a fade, where little is left of
+    /// the picture, some combing can stay, most of all in 8 bits, and noise can become bright dots.
+    /// [`FadeStrength::Nearer`] avoids the dots.
+    ///
+    /// What the frames state about their fields does not matter here, and is kept.
+    ///
+    /// # Errors
+    /// If a part of `colour` is not from 0 to 255.
+    fn even_out_fades(self, colour: [f32; 3], strength: FadeStrength) -> Result<Clip>;
+
+    /// Removes what is left of combing after deinterlacing or putting frames together again, and
+    /// brings back some of the detail that this costs. All of the picture gets softer from row to row,
+    /// so use it only where there is combing.
+    ///
+    /// # Errors
+    /// If a setting is out of its range. When rendering, if a frame is interlaced.
+    fn vinverse(self, settings: &VinverseSettings) -> Result<Clip>;
+
     /// Sharpens fine detail more than strong edges, and then takes back a part, so that halos stay
     /// weaker. Hard edges still get some. For clean pictures: noise gets sharper too. Only the brightness changes, or all of RGB.
     ///
@@ -741,6 +769,14 @@ impl ScriptsExt for Clip {
 
     fn deblock_qed(self, settings: &DeblockQedSettings) -> Result<Clip> {
         deblock_qed::deblock_qed(self, settings)
+    }
+
+    fn even_out_fades(self, colour: [f32; 3], strength: FadeStrength) -> Result<Clip> {
+        fades::even_out_fades(self, colour, strength)
+    }
+
+    fn vinverse(self, settings: &VinverseSettings) -> Result<Clip> {
+        vinverse::vinverse(self, settings)
     }
 
     fn fine_sharp(self, settings: &FineSharpSettings) -> Result<Clip> {
