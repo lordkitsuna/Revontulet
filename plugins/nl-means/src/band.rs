@@ -3,10 +3,13 @@
 use std::ops::Range;
 
 use crate::NlMeansSettings;
+use crate::Weights;
 
 /// One plane of one frame.
 pub(crate) struct Source<'frame, T> {
     pub rows: Vec<&'frame [T]>,
+    /// The same plane of the guide, if there is one. Patches are compared there.
+    pub guide: Option<Vec<&'frame [T]>>,
     /// Whether this is the frame being denoised.
     pub is_current: bool,
 }
@@ -40,11 +43,20 @@ impl Rows {
     }
 }
 
-/// One divided by the summed squared difference from which on two patches no
-/// longer count as alike.
+/// One divided by the summed squared difference at which two patches differ by
+/// the strength.
 pub(crate) fn scale(settings: &NlMeansSettings, strength: f32) -> f32 {
     let side = 2.0 * f32::from(settings.patch) + 1.0;
     1.0 / (strength * strength * side * side)
+}
+
+/// What each sample itself counts at least, in proportion to an equal patch. Bell curves never
+/// quite reach 0, and without this the samples around would win where nothing is alike.
+pub(crate) fn least_own_weight(weights: Weights) -> f32 {
+    match weights {
+        Weights::Compact => 0.0,
+        Weights::Gaussian => f32::EPSILON,
+    }
 }
 
 /// Buffers for one band, used again for the next.
@@ -53,10 +65,14 @@ pub(crate) struct Band {
     patch: usize,
     /// See [`scale`].
     scale: f32,
+    kind: Weights,
     /// The current frame's samples, with `margin` more on every side.
     current: Rows,
     /// The same for the frame being compared.
     other: Rows,
+    /// The same for the guides of both, if there are any.
+    current_guide: Option<Rows>,
+    other_guide: Option<Rows>,
     /// Squared differences, summed across a patch, for the latest rows.
     /// Row `n` is at `n` modulo the count.
     differences: Rows,
@@ -71,7 +87,12 @@ pub(crate) struct Band {
 impl Band {
     /// `strength` is in numbers of the sample format, and `width` that of the
     /// plane.
-    pub(crate) fn new(settings: &NlMeansSettings, strength: f32, width: usize) -> Self {
+    pub(crate) fn new(
+        settings: &NlMeansSettings,
+        strength: f32,
+        width: usize,
+        is_guided: bool,
+    ) -> Self {
         let search = usize::from(settings.search);
         let patch = usize::from(settings.patch);
         let padded = width + 2 * (search + patch);
@@ -79,8 +100,11 @@ impl Band {
             search,
             patch,
             scale: scale(settings, strength),
+            kind: settings.weights,
             current: Rows::new(padded),
             other: Rows::new(padded),
+            current_guide: is_guided.then(|| Rows::new(padded)),
+            other_guide: is_guided.then(|| Rows::new(padded)),
             differences: Rows::new(width),
             squares: vec![0.0; width + 2 * patch],
             sums: vec![0.0; width],
@@ -101,12 +125,18 @@ impl Band {
             load(&mut self.current, &source.rows, &rows, margin, |sample| {
                 sample
             });
+            if let (Some(to), Some(guide)) = (&mut self.current_guide, &source.guide) {
+                load(to, guide, &rows, margin, |sample| sample);
+            }
         }
         for made in [&mut self.total, &mut self.weights, &mut self.largest] {
             made.reset(rows.len());
         }
         for source in sources {
             load(&mut self.other, &source.rows, &rows, margin, finite);
+            if let (Some(to), Some(guide)) = (&mut self.other_guide, &source.guide) {
+                load(to, guide, &rows, margin, finite);
+            }
             for down in 0..=2 * self.search {
                 for across in 0..=2 * self.search {
                     let is_itself = down == self.search && across == self.search;
@@ -131,8 +161,10 @@ impl Band {
         let side = 2 * patch + 1;
         self.differences.reset(side);
         for y in 0..count + 2 * patch {
-            let current = &self.current.row(y + search)[search..];
-            let other = &self.other.row(y + down)[across..];
+            let current_rows = self.current_guide.as_ref().unwrap_or(&self.current);
+            let other_rows = self.other_guide.as_ref().unwrap_or(&self.other);
+            let current = &current_rows.row(y + search)[search..];
+            let other = &other_rows.row(y + down)[across..];
             for ((square, a), b) in self.squares.iter_mut().zip(current).zip(other) {
                 *square = (a - b) * (a - b);
             }
@@ -162,17 +194,21 @@ impl Band {
             }
         }
         let samples = &self.other.row(row + self.patch + down)[self.patch + across..];
-        let total = self.total.row_mut(row).iter_mut();
-        let weights = self.weights.row_mut(row).iter_mut();
-        let largest = self.largest.row_mut(row).iter_mut();
-        let made = total.zip(weights).zip(largest);
-        for ((((total, weights), largest), sum), sample) in made.zip(&self.sums).zip(samples) {
-            // From 1 for equal patches down to 0 at the chosen strength.
-            let likeness = (1.0 - sum * self.scale).max(0.0);
-            let weight = likeness * likeness;
-            *total += weight * sample;
-            *weights += weight;
-            *largest = largest.max(weight);
+        let sums = Sums {
+            total: self.total.row_mut(row),
+            weights: self.weights.row_mut(row),
+            largest: self.largest.row_mut(row),
+        };
+        // From 1 for equal patches down to 0. The larger of 0 and what is not a number is 0.
+        let differences = self.sums.iter().map(|sum| sum * self.scale);
+        match self.kind {
+            Weights::Compact => sums.add(samples, differences, |difference| {
+                let likeness = (1.0 - difference).max(0.0);
+                likeness * likeness
+            }),
+            Weights::Gaussian => sums.add(samples, differences, |difference| {
+                (-difference).exp().max(0.0)
+            }),
         }
     }
 
@@ -180,12 +216,14 @@ impl Band {
     /// Compared with itself it would always win.
     fn finish(&mut self, count: usize) {
         let margin = self.search + self.patch;
+        let least = least_own_weight(self.kind);
         for y in 0..count {
             let samples = &self.current.row(y + margin)[margin..];
             let weights = self.weights.row(y).iter().zip(self.largest.row(y));
             let total = self.total.row_mut(y).iter_mut();
             for ((total, sample), (weights, largest)) in total.zip(samples).zip(weights) {
-                *total = match *largest > 0.0 {
+                let largest = largest.max(least);
+                *total = match largest > 0.0 {
                     true => (*total + largest * sample) / (weights + largest),
                     false => *sample,
                 };
@@ -194,10 +232,40 @@ impl Band {
     }
 }
 
+/// One row of what is summed up, as in [`Band`].
+struct Sums<'band> {
+    total: &'band mut [f32],
+    weights: &'band mut [f32],
+    largest: &'band mut [f32],
+}
+
+impl Sums<'_> {
+    fn add(
+        self,
+        samples: &[f32],
+        differences: impl Iterator<Item = f32>,
+        weigh: impl Fn(f32) -> f32,
+    ) {
+        let made = self.total.iter_mut().zip(self.weights).zip(self.largest);
+        for ((((total, weights), largest), difference), sample) in
+            made.zip(differences).zip(samples)
+        {
+            // In the guide, the patch around such a sample may be like the other.
+            let is_known = *sample < UNLIKE_ANY;
+            let weight = if is_known { weigh(difference) } else { 0.0 };
+            *total += weight * sample;
+            *weights += weight;
+            *largest = largest.max(weight);
+        }
+    }
+}
+
+/// Stands for infinity and what is not a number.
+const UNLIKE_ANY: f32 = 1e15;
+
 /// Keeps infinity and what is not a number out of the sums, where they would
 /// spread even at weight 0. No patch is like one with this value.
 fn finite(sample: f32) -> f32 {
-    const UNLIKE_ANY: f32 = 1e15;
     if sample.is_finite() {
         sample
     } else {

@@ -13,6 +13,8 @@ use revontulet_api::GpuWork;
 use revontulet_api::PlaneSize;
 
 use crate::NlMeansSettings;
+use crate::Weights;
+use crate::band;
 
 /// How many shifts one picture has room for.
 const PER_PICTURE: usize = 4;
@@ -78,11 +80,14 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {
 }
 
 fn add(sums: ptr<function, vec4<f32>>, differences: vec4<f32>, samples: vec4<f32>, first: f32) {
-    // From 1 for equal patches down to 0 at the chosen strength. The comparison
-    // is also false for what is not a number.
-    let likeness = 1.0 - differences * scale();
+    // From 1 for equal patches down to 0. The comparison is also false for what
+    // is not a number.
+    let likeness = LIKENESS;
     let is_used = vec4(0.0, 1.0, 2.0, 3.0) + first < vec4(count());
-    let weights = select(vec4(0.0), likeness * likeness, (likeness > vec4(0.0)) & is_used);
+    // In the guide, the patch around a sample that `finite` replaced may be like
+    // the other.
+    let counts = (likeness > vec4(0.0)) & is_used & (samples < vec4(1e15));
+    let weights = select(vec4(0.0), WEIGHT, counts);
     let largest = max(max(weights.x, weights.y), max(weights.z, weights.w));
     let before = *sums;
     *sums = vec4(
@@ -99,8 +104,9 @@ const FINISH: &str = "
 fn pixel(at: vec2<i32>) -> f32 {
     let sums = sums(at);
     let sample = current(at);
-    if sums.z > 0.0 {
-        return (sums.x + sums.z * sample) / (sums.y + sums.z);
+    let own = max(sums.z, LEAST);
+    if own > 0.0 {
+        return (sums.x + own * sample) / (sums.y + own);
     }
     return sample;
 }
@@ -122,6 +128,13 @@ pub(crate) struct Shaders {
     shifts_in_other: Vec<Shifts>,
 }
 
+/// A plane of a frame.
+pub(crate) struct Plane {
+    pub samples: GpuPicture,
+    /// Where patches are compared: the plane itself, or that of the guide.
+    pub patches: GpuPicture,
+}
+
 /// Up to [`SHIFTS`] shifts that are worked on together.
 struct Shifts {
     count: usize,
@@ -135,8 +148,14 @@ impl Shaders {
         let compare = |text: &str| {
             GpuShader::new(format!("const PATCH = {patch};\n{COMMON}{text}")).table("shifts")
         };
+        let (likeness, weight) = match settings.weights {
+            Weights::Compact => ("1.0 - differences * scale()", "likeness * likeness"),
+            Weights::Gaussian => ("exp(-differences * scale())", "likeness"),
+        };
+        let least = format!("{:e}", band::least_own_weight(settings.weights));
         let down = |start: &str| {
-            compare(&DOWN.replace("START", start))
+            let text = DOWN.replace("START", start).replace("LIKENESS", likeness);
+            compare(&text.replace("WEIGHT", weight))
                 .source("other")
                 .vector_source("low_sums")
                 .vector_source("high_sums")
@@ -151,7 +170,7 @@ impl Shaders {
                 .number("first"),
             down_first: down("vec4(0.0)"),
             down: down("before(at)").vector_source("before"),
-            finish: GpuShader::new(FINISH)
+            finish: GpuShader::new(FINISH.replace("LEAST", &least))
                 .source("current")
                 .vector_source("sums"),
             copy: GpuShader::new(COPY).source("current"),
@@ -169,8 +188,8 @@ impl Shaders {
     pub(crate) fn denoise(
         &self,
         work: &mut GpuWork,
-        current: &GpuPicture,
-        others: &[GpuPicture],
+        current: &Plane,
+        others: &[Plane],
         output: &GpuPicture,
         size: PlaneSize,
         scale: f32,
@@ -194,8 +213,8 @@ impl Shaders {
             for (number, across) in across.iter().enumerate() {
                 work.run(
                     GpuPass::new(&self.across, across)
-                        .read(current)
-                        .read(other)
+                        .read(&current.patches)
+                        .read(&other.patches)
                         .number((PER_PICTURE * number) as f32)
                         .table(&shifts.table),
                 );
@@ -205,7 +224,7 @@ impl Shaders {
             } else {
                 &self.down_first
             };
-            let mut pass = GpuPass::new(shader, &spare).read(other);
+            let mut pass = GpuPass::new(shader, &spare).read(&other.samples);
             for across in &across {
                 pass = pass.read(across);
             }
@@ -221,9 +240,12 @@ impl Shaders {
             sums = Some(std::mem::replace(&mut spare, next));
         }
         match sums {
-            Some(sums) => work.run(GpuPass::new(&self.finish, output).read(current).read(&sums)),
+            Some(sums) => {
+                let pass = GpuPass::new(&self.finish, output).read(&current.samples);
+                work.run(pass.read(&sums));
+            }
             // There is nothing to compare with.
-            None => self.copy(work, current, output),
+            None => self.copy(work, &current.samples, output),
         }
     }
 }

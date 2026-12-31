@@ -860,6 +860,26 @@ number or infinite spoils its whole block, as in the original.
 FFT3DFilter is not ported. Its licence is version 2 of the GPL alone, which does not go
 together with version 3. `dfttest` does the same kind of work.
 
+## Non-local means
+
+`plugins/nl-means` has `nl_means`, and `nl_means_guided`, which compares patches in another clip.
+It was written from the paper. Tests hold it to vszip's `NLMeans`, which is after KNLMeansCL, in
+floats to a thousandth of a step of 8-bit video. Their settings in ours:
+
+| `NLMeans` | Here |
+|---|---|
+| `h` | `strength`, and `chroma_strength` for U and V |
+| `d`, `a`, `s` | `frames`, `search`, `patch` |
+| `rclip` | the guide |
+| `wmode` 0, their default | `Weights::Gaussian` |
+| `wmode` 2 | `Weights::Compact`, our default |
+
+Differences on purpose:
+
+- `wmode` 1 and 3 and `wref` are missing. `frames` goes up to 8 and `search` up to 16.
+- Each plane is compared on its own. `channels` can also compare several together.
+- At the edges of the picture the last samples repeat. The original has black there.
+
 ## The quality plugin
 
 `plugins/quality` measures how much each frame differs from that of another clip, as eyes

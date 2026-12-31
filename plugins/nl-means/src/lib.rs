@@ -24,3 +24,4 @@ mod shaders;
 
 pub use nl_means::NlMeansExt;
 pub use settings::NlMeansSettings;
+pub use settings::Weights;

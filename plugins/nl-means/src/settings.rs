@@ -3,6 +3,20 @@
 use revontulet_api::Error;
 use revontulet_api::Result;
 
+/// How much a patch counts that differs from the one it is compared with. Both count fully when
+/// they are equal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Weights {
+    /// Less and less up to the strength, and from there on not at all.
+    #[default]
+    Compact,
+    /// By a bell curve, as in the paper and by default in KNLMeansCL. At the strength it is
+    /// 37 %, and beyond that it still counts a little. The same strength removes more noise
+    /// than with `Compact`, and more detail.
+    Gaussian,
+}
+
 /// How to denoise. The time taken grows with the number of samples compared:
 /// `(2 * frames + 1) * (2 * search + 1)²`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,6 +35,8 @@ pub struct NlMeansSettings {
     pub search: u8,
     /// Size of a patch on each side of its middle, up to 8.
     pub patch: u8,
+    /// How much patches count that are not quite alike.
+    pub weights: Weights,
 }
 
 impl Default for NlMeansSettings {
@@ -31,6 +47,7 @@ impl Default for NlMeansSettings {
             frames: 1,
             search: 2,
             patch: 3,
+            weights: Weights::Compact,
         }
     }
 }
