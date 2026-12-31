@@ -7,6 +7,7 @@ use revontulet_api::Result;
 use crate::BasedAaSettings;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
+use crate::DetailMaskSettings;
 use crate::EdgeCleanerSettings;
 use crate::EdgeLinesSettings;
 use crate::FineDehaloSettings;
@@ -163,6 +164,25 @@ pub trait ScriptsExt: Sized {
     /// # Errors
     /// If a setting is out of range. When rendering, if a frame is interlaced.
     fn remove_banding(self, settings: &RemoveBandingSettings) -> Result<Clip>;
+
+    /// White where there is texture or an edge, and black where it is flat, in grey. For keeping
+    /// detail while noise is removed: `merge` the clip before that over the result with this mask.
+    ///
+    /// The defaults also find the steps of banding in 8-bit video, and would bring them back. Before
+    /// [`remove_banding`](Self::remove_banding), use [`DetailEdges::Prewitt`](crate::DetailEdges::Prewitt) or an `edge_strength`
+    /// above 15, or [`multi_detail_mask`](Self::multi_detail_mask).
+    ///
+    /// # Errors
+    /// If the clip is RGB or a setting is out of range. When rendering, if a frame is interlaced.
+    fn detail_mask(self, settings: &DetailMaskSettings) -> Result<Clip>;
+
+    /// White on lines and next to them, but not on faint texture, in grey. `threshold`
+    /// goes from 0 to 255, and 3.825 is usual. Lines have to be about 8 times as high, in steps of
+    /// 8-bit video. Above 31.5, only black beside white is found.
+    ///
+    /// # Errors
+    /// The same as for [`detail_mask`](Self::detail_mask).
+    fn multi_detail_mask(self, threshold: f32) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -228,5 +248,13 @@ impl ScriptsExt for Clip {
 
     fn remove_banding(self, settings: &RemoveBandingSettings) -> Result<Clip> {
         remove_banding::remove_banding(self, settings)
+    }
+
+    fn detail_mask(self, settings: &DetailMaskSettings) -> Result<Clip> {
+        masks::detail_mask(self, settings)
+    }
+
+    fn multi_detail_mask(self, threshold: f32) -> Result<Clip> {
+        masks::multi_detail_mask(self, threshold)
     }
 }

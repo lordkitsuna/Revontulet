@@ -35,6 +35,8 @@ pub use edge_lines::EdgeLine;
 pub use edge_lines::EdgeLinesSettings;
 pub use guided_filter::GuidedEdges;
 pub use guided_filter::GuidedFilterSettings;
+pub use masks::DetailEdges;
+pub use masks::DetailMaskSettings;
 pub use overlay::OverlaySettings;
 pub use qtgmc::BackBlend;
 pub use qtgmc::Lossless;

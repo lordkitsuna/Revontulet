@@ -1,12 +1,18 @@
-//! Pictures that are white where something is, for `merge`. After kagefunc (MIT, kageru).
+//! Pictures that are white where something is, for `merge`. After kagefunc (MIT, kageru) and
+//! vs-jetpack (MIT).
 
 mod dark_edges;
 mod descale;
+mod detail;
 mod steps;
 mod subtitles;
 
 pub(crate) use dark_edges::dark_edge_mask;
 pub(crate) use descale::descale_mask;
+pub use detail::DetailEdges;
+pub use detail::DetailMaskSettings;
+pub(crate) use detail::detail_mask;
+pub(crate) use detail::multi_detail_mask;
 pub(crate) use steps::followed;
 pub(crate) use steps::inflated;
 pub(crate) use subtitles::fading_subtitle_mask;

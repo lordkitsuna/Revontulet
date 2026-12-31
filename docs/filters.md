@@ -1039,6 +1039,8 @@ originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` a
 | `fading_subtitle_mask` | `hardsubmask_fades` of kagefunc | the same for any colour, and while they fade |
 | `descale_mask` | `mask_descale` of kagefunc | finds what was not enlarged with the rest |
 | `dark_edge_mask` | `retinex_edgemask` of kagefunc | edges, also in dark scenes |
+| `detail_mask` | vs-jetpack | finds texture and edges |
+| `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
 
 Differences on purpose:
 
@@ -1050,6 +1052,14 @@ Differences on purpose:
   not to their end on the CPU. A larger filled area stays open in the middle.
 - `overlay` needs even sizes where U and V have half the columns or rows.
 - `least` of `fading_subtitle_mask` is in steps of 8-bit video: 5000 is 20 here.
+- `detail_mask` without `blur`, and `multi_detail_mask`, equal the originals from 4 samples inside the
+  picture on (2026-12-31). With `blur` that is a few samples further, and in floats some spots differ
+  where a sample is right at a threshold.
+- Their thresholds are in steps of 8-bit video: 0.025 is 6.375 here, which the original rounds to 6 in
+  8 bits. In whole numbers it also takes strengths above 255 for 255. Only the operators of Kirsch and
+  Prewitt can be chosen, and U and V have no mask.
+- The defaults of `detail_mask` find the steps of 8-bit banding too, as in the original. To keep
+  detail from debanding, use `Prewitt` or an `edge_strength` above 15, or `multi_detail_mask`.
 - `threshold` of `descale_mask` is too: 0.05 is 13 here. It gives the mask alone. `merge` puts it to
   use.
 - At the edges of the picture the last samples repeat, where the originals mirror them.
