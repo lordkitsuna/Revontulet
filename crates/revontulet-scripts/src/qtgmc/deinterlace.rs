@@ -10,6 +10,8 @@ use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::Read;
 use revontulet_motion::DegrainSettings;
+use revontulet_motion::MaskKind;
+use revontulet_motion::MaskSettings;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
 
@@ -24,6 +26,7 @@ use super::settings::SharpenLimit;
 use super::settings::SourceMatch;
 use super::sharpen;
 use super::shimmer;
+use crate::missing_frames;
 
 /// How alike the errors of frames in a row are taken to be, from 0 to 1.
 const SIMILARITY: f32 = 0.5;
@@ -58,8 +61,37 @@ fn correction(frames: usize) -> f32 {
     1.0 / (middle + SIMILARITY * (1.0 - middle))
 }
 
+/// What the frames are like, and so where the frames without smoothing come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Work {
+    /// They hold two fields, and each field becomes a frame.
+    Deinterlace(FieldOrder),
+    /// Each was made of one field, and not well. The rows of the other one are made anew.
+    Repair(FieldOrder),
+    /// They are full frames that shimmer. No row is better than another.
+    RemoveShimmer,
+}
+
+impl Work {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Deinterlace(_) => "qtgmc",
+            Self::Repair(_) => "repair_deinterlaced",
+            Self::RemoveShimmer => "remove_shimmer",
+        }
+    }
+
+    fn order(self) -> Option<FieldOrder> {
+        match self {
+            Self::Deinterlace(order) | Self::Repair(order) => Some(order),
+            Self::RemoveShimmer => None,
+        }
+    }
+}
+
 struct Deinterlacer<'settings> {
-    order: FieldOrder,
+    /// `None` if frames have no rows of their own.
+    order: Option<FieldOrder>,
     settings: &'settings QtgmcSettings,
     /// `None` if no step needs it.
     motion: Option<Motion>,
@@ -67,41 +99,101 @@ struct Deinterlacer<'settings> {
     noise: Option<Clip>,
 }
 
-pub(crate) fn qtgmc(clip: Clip, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {
-    settings.validate()?;
-    if !matches!(order, FieldOrder::TopFirst | FieldOrder::BottomFirst) {
+pub(crate) fn qtgmc(clip: Clip, work: Work, settings: &QtgmcSettings) -> Result<Clip> {
+    let name = work.name();
+    settings.validate(name)?;
+    missing_frames::refuse_rgb(name, &clip)?;
+    if let Some(order) = work.order()
+        && !matches!(order, FieldOrder::TopFirst | FieldOrder::BottomFirst)
+    {
         let reason = format!("it is {order:?}, but has to be `TopFirst` or `BottomFirst`");
-        return Err(settings::invalid("order", reason));
+        return Err(settings::invalid(name, "order", reason));
     }
-    let source = clip.set_field_order(order);
+    match work {
+        Work::Deinterlace(order) => processed(clip.set_field_order(order), work, settings),
+        Work::Repair(_) => {
+            let clip = clip.set_field_order(FieldOrder::Progressive);
+            let count = clip.info().frame_count;
+            // Two frames give the fields of one, so there has to be an even number.
+            let even = if count % 2 == 1 {
+                // The one before the last shows the same field as one after it would.
+                let after = count.saturating_sub(2);
+                clip.clone().splice([clip.clone().trim(after..=after)?])?
+            } else {
+                clip.clone()
+            };
+            let made = processed(even, work, settings)?.trim(..count)?;
+            // The frames keep what those of the source state, such as their times.
+            clip.calculate([made], &PlaneFormulas::all(Formula::clip(1)))
+        }
+        Work::RemoveShimmer => processed(clip, work, settings),
+    }
+}
+
+fn processed(source: Clip, work: Work, settings: &QtgmcSettings) -> Result<Clip> {
     let limit_frames = match settings.limit() {
         SharpenLimit::OverTime => settings.limit_radius,
         SharpenLimit::Off | SharpenLimit::Around => 0,
     };
     let noise_frames = settings.noise.as_ref().map_or(0, QtgmcNoise::motion_frames);
-    let frames = [settings.smooth_frames, settings.final_frames, noise_frames];
+    let masks = matches!(work, Work::Repair(_)) && settings.repair_difference > 0.0;
+    let frames = [
+        settings.smooth_frames,
+        settings.final_frames,
+        noise_frames,
+        usize::from(masks),
+    ];
     let frames = frames.into_iter().fold(limit_frames, usize::max);
-    let draft = search::draft(&noise::doubled(&source, order)?, order)?;
+    let draft = match work {
+        Work::Deinterlace(order) => search::draft(&noise::doubled(&source, order)?, order)?,
+        Work::Repair(_) | Work::RemoveShimmer => source.clone(),
+    };
     let motion = match frames {
         0 => None,
-        frames => Some(search::motion(draft.clone(), settings.range, frames)?),
+        frames => {
+            let searched = match work {
+                Work::Repair(_) => search::without_combs(draft.clone())?,
+                Work::Deinterlace(_) | Work::RemoveShimmer => draft.clone(),
+            };
+            Some(search::motion(searched, settings.range, frames)?)
+        }
     };
     let (mut source, mut noise) = (source, None);
     if let Some(settings) = &settings.noise {
         let motion = motion.as_ref();
         let cleaned = noise::cleaned(&draft, motion, settings)?;
         if settings.cleans_source {
-            let fields = own_rows::interlaced(cleaned.clone(), order)?;
+            let cleaned = match work {
+                Work::Deinterlace(order) => own_rows::interlaced(cleaned.clone(), order)?,
+                Work::Repair(_) | Work::RemoveShimmer => cleaned.clone(),
+            };
             // The frames keep what those of the source state, such as their times.
-            source = source.calculate([fields], &PlaneFormulas::all(Formula::clip(1)))?;
+            source = source.calculate([cleaned], &PlaneFormulas::all(Formula::clip(1)))?;
         }
         if settings.is_given_back() {
-            noise = Some(noise::found(draft, cleaned, order, motion, settings)?);
+            let own = noise::difference(draft, cleaned)?;
+            let all = match work {
+                Work::Deinterlace(order) => noise::in_all_rows(own, order, settings)?,
+                Work::Repair(_) | Work::RemoveShimmer => own,
+            };
+            noise = Some(noise::steadied(all, motion, settings)?);
         }
     }
-    let bobbed = bob(source.clone(), order, settings)?;
+    let bobbed = match work {
+        Work::Deinterlace(order) => bob(source.clone(), order, settings)?,
+        Work::Repair(order) => {
+            let frames = source;
+            source = own_rows::interlaced(frames.clone(), order)?;
+            let bobbed = bob(source.clone(), order, settings)?;
+            match &motion {
+                Some(motion) if masks => repaired(frames, bobbed, motion, settings)?,
+                _ => bobbed,
+            }
+        }
+        Work::RemoveShimmer => source.clone(),
+    };
     let deinterlacer = Deinterlacer {
-        order,
+        order: work.order(),
         settings,
         motion,
         noise,
@@ -119,6 +211,29 @@ fn bob(clip: Clip, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> 
     clip.nnedi3(&interpolation)
 }
 
+/// Takes `bobbed` where `frames` differ from the next one along the motion, or from the one before
+/// if the next one is of another scene or not there. The original leaves those as they are.
+/// Elsewhere they are good as they are.
+fn repaired(frames: Clip, bobbed: Clip, motion: &Motion, settings: &QtgmcSettings) -> Result<Clip> {
+    let mut mask = MaskSettings::default();
+    mask.kind = MaskKind::Difference(settings.repair_difference);
+    mask.offset = 1;
+    let to_next = frames.clone().motion_mask(motion, &mask)?;
+    mask.offset = -1;
+    // All of a frame that is a scene of its own is filled in.
+    mask.other_scene = 1.0;
+    let to_last = frames.clone().motion_mask(motion, &mask)?;
+    let mut end = MaskSettings::default();
+    end.kind = MaskKind::OtherScene;
+    end.offset = 1;
+    let end = frames.clone().motion_mask(motion, &end)?;
+    let choice = Formula::clip(2)
+        .is_above(0.0)
+        .choose(Formula::clip(1), Formula::clip(0));
+    let mask = to_next.calculate([to_last, end], &PlaneFormulas::all(choice))?;
+    frames.merge(bobbed, mask)
+}
+
 impl Deinterlacer<'_> {
     fn run(&self, source: &Clip, bobbed: Clip) -> Result<Clip> {
         let settings = self.settings;
@@ -126,8 +241,11 @@ impl Deinterlacer<'_> {
         if settings.source_match != SourceMatch::Off {
             made = self.matched(source, made)?;
         }
-        if settings.lossless == Lossless::BeforeSharpening && settings.smooth_frames > 0 {
-            made = self.lossless(made, &bobbed)?;
+        if let Some(order) = self.order
+            && settings.lossless == Lossless::BeforeSharpening
+            && settings.smooth_frames > 0
+        {
+            made = lossless(made, &bobbed, order)?;
         }
         made = sharpen::sharpened(made, &bobbed, self.motion.as_ref(), settings)?;
         let part = |part: fn(&QtgmcNoise) -> f32| settings.noise.as_ref().map_or(0.0, part);
@@ -148,19 +266,24 @@ impl Deinterlacer<'_> {
         // Otherwise the rows of the source are still there.
         let is_changed =
             settings.smooth_frames > 0 || settings.final_frames > 0 || settings.thinning > 0.0;
-        if settings.lossless == Lossless::AtTheEnd && is_changed {
-            made = self.lossless(made, &bobbed)?;
+        let order = self
+            .order
+            .filter(|_| settings.lossless == Lossless::AtTheEnd);
+        if let Some(order) = order
+            && is_changed
+        {
+            made = lossless(made, &bobbed, order)?;
         }
         let noisy = noise::with_noise(made.clone(), noise, part(|noise| noise.part_at_the_end))?;
         let is_cleaned = settings
             .noise
             .as_ref()
             .is_some_and(|noise| noise.cleans_source);
-        if settings.lossless == Lossless::AtTheEnd && !is_cleaned {
+        match order {
             // These rows still have all their noise.
-            return own_rows::with_own(noisy, &made, self.order);
+            Some(order) if !is_cleaned => own_rows::with_own(noisy, &made, order),
+            _ => Ok(noisy),
         }
-        Ok(noisy)
     }
 
     fn binomial_mean(&self, clip: Clip, frames: usize) -> Result<Clip> {
@@ -174,17 +297,28 @@ impl Deinterlacer<'_> {
         clip.degrain(motion, &mean)
     }
 
-    fn lossless(&self, made: Clip, bobbed: &Clip) -> Result<Clip> {
-        let woven = own_rows::with_own(made, bobbed, self.order)?;
-        own_rows::without_combs(woven, self.order)
+    /// Frames like those of the source.
+    fn as_source(&self, clip: Clip) -> Result<Clip> {
+        match self.order {
+            Some(order) => own_rows::interlaced(clip, order),
+            None => Ok(clip),
+        }
+    }
+
+    /// Full frames from those like the source's.
+    fn bobbed(&self, clip: Clip) -> Result<Clip> {
+        match self.order {
+            Some(order) => bob(clip, order, self.settings),
+            None => Ok(clip),
+        }
     }
 
     /// `made` is the first mean. Changes the source by what that lost, and begins anew.
     fn matched(&self, source: &Clip, made: Clip) -> Result<Clip> {
         let frames = self.settings.smooth_frames;
-        let fields = own_rows::interlaced(made, self.order)?;
+        let fields = self.as_source(made)?;
         let adjusted = corrected(source.clone(), fields, frames)?;
-        let bobbed = bob(adjusted, self.order, self.settings)?;
+        let bobbed = self.bobbed(adjusted)?;
         let matched = self.binomial_mean(bobbed, frames)?;
         if self.settings.source_match == SourceMatch::Once {
             return Ok(matched);
@@ -194,10 +328,10 @@ impl Deinterlacer<'_> {
         let sharp = &own + (&own - soft / 16.0) * ENHANCEMENT;
         let sharp = matched.calculate([], &PlaneFormulas::all(sharp))?;
 
-        let fields = own_rows::interlaced(sharp.clone(), self.order)?;
+        let fields = self.as_source(sharp.clone())?;
         let missing = PlaneFormulas::all(Formula::clip(0) - Formula::clip(1) + 128.0);
         let missing = source.clone().calculate([fields], &missing)?;
-        let missing = bob(missing, self.order, self.settings)?;
+        let missing = self.bobbed(missing)?;
         let mut found = self.binomial_mean(missing.clone(), REFINED_FRAMES)?;
         if self.settings.source_match == SourceMatch::ThreeTimes {
             let adjusted = corrected(missing, found, REFINED_FRAMES)?;
@@ -206,6 +340,11 @@ impl Deinterlacer<'_> {
         let sum = Formula::clip(0) + Formula::clip(1) - 128.0;
         sharp.calculate([found], &PlaneFormulas::all(sum))
     }
+}
+
+fn lossless(made: Clip, bobbed: &Clip, order: FieldOrder) -> Result<Clip> {
+    let woven = own_rows::with_own(made, bobbed, order)?;
+    own_rows::without_combs(woven, order)
 }
 
 /// `clip` with more of what a mean over so many frames has lost.
@@ -254,7 +393,7 @@ mod tests {
         search.frames = 2;
         let settings = QtgmcSettings::default();
         let deinterlacer = Deinterlacer {
-            order: FieldOrder::TopFirst,
+            order: Some(FieldOrder::TopFirst),
             settings: &settings,
             motion: Some(clip.clone().find_motion(&search)?),
             noise: None,

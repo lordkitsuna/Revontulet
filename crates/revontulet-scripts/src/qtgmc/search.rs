@@ -73,6 +73,11 @@ pub(super) fn draft(bobbed: &Clip, order: FieldOrder) -> Result<Clip> {
     bobbed.clone().calculate([], &PlaneFormulas::all(formula))
 }
 
+/// Blurs combs away that a bad deinterlacer has left.
+pub(super) fn without_combs(clip: Clip) -> Result<Clip> {
+    clip.blur(Blur::None, Blur::Binomial(1))
+}
+
 fn soft(draft: Clip, range: ColourRange) -> Result<Clip> {
     let smooth = shimmer::only_thin(mean_over_time(&draft)?, &draft)?;
     let blurred = smooth

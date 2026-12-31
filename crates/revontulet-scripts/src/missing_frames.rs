@@ -95,7 +95,7 @@ pub(crate) fn replace_repeated(clip: Clip, settings: &ReplaceRepeatedSettings) -
     clip.pick_by(made, choice)
 }
 
-fn refuse_rgb(name: &'static str, clip: &Clip) -> Result<()> {
+pub(crate) fn refuse_rgb(name: &'static str, clip: &Clip) -> Result<()> {
     if clip.info().layout == PlaneLayout::Rgb {
         return Err(Error::UnsupportedLayout {
             filter: name,

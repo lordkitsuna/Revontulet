@@ -9,7 +9,9 @@ use revontulet_doubling::Prescreen;
 use revontulet_doubling::Window;
 use revontulet_frequency::DfttestSettings;
 
-/// How [`qtgmc`](crate::ScriptsExt::qtgmc) works. The defaults suit most video.
+/// How [`qtgmc`](crate::ScriptsExt::qtgmc),
+/// [`repair_deinterlaced`](crate::ScriptsExt::repair_deinterlaced) and
+/// [`remove_shimmer`](crate::ScriptsExt::remove_shimmer) work. The defaults suit most video.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct QtgmcSettings {
@@ -59,6 +61,13 @@ pub struct QtgmcSettings {
     pub final_frames: usize,
     /// The `strength` of that mean. 128 by default, for 256 in the original.
     pub final_strength: f32,
+    /// Only for [`repair_deinterlaced`](crate::ScriptsExt::repair_deinterlaced): how much a frame
+    /// has to differ from the next one (the one before, at the end of a scene), along the motion, for the rows that are filled in to take
+    /// the place of its own completely. Below that they are mixed. In the measure of
+    /// [`MaskKind::Difference`](revontulet_motion::MaskKind::Difference), 0 or from
+    /// 0.001 to 16384. 0 always takes the filled in ones. 80 by default, which does about what 10
+    /// does in the original.
+    pub repair_difference: f32,
 }
 
 /// How to find noise before the means along the motion, to give a part of it back or to go on
@@ -74,7 +83,8 @@ pub struct QtgmcNoise {
     /// Whether all else is made from the source without its noise. Off by default: then the noise
     /// is only looked for to give it back.
     pub cleans_source: bool,
-    /// Where the noise of the missing rows comes from.
+    /// Where the noise of the missing rows comes from. Only for [`qtgmc`](crate::ScriptsExt::qtgmc),
+    /// as full frames have noise in all rows.
     pub rows: NoiseRows,
     /// Whether to mix the noise with that of the next frame, so it flickers less. On by default.
     pub is_steady: bool,
@@ -134,7 +144,7 @@ impl QtgmcNoise {
         denoiser.max(usize::from(self.is_steady && self.is_given_back()))
     }
 
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, name: &'static str) -> Result<()> {
         let parts = [
             ("noise.part_before_last_mean", self.part_before_last_mean),
             ("noise.part_at_the_end", self.part_at_the_end),
@@ -142,12 +152,12 @@ impl QtgmcNoise {
         for (argument, found) in parts {
             if !(0.0..=2.0).contains(&found) {
                 let reason = format!("it is {found}, but must be from 0 to 2");
-                return Err(invalid(argument, reason));
+                return Err(invalid(name, argument, reason));
             }
         }
         if !self.cleans_source && !self.is_given_back() {
             let reason = "it would do nothing: give a part back, or set `cleans_source`";
-            return Err(invalid("noise", reason.to_owned()));
+            return Err(invalid(name, "noise", reason.to_owned()));
         }
         Ok(())
     }
@@ -240,6 +250,7 @@ impl Default for QtgmcSettings {
             limit_margin: 0.0,
             final_frames: 1,
             final_strength: 128.0,
+            repair_difference: 80.0,
         }
     }
 }
@@ -247,21 +258,20 @@ impl Default for QtgmcSettings {
 /// 64 samples cannot differ by more.
 const MOST_STRENGTH: f32 = 16_384.0;
 
-pub(super) const NAME: &str = "qtgmc";
-
-pub(super) fn invalid(argument: &'static str, reason: String) -> Error {
+pub(super) fn invalid(name: &'static str, argument: &'static str, reason: String) -> Error {
     Error::InvalidArgument {
-        filter: NAME,
+        filter: name,
         argument,
         reason,
     }
 }
 
 impl QtgmcSettings {
-    pub(super) fn validate(&self) -> Result<()> {
+    /// `name` is the function that was called.
+    pub(super) fn validate(&self, name: &'static str) -> Result<()> {
         if self.range == ColourRange::Unspecified {
             let reason = "it has to be `Limited` or `Full`".to_owned();
-            return Err(invalid("range", reason));
+            return Err(invalid(name, "range", reason));
         }
         let frames = [
             ("smooth_frames", self.smooth_frames, 0),
@@ -271,7 +281,7 @@ impl QtgmcSettings {
         for (argument, found, least) in frames {
             if !(least..=3).contains(&found) {
                 let reason = format!("it is {found}, but must be from {least} to 3");
-                return Err(invalid(argument, reason));
+                return Err(invalid(name, argument, reason));
             }
         }
         let numbers = [
@@ -285,19 +295,28 @@ impl QtgmcSettings {
             ("limit_margin", self.limit_margin, 255.0),
             ("smooth_strength", self.smooth_strength, MOST_STRENGTH),
             ("final_strength", self.final_strength, MOST_STRENGTH),
+            ("repair_difference", self.repair_difference, MOST_STRENGTH),
         ];
         for (argument, found, most) in numbers {
             if !(0.0..=most).contains(&found) {
                 let reason = format!("it is {found}, but must be from 0 to {most}");
-                return Err(invalid(argument, reason));
+                return Err(invalid(name, argument, reason));
             }
         }
+        // The mask cannot tell less.
+        if self.repair_difference > 0.0 && self.repair_difference < 0.001 {
+            let reason = format!(
+                "it is {}, but must be 0 or from 0.001",
+                self.repair_difference
+            );
+            return Err(invalid(name, "repair_difference", reason));
+        }
         if let Some(noise) = &self.noise {
-            noise.validate()?;
+            noise.validate(name)?;
         }
         if self.source_match != SourceMatch::Off && self.smooth_frames == 0 {
             let reason = "it needs `smooth_frames` above 0".to_owned();
-            return Err(invalid("source_match", reason));
+            return Err(invalid(name, "source_match", reason));
         }
         Ok(())
     }

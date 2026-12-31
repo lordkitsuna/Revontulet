@@ -46,6 +46,7 @@ use crate::masks;
 use crate::missing_frames;
 use crate::overlay;
 use crate::qtgmc;
+use crate::qtgmc::Work;
 use crate::remove_banding;
 use crate::scene_starts;
 
@@ -110,6 +111,28 @@ pub trait ScriptsExt: Sized {
     /// If `order` is neither `TopFirst` nor `BottomFirst`, the clip is RGB, its height does not
     /// fit two fields, or a setting is out of range.
     fn qtgmc(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip>;
+
+    /// Repairs video that was deinterlaced badly, with a frame for each field. Every frame is
+    /// taken to show one field, the first one that of `order`, and the next one the other. The
+    /// rows of the other field are filled in anew where the frame differs from the next one, and
+    /// then the steps are those of [`qtgmc`](Self::qtgmc). There are as many frames as before.
+    /// `rows` of the noise does nothing.
+    ///
+    /// With the wrong `order` it throws away the good rows. Try both.
+    ///
+    /// # Errors
+    /// The same as for [`qtgmc`](Self::qtgmc).
+    fn repair_deinterlaced(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip>;
+
+    /// Removes shimmer from full frames: thin horizontal lines and edges that flicker, as bad
+    /// deinterlacing or shrinking leaves them. The steps are those of [`qtgmc`](Self::qtgmc)
+    /// without filling in rows. So `interpolation`, `lossless` and `rows` of the noise do
+    /// nothing.
+    ///
+    /// # Errors
+    /// If the clip is RGB, or a setting is out of range. When rendering, if a frame is
+    /// interlaced.
+    fn remove_shimmer(self, settings: &QtgmcSettings) -> Result<Clip>;
 
     /// Fades into `next` over the last `frames` frames of this clip and the first of `next`,
     /// which then play at the same time. 0 plays one after the other.
@@ -524,7 +547,15 @@ impl ScriptsExt for Clip {
     }
 
     fn qtgmc(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {
-        qtgmc::qtgmc(self, order, settings)
+        qtgmc::qtgmc(self, Work::Deinterlace(order), settings)
+    }
+
+    fn repair_deinterlaced(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {
+        qtgmc::qtgmc(self, Work::Repair(order), settings)
+    }
+
+    fn remove_shimmer(self, settings: &QtgmcSettings) -> Result<Clip> {
+        qtgmc::qtgmc(self, Work::RemoveShimmer, settings)
     }
 
     fn crossfade(self, next: Clip, frames: usize) -> Result<Clip> {

@@ -28,7 +28,7 @@ licence file but without email addresses.
 | checkmate | `remove_dot_crawl` | Copyright (c) 2013 Victor Efimov |
 | vszip | `eedi3`, `limit_change`, `remove_dot_crawl`, `remove_mosquito_noise`, `clahe`, `wnnm`, `comb_mask`, `compress_blocks` | Copyright (c) 2024 Julek |
 | zsmooth | `interquartile_mean`, `smart_median`, `degrain_median`, `temporal_repair`, `remove_colour_noise`, `smooth_colours_over_time` | Copyright (c) 2024 Austin Dworaczyk Wiltshire |
-| vs-jetpack | `qtgmc`, `dehalo_alpha`, `fine_dehalo`, `fine_dehalo2`, `vine_dehalo`, `dering`, `edge_cleaner`, `yahr`, `based_aa`, `guided_filter`, `remove_banding`, `detail_mask`, `multi_detail_mask`, `ringing_mask`, `texture_mask`, `bright_text_mask`, `contrasharpen`, `contrasharpen_dehaloed`, `in_linear_light` | Copyright (c) 2020 - 2025 Jaded-Encoding-Thaumaturgy |
+| vs-jetpack | `qtgmc`, `repair_deinterlaced`, `remove_shimmer`, `dehalo_alpha`, `fine_dehalo`, `fine_dehalo2`, `vine_dehalo`, `dering`, `edge_cleaner`, `yahr`, `based_aa`, `guided_filter`, `remove_banding`, `detail_mask`, `multi_detail_mask`, `ringing_mask`, `texture_mask`, `bright_text_mask`, `contrasharpen`, `contrasharpen_dehaloed`, `in_linear_light` | Copyright (c) 2020 - 2025 Jaded-Encoding-Thaumaturgy |
 | soifunc | `replace_repeated`, `undo_decimation`, `filter_along_motion`, `good_resize` | Copyright (c) 2022 Josh Holmer |
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

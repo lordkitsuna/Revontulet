@@ -1233,6 +1233,37 @@ when matched twice.
 A Radeon RX 6800 XT without other work took 43 to 47 ms, of which nnedi3 needed 14, and 72 to 75 ms
 matched twice.
 
+### Repairing what another deinterlacer did
+
+`repair_deinterlaced` is for video that was deinterlaced badly, with a frame for each field. It
+takes one field from each frame, as those rows are often untouched, and fills in the others anew.
+Where a frame hardly differs from the next one along the motion, it stays as it is
+(`repair_difference`). `remove_shimmer` is for full frames whose fields are no longer known. It
+does the steps of QTGMC without filling in rows, so it cannot make bad rows good.
+
+On 2026-12-31 both were measured on the ten pieces of film from above, made interlaced and then
+full frames again in three ways: with each row twice, on a cubic curve, and with nnedi3. The
+original was measured on the same frames, with 1000 for `thscd1` as above. These are the means
+over four frames of each:
+
+| Clip | SSIMULACRA2 | Butteraugli, 3-norm | XPSNR in dB | PSNR in dB |
+|---|---|---|---|---|
+| Each row twice | 46.7 | 4.08 | 37.4 | 34.2 |
+| `repair_deinterlaced` | 68.5 | 2.11 | 41.6 | 39.3 |
+| The original's `repair` | 67.3 | 2.29 | 41.3 | 39.0 |
+| Cubic curve | 66.5 | 2.11 | 41.5 | 39.1 |
+| `repair_deinterlaced` | 68.7 | 2.09 | 41.7 | 39.4 |
+| The original's `repair` | 67.5 | 2.27 | 41.4 | 39.1 |
+| `remove_shimmer` | 68.7 | 2.03 | 41.7 | 39.3 |
+| The original's `deshimmer` | 67.6 | 2.22 | 41.4 | 39.0 |
+| nnedi3 | 67.0 | 2.18 | 41.7 | 39.5 |
+| `remove_shimmer` | 68.5 | 2.09 | 41.8 | 39.4 |
+| The original's `deshimmer` | 67.6 | 2.27 | 41.4 | 39.1 |
+| `qtgmc` from the fields | 68.5 | 2.10 | 41.7 | 39.4 |
+
+On each row twice, `remove_shimmer` only got to 48.6 (the original's `deshimmer`: 45.3). As
+above, these numbers do not show how much less a clip shimmers.
+
 Differences from the original, on purpose:
 
 - `smooth_strength` and `final_strength` are half of the original's numbers by default. That
@@ -1242,8 +1273,12 @@ Differences from the original, on purpose:
   nnedi3 made.
 - The motion search is that of the motion plugin with its own `smoothness`.
 - Whether whole numbers use the full range is a setting, `range`. The original asks the frames.
-- The masks for `repair` and `deshimmer`, and the motion blur are missing. Clips for the motion
-  search cannot be given either.
+- `repair_deinterlaced` also takes an odd number of frames. The last frame of a scene is compared
+  with the one before it. The original never fills in rows there. `repair_difference` is about 8 times
+  the original's `ml`: 16 times as for `motion_mask`, and half of that for the reason above. The
+  other settings of that mask are missing.
+- The motion blur is missing, as `motion_blur` of the motion plugin does that afterwards. Clips
+  for the motion search cannot be given.
 - Only `dfttest` can look for noise (`func`), and `func_comp_args` and `stabilize_comp_args` are
   missing. New noise depends on two rows above and two below. In the original it is one row on one
   side. `noise` gives a part back by default, and is refused if it gives none back and does not

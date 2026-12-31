@@ -49,28 +49,22 @@ pub(super) fn cleaned(draft: &Clip, motion: Option<&Motion>, noise: &QtgmcNoise)
     }
 }
 
-/// The noise of all rows of each frame.
-pub(super) fn found(
-    draft: Clip,
-    cleaned: Clip,
-    order: FieldOrder,
-    motion: Option<&Motion>,
-    settings: &QtgmcNoise,
-) -> Result<Clip> {
+/// The noise that `cleaned` lacks.
+pub(super) fn difference(draft: Clip, cleaned: Clip) -> Result<Clip> {
     let difference = Formula::clip(0) - Formula::clip(1) + 128.0;
-    let own = draft.calculate([cleaned], &PlaneFormulas::all(difference))?;
-    let noise = match settings.rows {
-        NoiseRows::Generated => generated(own, order)?,
+    draft.calculate([cleaned], &PlaneFormulas::all(difference))
+}
+
+/// The noise of all rows of each frame, from that of its own ones.
+pub(super) fn in_all_rows(own: Clip, order: FieldOrder, settings: &QtgmcNoise) -> Result<Clip> {
+    match settings.rows {
+        NoiseRows::Generated => generated(own, order),
         NoiseRows::FromNextField => {
             let next = Formula::from(Read::clip(0).later(1));
             let woven = own_rows::is_own(order).choose(Formula::clip(0), next);
-            own.calculate([], &PlaneFormulas::all(woven))?
+            own.calculate([], &PlaneFormulas::all(woven))
         }
-        NoiseRows::Interpolated => search::draft(&own, order)?,
-    };
-    match motion {
-        Some(motion) if settings.is_steady => steadied(noise, motion),
-        _ => Ok(noise),
+        NoiseRows::Interpolated => search::draft(&own, order),
     }
 }
 
@@ -103,8 +97,16 @@ fn generated(own: Clip, order: FieldOrder) -> Result<Clip> {
     own.calculate([smallest, largest, grain], &PlaneFormulas::all(formula))
 }
 
-/// Mixes noise with that of the next frame, moved along, so it changes less over time.
-fn steadied(noise: Clip, motion: &Motion) -> Result<Clip> {
+/// Mixes noise with that of the next frame, moved along, so it changes less over time. Only if
+/// the settings say so.
+pub(super) fn steadied(
+    noise: Clip,
+    motion: Option<&Motion>,
+    settings: &QtgmcNoise,
+) -> Result<Clip> {
+    let Some(motion) = motion.filter(|_| settings.is_steady) else {
+        return Ok(noise);
+    };
     let mut next = CompensateSettings::default();
     next.offset = 1;
     let next = noise.clone().compensate(motion, &next)?;
@@ -153,13 +155,8 @@ mod tests {
             let is_own = (y + n + first) % 2 == 0;
             if is_own { uneven(n, y) } else { 128.0 }
         });
-        found(
-            draft,
-            painted::rows(2, |_, _| 128.0),
-            order,
-            None,
-            &settings,
-        )
+        let own = difference(draft, painted::rows(2, |_, _| 128.0))?;
+        in_all_rows(own, order, &settings)
     }
 
     #[test]
@@ -227,7 +224,7 @@ mod tests {
         let motion = still.find_motion(&revontulet_motion::SearchSettings::default())?;
         for [own, next] in [[120.0, 132.0], [126.0, 140.0]] {
             let noise = painted::rows(3, move |n, _| if n == 0 { own } else { next });
-            let steady = steadied(noise, &motion)?;
+            let steady = steadied(noise, Some(&motion), &QtgmcNoise::default())?;
             // pi / (sqrt(pi^2 + 4) + 2)
             let stronger = if own == 120.0 { own } else { next };
             let mean = (own + next) / 2.0;

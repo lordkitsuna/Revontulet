@@ -16,6 +16,8 @@ use revontulet_doubling::Rows;
 use revontulet_doubling::Window;
 use revontulet_fields::FieldsExt;
 use revontulet_filters::FiltersExt;
+use revontulet_filters::Formula;
+use revontulet_filters::PlaneFormulas;
 use revontulet_filters::Shape;
 use revontulet_scripts::BackBlend;
 use revontulet_scripts::Lossless;
@@ -540,6 +542,299 @@ fn lossless_before_sharpening_is_closer_to_the_source() {
     assert!(after < 0.97 * before, "{after}, {before} without");
 }
 
+/// Every row of the first field twice in the first frame, and so on: the worst deinterlacer.
+fn doubled_rows(clip: Clip, order: FieldOrder) -> Clip {
+    let first = if order == FieldOrder::TopFirst { 0 } else { 1 };
+    let info = clip.info().clone();
+    let sources: Vec<Frame> = (0..info.frame_count).map(|n| render(&clip, n)).collect();
+    let is_float = info.sample == SampleFormat::F32;
+    let properties = sources[0].properties().clone();
+    revontulet_testkit::painted_clip(info, properties, move |at| {
+        let row = at.y / 2 * 2 + (at.frame + first) % 2;
+        if is_float {
+            sources[at.frame]
+                .rows::<f32>(at.plane)
+                .expect("floats")
+                .nth(row)
+                .expect("a row")[at.x]
+        } else {
+            f32::from(
+                sources[at.frame]
+                    .rows::<u8>(at.plane)
+                    .expect("8 bits")
+                    .nth(row)
+                    .expect("a row")[at.x],
+            )
+        }
+    })
+}
+
+#[test]
+fn bad_deinterlacing_is_repaired() {
+    for (order, wrong) in [
+        (FieldOrder::TopFirst, FieldOrder::BottomFirst),
+        (FieldOrder::BottomFirst, FieldOrder::TopFirst),
+    ] {
+        // An odd number of frames, whose last one has no partner.
+        // Faster, the search mistakes the doubled rows of such fine lines for motion.
+        let truth = clip(SampleFormat::U8, PlaneLayout::Yuv420, 9, 0.5);
+        let bad = doubled_rows(truth.clone(), order);
+        // Many such clips still state that they are interlaced.
+        let source = bad.clone().set_field_order(FieldOrder::TopFirst);
+        let repaired = |order| {
+            let made = source.clone().repair_deinterlaced(order, &settings(|_| ()));
+            made.expect("valid settings")
+        };
+        let made = repaired(order);
+        assert_eq!(made.info(), truth.info(), "it stays the same kind of clip");
+        for n in [0, 4, 5, 8] {
+            let expected = render(&truth, n);
+            let found = render(&made, n);
+            let [before, after, wrong] =
+                [&bad, &made, &repaired(wrong)].map(|clip| distance(&render(clip, n), &expected));
+            assert!(
+                after < 0.65 * before,
+                "{order:?}, frame {n}: {after}, {before} before"
+            );
+            // The last frame has too little around it to tell.
+            assert!(
+                n == 8 || wrong > 1.3 * after,
+                "{order:?}, frame {n}: {after}, but {wrong} with the wrong order"
+            );
+            let properties = found.properties();
+            assert_eq!(
+                properties.duration,
+                Some(Rational::new(1, 50)),
+                "its time stays"
+            );
+            assert_eq!(
+                properties.field_order,
+                FieldOrder::Progressive,
+                "full frames"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_single_frame_is_repaired() {
+    let order = FieldOrder::TopFirst;
+    let truth = clip(SampleFormat::U8, PlaneLayout::Yuv420, 1, 1.0);
+    let bad = doubled_rows(truth, order);
+    let made = bad.repair_deinterlaced(order, &settings(|_| ()));
+    let made = made.expect("valid settings");
+    assert_eq!(made.info().frame_count, 1, "as many frames as before");
+    render(&made, 0);
+}
+
+/// Frames from different fields have combs against each other, which must not look like motion.
+#[test]
+fn a_still_picture_is_repaired() {
+    let order = FieldOrder::TopFirst;
+    let truth = clip(SampleFormat::U8, PlaneLayout::Grey, 8, 0.0);
+    let bad = doubled_rows(truth.clone(), order);
+    let made = bad.clone().repair_deinterlaced(order, &settings(|_| ()));
+    let made = made.expect("valid settings");
+    let [before, after] = [&bad, &made].map(|clip| distance(&render(clip, 4), &render(&truth, 4)));
+    assert!(after < 0.6 * before, "{after}, {before} before");
+}
+
+#[test]
+fn matching_brings_full_frames_closer_to_the_source() {
+    let source = grainy(8);
+    let far = |change: Change| {
+        let made = source.clone().remove_shimmer(&settings(change));
+        let made = made.expect("valid settings");
+        distance(&render(&made, 4), &render(&source, 4))
+    };
+    let without = far(|settings| settings.sharpness = Some(0.0));
+    let once = far(|settings| settings.source_match = SourceMatch::Once);
+    let twice = far(|settings| settings.source_match = SourceMatch::Twice);
+    // Grain that is new in each frame only comes back in part.
+    assert!(once < 0.99 * without, "{once}, {without} without");
+    assert!(twice < 0.98 * once, "{twice}, {once} the first time");
+}
+
+/// Without any mean, only the mask chooses between the frames and the rows that are filled in.
+#[test]
+fn only_what_differs_is_filled_in_anew() {
+    let order = FieldOrder::BottomFirst;
+    let only_mask: Change = |settings| {
+        settings.smooth_frames = 0;
+        settings.final_frames = 0;
+    };
+    let check = |source: &Clip, n: usize, difference: f32, expected: &Clip| {
+        let mut settings = settings(only_mask);
+        settings.repair_difference = difference;
+        let made = source.clone().repair_deinterlaced(order, &settings);
+        let made = render(&made.expect("valid settings"), n);
+        let mut properties = render(source, n).properties().clone();
+        properties.field_order = FieldOrder::Progressive;
+        assert_eq!(
+            made.properties(),
+            &properties,
+            "a frame states what it did before"
+        );
+        let found = distance(&made, &render(expected, n));
+        assert!(
+            found == 0.0,
+            "frame {n}, {difference}: {found} from what it should be"
+        );
+    };
+    let still = clip(SampleFormat::U8, PlaneLayout::Grey, 6, 0.0);
+    let filled = bobbed(interlaced(still.clone(), order), order);
+    assert!(
+        distance(&render(&still, 3), &render(&filled, 3)) > 0.05,
+        "it tells them apart"
+    );
+    check(&still, 3, 80.0, &still);
+    check(&still, 3, 0.0, &filled);
+    // The last frame does not differ from the one before.
+    check(&still, 5, 80.0, &still);
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, WIDTH, HEIGHT);
+    let info = ClipInfo::try_new(shape, 6).expect("a valid clip");
+    let changing =
+        revontulet_testkit::painted_clip(info.clone(), FrameProperties::default(), |at| {
+            let step = if at.frame < 4 { 0.0 } else { 3.0 };
+            (100.0 + 60.0 * lines(at, 0.0) + step).round()
+        });
+    // Only the next frame differs, by 3 steps in each sample.
+    check(
+        &changing,
+        3,
+        80.0,
+        &bobbed(interlaced(changing.clone(), order), order),
+    );
+    // A frame that is a scene of its own, with nothing to compare it with.
+    let alone = revontulet_testkit::painted_clip(info, FrameProperties::default(), |at| {
+        let part = lines(at, 0.0) * 60.0;
+        (if at.frame == 3 {
+            30.0 + part
+        } else {
+            230.0 - part
+        })
+        .round()
+    });
+    check(
+        &alone,
+        3,
+        80.0,
+        &bobbed(interlaced(alone.clone(), order), order),
+    );
+}
+
+/// The last frame of a scene has no next one to tell what is wrong with it.
+#[test]
+fn the_ends_of_scenes_are_repaired() {
+    let order = FieldOrder::TopFirst;
+    let scene = || clip(SampleFormat::U8, PlaneLayout::Grey, 6, 0.5);
+    let dark = Formula::clip(0) * 0.4;
+    let dark = scene().calculate([], &PlaneFormulas::all(dark));
+    let truth = scene().splice([dark.expect("a valid formula")]);
+    let truth = truth.expect("clips of one kind");
+    let bad = doubled_rows(truth.clone(), order);
+    // Only the mask chooses.
+    let settings = settings(|settings| {
+        settings.smooth_frames = 0;
+        settings.final_frames = 0;
+    });
+    let made = bad.clone().repair_deinterlaced(order, &settings);
+    let made = made.expect("valid settings");
+    for n in [4, 5, 6, 10, 11] {
+        let [before, after] =
+            [&bad, &made].map(|clip| distance(&render(clip, n), &render(&truth, n)));
+        assert!(after < 0.6 * before, "frame {n}: {after}, {before} before");
+    }
+}
+
+#[test]
+fn repair_keeps_the_good_rows() {
+    let order = FieldOrder::BottomFirst;
+    let bad = doubled_rows(clip(SampleFormat::U8, PlaneLayout::Grey, 8, 1.0), order);
+    let changes: [(&str, Change); 2] = [
+        ("lossless", |settings| {
+            settings.lossless = Lossless::AtTheEnd
+        }),
+        ("matched as well", |settings| {
+            settings.lossless = Lossless::AtTheEnd;
+            settings.source_match = SourceMatch::Twice;
+        }),
+    ];
+    for (name, change) in changes {
+        let made = bad.clone().repair_deinterlaced(order, &settings(change));
+        let made = made.expect("valid settings");
+        for n in [3, 4] {
+            let (made, source) = (render(&made, n), render(&bad, n));
+            let rows = made.rows::<u8>(0).expect("8 bits");
+            let rows = rows.zip(source.rows::<u8>(0).expect("8 bits")).enumerate();
+            let mut changed = [0, 0];
+            for (y, (made, source)) in rows {
+                changed[(y + n + 1) % 2] += usize::from(made != source);
+            }
+            assert_eq!(changed[0], 0, "{name}, frame {n}: the good rows stay");
+            assert!(changed[1] > 20, "{name}, frame {n}: {changed:?}");
+        }
+    }
+}
+
+#[test]
+fn full_frames_stop_shimmering() {
+    let order = FieldOrder::TopFirst;
+    let truth = clip(SampleFormat::U8, PlaneLayout::Yuv420, 12, 0.0);
+    let source = bobbed(interlaced(truth.clone(), order), order);
+    let source = source.set_field_order(FieldOrder::Progressive);
+    let made = source.clone().remove_shimmer(&settings(|_| ()));
+    let made = made.expect("valid settings");
+    assert_eq!(made.info(), source.info(), "it stays the same kind of clip");
+    let shimmer = |clip: &Clip| distance(&render(clip, 5), &render(clip, 6));
+    let (before, after) = (shimmer(&source), shimmer(&made));
+    assert!(after < 0.05 * before, "{after}, {before} before");
+    // The same steps on the same frames as from the fields.
+    let settings = settings(|_| ());
+    let from_fields = interlaced(truth, order).qtgmc(order, &settings);
+    let from_fields = from_fields.expect("valid settings");
+    let found = distance(&render(&made, 5), &render(&from_fields, 5));
+    assert!(found < 0.01, "{found} from what comes of the fields");
+
+    let fields = source.set_field_order(FieldOrder::TopFirst);
+    let made = fields.remove_shimmer(&settings).expect("valid settings");
+    let error = revontulet_testkit::render_frame(&made, 5).expect_err("interlaced frames");
+    let error = error.to_string();
+    assert!(error.contains("interlaced"), "{error}");
+}
+
+/// Nothing is lost if noise is taken out, and all of it is put back.
+#[test]
+fn full_frames_keep_their_noise() {
+    let source = grainy(6);
+    let mut settings = settings(|settings| {
+        settings.smooth_frames = 0;
+        settings.final_frames = 0;
+        noise(settings, |noise| {
+            noise.cleans_source = true;
+            noise.is_steady = false;
+            noise.part_at_the_end = 1.0;
+        });
+    });
+    // So high that the mask of the repair takes nearly nothing from the filled in rows.
+    settings.repair_difference = 16_384.0;
+    let order = FieldOrder::TopFirst;
+    let far = |settings: &QtgmcSettings| {
+        let steady = source.clone().remove_shimmer(settings);
+        let repaired = source.clone().repair_deinterlaced(order, settings);
+        [steady, repaired].map(|clip| {
+            let clip = clip.expect("valid settings");
+            distance(&render(&clip, 3), &render(&source, 3))
+        })
+    };
+    let kept = far(&settings);
+    let noise = settings.noise.as_mut().expect("it has noise");
+    noise.part_at_the_end = 0.0;
+    let cleaned = far(&settings);
+    assert!(kept.iter().all(|&far| far < 0.1), "all is back: {kept:?}");
+    assert!(cleaned.iter().all(|&far| far > 0.4), "gone: {cleaned:?}");
+}
+
 #[test]
 fn the_gpu_does_the_same() {
     let changes: [Change; 11] = [
@@ -597,13 +892,23 @@ fn the_gpu_does_the_same() {
                 .qtgmc(FieldOrder::TopFirst, &settings(*change));
             revontulet_testkit::check_gpu(&made.expect("valid settings"), tolerance);
         }
+        let source = doubled_rows(clip(sample, layout, 6, 1.5), FieldOrder::TopFirst);
+        for change in &changes[..2] {
+            let settings = settings(*change);
+            let repaired = source
+                .clone()
+                .repair_deinterlaced(FieldOrder::TopFirst, &settings);
+            revontulet_testkit::check_gpu(&repaired.expect("valid settings"), tolerance);
+            let steady = source.clone().remove_shimmer(&settings);
+            revontulet_testkit::check_gpu(&steady.expect("valid settings"), tolerance);
+        }
     }
 }
 
 #[test]
 fn what_cannot_be_done_is_refused() {
     let source = clip(SampleFormat::U8, PlaneLayout::Yuv420, 2, 0.0);
-    let changes: [(&str, Change); 16] = [
+    let changes: [(&str, Change); 18] = [
         ("smooth_frames", |settings| settings.smooth_frames = 4),
         ("final_frames", |settings| settings.final_frames = 4),
         ("limit_radius", |settings| settings.limit_radius = 0),
@@ -618,6 +923,12 @@ fn what_cannot_be_done_is_refused() {
         }),
         ("final_strength", |settings| {
             settings.final_strength = f32::NAN
+        }),
+        ("repair_difference", |settings| {
+            settings.repair_difference = 0.0005
+        }),
+        ("repair_difference", |settings| {
+            settings.repair_difference = f32::NAN;
         }),
         ("range", |settings| {
             settings.range = ColourRange::Unspecified;
@@ -649,6 +960,14 @@ fn what_cannot_be_done_is_refused() {
         let error = error.expect_err(name).to_string();
         assert!(error.contains(name), "{error}");
     }
+    let error = source
+        .clone()
+        .repair_deinterlaced(FieldOrder::Progressive, &settings(|_| ()));
+    let error = error.expect_err("no fields").to_string();
+    assert!(
+        error.contains("repair_deinterlaced: invalid order"),
+        "{error}"
+    );
     let error = source.qtgmc(FieldOrder::Progressive, &settings(|_| ()));
     let error = error.expect_err("no fields").to_string();
     assert!(error.contains("order"), "{error}");
@@ -659,4 +978,13 @@ fn what_cannot_be_done_is_refused() {
         let made = source.qtgmc(FieldOrder::TopFirst, &settings(|_| ()));
         assert!(made.is_err(), "{layout:?} with {height} rows");
     }
+    // Even if no step needs the motion.
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Rgb, 64, 48);
+    let info = ClipInfo::try_new(shape, 2).expect("a valid clip");
+    let source = revontulet_testkit::painted_clip(info, FrameProperties::default(), |_| 0.0);
+    let settings = settings(|settings| {
+        settings.smooth_frames = 0;
+        settings.final_frames = 0;
+    });
+    assert!(source.remove_shimmer(&settings).is_err(), "it is RGB");
 }

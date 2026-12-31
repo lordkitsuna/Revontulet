@@ -3,7 +3,7 @@
 //!
 //! Every frame of the result belongs to one field, whose rows are in the source. The files here
 //! call those its own rows. The others are filled in, and change from frame to frame, which is
-//! the shimmer to remove.
+//! the shimmer to remove. In full frames that shimmer, no row is an own one.
 
 mod deinterlace;
 mod noise;
@@ -15,6 +15,7 @@ mod settings;
 mod sharpen;
 mod shimmer;
 
+pub(crate) use deinterlace::Work;
 pub(crate) use deinterlace::qtgmc;
 pub use settings::BackBlend;
 pub use settings::Lossless;
