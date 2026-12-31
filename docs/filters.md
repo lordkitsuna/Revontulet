@@ -1243,6 +1243,7 @@ others to one.
 | `ringing_mask` | vs-jetpack | finds the places next to edges where ringing is |
 | `texture_mask` | vs-jetpack | finds faint texture away from edges |
 | `bright_text_mask` | `luma_credit_mask` of vs-jetpack | finds bright text, such as credits |
+| `remove_colour_noise` | `CCD` of zsmooth | removes noise from the colours alone, comparing whole colours |
 | `replace_repeated` | `replace_dupes` of soifunc | makes frames anew that only repeat the one before |
 | `undo_decimation` | `decimation_fixer` of soifunc | makes frames that were removed by mistake |
 | `contrasharpen` | `contrasharpening` of vs-jetpack | brings back sharpness that a noise filter took away |
@@ -1271,6 +1272,21 @@ Differences on purpose:
   pictures with five sets of settings, and with samples and counts exactly at their limits. In
   floats a sample has to be 0.001 steps beyond the threshold. A step of 8-bit video is 256 steps in
   16 bits, and not 257. RGB is refused, and the original takes red for it. `chroma` is missing.
+- `remove_colour_noise` equals `CCD` of zsmooth 0.20.1 in floats away from the edges, in 4:4:4, 4:2:2
+  and 4:2:0 (2026-12-31). `temporal_radius` is `frames`, `points` is `places`, and `ref` is `guide`.
+  Differences:
+  - `frames` is at most 1, as a shader cannot read more pictures at once. The original goes up to
+    10. It leaves the first and last frames as they are, where here the current frame stands in for
+    the missing one.
+  - The original cuts a third of the square of `threshold` to a whole number in whole-number
+    formats. In 8 bits its 4 is like 3.8 here. With that taken into account, 4:4:4 in 8 bits is the
+    same but for how exact halves are rounded.
+  - In 4:2:0 and 4:2:2 the original rounds the smaller brightness to whole numbers. That changes
+    which colours are alike in up to a fifth of the samples in 8 bits.
+  - A step of 8-bit video is 256 steps in 16 bits, and not 257.
+  - Beyond the edges the last sample repeats, where the original mirrors the picture.
+  - Small pictures get a `scale` of 1, where the original refuses them unless it is given.
+  - Interlaced frames are refused.
 - `detail_mask` without `blur`, and `multi_detail_mask`, equal the originals from 4 samples inside the
   picture on (2026-12-31). With `blur` that is a few samples further, and in floats some spots differ
   where a sample is right at a threshold.

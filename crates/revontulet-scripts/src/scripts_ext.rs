@@ -9,6 +9,7 @@ use revontulet_api::TransferFunction;
 use revontulet_motion::Motion;
 
 use crate::BasedAaSettings;
+use crate::ColourNoiseSettings;
 use crate::CombedFramesSettings;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
@@ -29,6 +30,7 @@ use crate::VineDehaloSettings;
 use crate::YahrSettings;
 use crate::along_motion;
 use crate::based_aa;
+use crate::colour_noise;
 use crate::combed_frames;
 use crate::contrasharpen;
 use crate::crossfade;
@@ -280,6 +282,17 @@ pub trait ScriptsExt: Sized {
     /// # Errors
     /// If the clip is RGB or a setting is out of its range.
     fn combed_frames(self, settings: &CombedFramesSettings) -> Result<Clip>;
+
+    /// Removes noise from the colours alone, as old tapes and cameras have it: each colour becomes
+    /// the mean of the ones like it at up to 24 places around it. The brightness of YUV stays, and
+    /// helps to tell what is alike. RGB is changed in all three planes.
+    ///
+    /// Deinterlace first, as video from tapes often needs. The default threshold is for very weak noise.
+    ///
+    /// # Errors
+    /// If the clip has no colours, the guide does not fit the clip, or a setting is out of its range.
+    /// When rendering, if a frame is interlaced.
+    fn remove_colour_noise(self, settings: &ColourNoiseSettings) -> Result<Clip>;
 
     /// Makes frames anew that only repeat the one before, from those around them, with everything
     /// moved to where it is at that time. A clip that stutters runs smoothly then. Repetitions
@@ -549,6 +562,10 @@ impl ScriptsExt for Clip {
 
     fn combed_frames(self, settings: &CombedFramesSettings) -> Result<Clip> {
         combed_frames::combed_frames(self, settings)
+    }
+
+    fn remove_colour_noise(self, settings: &ColourNoiseSettings) -> Result<Clip> {
+        colour_noise::remove_colour_noise(self, settings)
     }
 
     fn replace_repeated(self, settings: &ReplaceRepeatedSettings) -> Result<Clip> {
