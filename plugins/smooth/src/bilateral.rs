@@ -19,6 +19,8 @@ use crate::point_filter::SourceFrame;
 const MAX_SPATIAL: f32 = 6.0;
 
 struct Bilateral {
+    /// The clip whose differences count.
+    guide: usize,
     radius: usize,
     /// For each place in the square, row by row.
     weights: Arc<[f32]>,
@@ -26,13 +28,25 @@ struct Bilateral {
     scale: f32,
 }
 
-/// `range` is in steps of 8-bit video.
 pub(crate) fn bilateral(clip: Clip, spatial: f32, range: f32) -> Result<Clip> {
-    const NAME: &str = "bilateral";
+    apply("bilateral", vec![clip], spatial, range)
+}
+
+pub(crate) fn joint_bilateral(
+    clip: Clip,
+    reference: Clip,
+    spatial: f32,
+    range: f32,
+) -> Result<Clip> {
+    apply("joint_bilateral", vec![clip, reference], spatial, range)
+}
+
+/// The last clip is the one whose differences count. `range` is in steps of 8-bit video.
+fn apply(name: &'static str, clips: Vec<Clip>, spatial: f32, range: f32) -> Result<Clip> {
     for (argument, value, most) in [("spatial", spatial, MAX_SPATIAL), ("range", range, 255.0)] {
         if !(0.1..=most).contains(&value) {
             return Err(Error::InvalidArgument {
-                filter: NAME,
+                filter: name,
                 argument,
                 reason: format!("it is {value}, but must be from 0.1 to {most}"),
             });
@@ -48,28 +62,32 @@ pub(crate) fn bilateral(clip: Clip, spatial: f32, range: f32) -> Result<Clip> {
         }
     }
     let weights: Arc<[f32]> = weights.into();
-    let range = range * point_filter::step(clip.info().sample);
+    let range = range * point_filter::step(clips[0].info().sample);
     let mut rules: Vec<Option<Box<dyn Rule>>> = Vec::new();
-    for _ in 0..clip.info().plane_count() {
+    for _ in 0..clips[0].info().plane_count() {
         rules.push(Some(Box::new(Bilateral {
+            guide: clips.len() - 1,
             radius,
             weights: Arc::clone(&weights),
             scale: -0.5 / (range * range),
         })));
     }
     let parts = Parts {
-        name: NAME,
-        sources: vec![SourceFrame::CURRENT],
+        name,
+        sources: (0..clips.len())
+            .map(|input| SourceFrame { input, offset: 0 })
+            .collect(),
         margin: Margin::default(),
         rows: Rows::Mixed,
         rules,
     };
-    point_filter::apply(vec![clip], parts)
+    point_filter::apply(clips, parts)
 }
 
 impl Rule for Bilateral {
     fn made(&self, near: &Near<'_>) -> f32 {
         let current = near.current();
+        let guide = near.at(self.guide, 0, 0);
         let radius = self.radius.cast_signed();
         let mut weights = self.weights.iter();
         let (mut sum, mut used) = (0.0, 0.0);
@@ -77,7 +95,8 @@ impl Rule for Bilateral {
             for right in -radius..=radius {
                 let difference = near.at(0, right, down) - current;
                 let nearness = weights.next().expect("there is one for each place");
-                let weight = nearness * (difference * difference * self.scale).exp();
+                let unlike = near.at(self.guide, right, down) - guide;
+                let weight = nearness * (unlike * unlike * self.scale).exp();
                 sum += difference * weight;
                 used += weight;
             }
@@ -88,16 +107,18 @@ impl Rule for Bilateral {
     fn text(&self) -> String {
         format!(
             "
-const RADIUS = {};
+const RADIUS = {radius};
 
 fn made(at: vec2<i32>) -> f32 {{
     let current = frame0(at);
+    let guide = frame{guide}(at);
     var sums = vec2(0.0);
     var number = 0;
     for (var y = -RADIUS; y <= RADIUS; y++) {{
         for (var x = -RADIUS; x <= RADIUS; x++) {{
             let difference = frame0(at + vec2(x, y)) - current;
-            let weight = table(number) * exp(difference * difference * {:?});
+            let unlike = frame{guide}(at + vec2(x, y)) - guide;
+            let weight = table(number) * exp(unlike * unlike * {scale:?});
             sums += vec2(difference * weight, weight);
             number++;
         }}
@@ -105,7 +126,9 @@ fn made(at: vec2<i32>) -> f32 {{
     return current + sums.x / sums.y;
 }}
 ",
-            self.radius, self.scale
+            guide = self.guide,
+            radius = self.radius,
+            scale = self.scale,
         )
     }
 

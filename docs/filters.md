@@ -896,6 +896,39 @@ purpose:
   end on the CPU. On a test picture, sixteen samples hardly came closer to the original.
   `msmooth`, `minp` and `ref` are missing, as are a mask of your own and other modes of `repair`.
 
+## Smoothing jagged edges
+
+`based_aa` follows the function of that name in vs-jetpack (MIT). It enlarges the brightness, makes
+each field new from the other one with `eedi3`, first the rows and then the columns, shrinks the
+picture again and takes the result at strong edges. Its `rfactor`, `mask_thr`, `pscale` and
+`postfilter` are `enlargement`, `edge_strength`, `scaling` and `cleans_halos`.
+
+Tests hold it to results of the original for four mixes of settings, on a picture of soft lines with
+steps. The original enlarged it with the same small `nnedi3`, the width first, and with Spline36 as
+the last step. Then no sample is off by more than 0.9 steps of 8-bit video, and in its own size all
+are equal. With an `enlargement` of 1.5 up to 2 steps, as this scales once more. Differences on
+purpose:
+
+- `nnedi3` enlarges by default. In the original it is ArtCNN, a neural network that is missing here.
+- The bilateral filter that cleans halos is exact. The original's leaves out some samples. For the
+  comparison it had an exact one.
+- The original can leave out what is far from edges while it looks for directions. That saves time
+  there. Here `eedi3` always looks at the whole picture.
+- A mask, a scaler, filters before and after, and another way to smooth edges cannot be given. The
+  mask cannot be shown (`show_mask`), and the filter that cleans halos has fixed strengths.
+- `enlargement` goes from 1 to 4. The original also shrinks first, with an `rfactor` below 1. With 1
+  it makes odd sizes even, which are refused here.
+
+Where edges are hard steps without anything between, `cleans_halos` takes back nearly all, as in the
+original. Switch it off for such pictures.
+
+`joint_bilateral` of the smoothing plugin was made for this. It is `bilateral`, but another clip says
+which samples are alike.
+
+On a real 1080p clip it takes 121 ms per frame on a Radeon RX 6800 XT and 484 ms on an Arc A750, as
+`eedi3` runs four times at twice the size. With an `enlargement` of 1.5 it takes 68 and 302 ms, and
+with 1 it takes 34 and 147 ms.
+
 ## Small scripts
 
 These are in `crates/revontulet-scripts` too. Tests hold the masks and `fix_edge_lines` to what the

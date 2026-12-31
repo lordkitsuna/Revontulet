@@ -70,7 +70,7 @@ impl Default for FineDehaloSettings {
     }
 }
 
-pub(super) fn check(
+pub(crate) fn check(
     filter: &'static str,
     argument: &'static str,
     found: f32,
@@ -120,7 +120,7 @@ pub(super) fn check_same(
     })
 }
 
-pub(super) fn check_layout(filter: &'static str, clip: &Clip) -> Result<()> {
+pub(crate) fn check_layout(filter: &'static str, clip: &Clip) -> Result<()> {
     if clip.info().layout == PlaneLayout::Rgb {
         return Err(Error::UnsupportedLayout {
             filter,

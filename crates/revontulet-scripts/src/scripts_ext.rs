@@ -4,6 +4,7 @@ use revontulet_api::Clip;
 use revontulet_api::FieldOrder;
 use revontulet_api::Result;
 
+use crate::BasedAaSettings;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
 use crate::EdgeCleanerSettings;
@@ -12,6 +13,7 @@ use crate::FineDehaloSettings;
 use crate::OverlaySettings;
 use crate::QtgmcSettings;
 use crate::YahrSettings;
+use crate::based_aa;
 use crate::crossfade;
 use crate::dehalo;
 use crate::edge_lines;
@@ -57,6 +59,15 @@ pub trait ScriptsExt: Sized {
     /// # Errors
     /// The same as for [`dehalo_alpha`](Self::dehalo_alpha).
     fn yahr(self, settings: &YahrSettings) -> Result<Clip>;
+
+    /// Smooths jagged edges, such as lines of animation that were drawn or enlarged badly. It
+    /// enlarges the picture, makes each field new from the other one along edges, and shrinks it
+    /// again. Only strong edges change, and only the brightness. Slow.
+    ///
+    /// # Errors
+    /// The same as for [`dehalo_alpha`](Self::dehalo_alpha). With an `enlargement` of 1 also if
+    /// the width or height is odd.
+    fn based_aa(self, settings: &BasedAaSettings) -> Result<Clip>;
 
     /// Turns the fields of interlaced video into full frames, one for each field, and removes the
     /// shimmer that is left by simpler ways. It fills in the missing rows with nnedi3, takes the
@@ -153,6 +164,10 @@ impl ScriptsExt for Clip {
 
     fn yahr(self, settings: &YahrSettings) -> Result<Clip> {
         dehalo::yahr(self, settings)
+    }
+
+    fn based_aa(self, settings: &BasedAaSettings) -> Result<Clip> {
+        based_aa::based_aa(self, settings)
     }
 
     fn qtgmc(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {

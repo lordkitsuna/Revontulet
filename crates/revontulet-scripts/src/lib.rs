@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+mod based_aa;
 mod crossfade;
 mod dehalo;
 mod edge_lines;
@@ -22,6 +23,7 @@ mod overlay;
 mod qtgmc;
 mod scripts_ext;
 
+pub use based_aa::BasedAaSettings;
 pub use dehalo::DehaloAlphaSettings;
 pub use dehalo::DeringSettings;
 pub use dehalo::EdgeCleanerSettings;
@@ -35,6 +37,6 @@ pub use qtgmc::Lossless;
 pub use qtgmc::QtgmcSettings;
 pub use qtgmc::SharpenLimit;
 pub use qtgmc::SourceMatch;
-/// For [`QtgmcSettings::interpolation`].
+/// For [`QtgmcSettings::interpolation`], and for [`BasedAaSettings`].
 pub use revontulet_doubling as doubling;
 pub use scripts_ext::ScriptsExt;

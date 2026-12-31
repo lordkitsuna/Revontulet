@@ -158,6 +158,10 @@ fn means_are_the_same_on_the_gpu() {
     check(1.0, |clip| clip.flux_smooth(20.0, Some(9.0)));
     check(1.0, |clip| clip.average_frames(&[1.0, 2.0, 5.0, 2.0, -1.0]));
     check(1.0, |clip| clip.bilateral(1.5, 12.0));
+    check(1.0, |clip| {
+        let reference = clip.clone().median(2)?;
+        clip.joint_bilateral(reference, 1.5, 12.0)
+    });
 }
 
 #[test]
@@ -350,4 +354,37 @@ fn clips_with_other_colours_are_not_compared() {
     let repaired = full.repair(plain, &[1]).expect("the format is the same");
     let error = revontulet_testkit::render_frame(&repaired, 0).expect_err("they differ");
     assert!(error.to_string().contains("colours"), "{error}");
+}
+
+/// What is alike in the reference is smoothed, and its edges stay, whatever the clip shows there.
+#[test]
+fn a_reference_says_where_edges_are() {
+    let picture = |paint: fn(Position) -> f32| {
+        let properties = FrameProperties::default();
+        painted(SampleFormat::U8, PlaneLayout::Grey, properties, paint)
+    };
+    let dots = |at: Position| if (at.x + at.y) % 2 == 0 { 120.0 } else { 100.0 };
+    let edge = |at: Position| if at.x < 18 { 50.0 } else { 200.0 };
+    let both = |at: Position| {
+        let dot = if (at.x + at.y) % 2 == 0 { 20.0 } else { 0.0 };
+        dot + if at.x < 18 { 100.0 } else { 130.0 }
+    };
+    // On its own the dots differ too much to count as alike.
+    let made = |clip: Clip, reference: Clip| {
+        let made = clip.joint_bilateral(reference, 2.0, 1.0);
+        rows(&render(&made.expect("the settings are valid"), 0))
+    };
+    let alone = made(picture(dots), picture(dots));
+    assert_eq!(alone, rows(&render(&picture(dots), 0)), "it is bilateral");
+    // Away from the edges of the picture, where samples repeat.
+    let inside = |rows: Vec<Vec<u8>>| -> Vec<Vec<u8>> {
+        let rows = rows[4..18].iter();
+        rows.map(|row| row[4..33].to_vec()).collect()
+    };
+    for row in inside(made(picture(both), picture(edge))) {
+        for (x, sample) in row.into_iter().enumerate() {
+            let mean: u8 = if x + 4 < 18 { 110 } else { 140 };
+            assert!(sample.abs_diff(mean) <= 1, "column {x}: {sample}");
+        }
+    }
 }

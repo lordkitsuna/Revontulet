@@ -134,6 +134,14 @@ pub trait SmoothExt: Sized {
     /// # Errors
     /// If `spatial` is not from 0.1 to 6, or `range` not from 0.1 to 255.
     fn bilateral(self, spatial: f32, range: f32) -> Result<Clip>;
+
+    /// The same, but samples count as alike where they are in `reference`. So edges stay that are
+    /// clear there.
+    ///
+    /// # Errors
+    /// As for [`bilateral`](Self::bilateral), and if the clips differ in format, size or length.
+    /// Also, when rendering, if they state different colours or one is interlaced.
+    fn joint_bilateral(self, reference: Clip, spatial: f32, range: f32) -> Result<Clip>;
 }
 
 impl SmoothExt for Clip {
@@ -175,5 +183,9 @@ impl SmoothExt for Clip {
 
     fn bilateral(self, spatial: f32, range: f32) -> Result<Clip> {
         bilateral::bilateral(self, spatial, range)
+    }
+
+    fn joint_bilateral(self, reference: Clip, spatial: f32, range: f32) -> Result<Clip> {
+        bilateral::joint_bilateral(self, reference, spatial, range)
     }
 }

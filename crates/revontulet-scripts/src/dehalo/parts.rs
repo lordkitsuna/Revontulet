@@ -33,7 +33,7 @@ pub(super) fn least_changed(clip: Clip, radius: usize) -> Result<Clip> {
 }
 
 /// How strong edges are, by the operator of Prewitt.
-pub(super) fn edges(clip: Clip) -> Result<Clip> {
+pub(crate) fn edges(clip: Clip) -> Result<Clip> {
     let sides = [1.0, 0.0, -1.0];
     let across = Read::clip(0).weighted([sides; 3]);
     let down = Read::clip(0).weighted(sides.map(|weight| [weight; 3]));
@@ -43,7 +43,7 @@ pub(super) fn edges(clip: Clip) -> Result<Clip> {
 }
 
 /// Mixes the brightness of `clip` with `other`, as far as `mask` is white. The other planes stay.
-pub(super) fn mixed(clip: Clip, other: Clip, mask: Clip) -> Result<Clip> {
+pub(crate) fn mixed(clip: Clip, other: Clip, mask: Clip) -> Result<Clip> {
     let part = Formula::clip(2) / 255.0;
     let mixed = Formula::clip(0) + (Formula::clip(1) - Formula::clip(0)) * part;
     clip.calculate([other, mask], &PlaneFormulas::first(mixed))
