@@ -22,6 +22,7 @@ use crate::OverlaySettings;
 use crate::QtgmcSettings;
 use crate::RemoveBandingSettings;
 use crate::ReplaceRepeatedSettings;
+use crate::RingingMaskSettings;
 use crate::VineDehaloSettings;
 use crate::YahrSettings;
 use crate::along_motion;
@@ -196,6 +197,25 @@ pub trait ScriptsExt: Sized {
     /// # Errors
     /// The same as for [`detail_mask`](Self::detail_mask).
     fn multi_detail_mask(self, threshold: f32) -> Result<Clip>;
+
+    /// White next to strong edges, where ringing and halos are, and black between edges that are
+    /// close together, in grey. The edges themselves are grey by default, and darker the larger the
+    /// radius is. `merge` a smoothed clip over the original with it.
+    ///
+    /// # Errors
+    /// The same as for [`detail_mask`](Self::detail_mask).
+    fn ringing_mask(self, settings: &RingingMaskSettings) -> Result<Clip>;
+
+    /// Finds bright text such as credits, by edges brighter than `threshold`, in grey. For keeping
+    /// the text of the original while the picture behind it is changed. `threshold` goes
+    /// from 0 to 255 in steps of 8-bit video. 213 is usual in limited range, and 229.5 in full range and floats.
+    /// The mask is as bright as the text where that stands out clearly, and reaches about 6 samples
+    /// further. In letters with wide strokes the middle can stay black, and strokes of a single
+    /// sample are not found.
+    ///
+    /// # Errors
+    /// The same as for [`detail_mask`](Self::detail_mask).
+    fn bright_text_mask(self, threshold: f32) -> Result<Clip>;
 
     /// Frames that are white in every plane where a scene begins, and black in every plane
     /// elsewhere, for `merge` and formulas: `SCDetect`. A scene begins where the brightness differs
@@ -457,6 +477,14 @@ impl ScriptsExt for Clip {
 
     fn multi_detail_mask(self, threshold: f32) -> Result<Clip> {
         masks::multi_detail_mask(self, threshold)
+    }
+
+    fn ringing_mask(self, settings: &RingingMaskSettings) -> Result<Clip> {
+        masks::ringing_mask(self, settings)
+    }
+
+    fn bright_text_mask(self, threshold: f32) -> Result<Clip> {
+        masks::bright_text_mask(self, threshold)
     }
 
     fn scene_starts(self, threshold: f32) -> Result<Clip> {

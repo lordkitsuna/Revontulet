@@ -47,6 +47,7 @@ pub use linear_light::LinearLightSettings;
 pub use linear_light::Sigmoid;
 pub use masks::DetailEdges;
 pub use masks::DetailMaskSettings;
+pub use masks::RingingMaskSettings;
 pub use missing_frames::ReplaceRepeatedSettings;
 pub use overlay::OverlaySettings;
 pub use qtgmc::BackBlend;

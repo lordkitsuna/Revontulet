@@ -1190,7 +1190,7 @@ A750, and `below_grain` 1.4 and 11 ms.
 ## Small scripts
 
 These are in `crates/revontulet-scripts` too. Tests hold the masks, other than `scene_starts`, and `fix_edge_lines` to what the
-originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` and
+originals make in 8 bits, 16 bits or floats, inside the picture: `fading_subtitle_mask` and
 `dark_edge_mask` to two steps of 8-bit video, the others to one.
 
 | Script | After | Does |
@@ -1205,6 +1205,8 @@ originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` a
 | `scene_starts` | `SCDetect` of VapourSynth | marks frames where a scene begins |
 | `detail_mask` | vs-jetpack | finds texture and edges |
 | `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
+| `ringing_mask` | vs-jetpack | finds the places next to edges where ringing is |
+| `bright_text_mask` | `luma_credit_mask` of vs-jetpack | finds bright text, such as credits |
 | `replace_repeated` | `replace_dupes` of soifunc | makes frames anew that only repeat the one before |
 | `undo_decimation` | `decimation_fixer` of soifunc | makes frames that were removed by mistake |
 | `contrasharpen` | `contrasharpening` of vs-jetpack | brings back sharpness that a noise filter took away |
@@ -1236,8 +1238,16 @@ Differences on purpose:
   Prewitt can be chosen, and U and V have no mask.
 - The defaults of `detail_mask` find the steps of 8-bit banding too, as in the original. To keep
   detail from debanding, use `Prewitt` or an `edge_strength` above 15, or `multi_detail_mask`.
-- `threshold` of `descale_mask` is too: 0.05 is 13 here. It gives the mask alone. `merge` puts it to
+- `threshold` of `descale_mask` is in steps of 8-bit video: 0.05 is 13 here. It gives the mask alone. `merge` puts it to
   use.
+- `ringing_mask` equals the original in 16 bits, given 8-bit video times 257, to a tenth of a step of
+  8-bit video. In 8 bits that rounds more often. In floats it does not end its steps at black and
+  white, which makes a very different mask. The five thresholds are three numbers here, for the
+  same results: `strong_edges` is 255 times `thmi` and `thmi + thlima - thlimi`, and `kept_edges` 255
+  times `thlimi + brz * (thma - thmi)`. Other operators for edges are missing.
+- `bright_text_mask` equals `luma_credit_mask`. `draft` and other operators for edges are missing.
+- `flat_mask` of vs-jetpack is not ported. It is white where a sample is some steps darker than
+  those around it, which `blur` and a formula can do, and not where it is flat.
 - At the edges of the picture the last samples repeat, where the originals mirror them.
 - `replace_repeated` and `undo_decimation` move things along their motion, as `rebuild_frames` and
   `interpolate` do. The originals need the neural network RIFE for that.
