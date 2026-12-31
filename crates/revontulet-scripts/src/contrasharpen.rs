@@ -3,7 +3,6 @@
 
 use revontulet_api::Clip;
 use revontulet_api::Error;
-use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
@@ -11,6 +10,8 @@ use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::Read;
 use revontulet_smooth::SmoothExt;
+
+use crate::sharpened_planes;
 
 /// The original multiplies `level` by this.
 const DEHALO_SCALE: f32 = 2.5;
@@ -65,9 +66,9 @@ pub(crate) fn contrasharpen(clip: Clip, original: Clip, radius: usize) -> Result
             reason: format!("it is {radius}, but must be from 1 to 3"),
         });
     }
-    check_format("contrasharpen", &clip, &original)?;
+    sharpened_planes::check_format("contrasharpen", &clip, &original)?;
     let blur = Blur::Binomial(radius);
-    let changing = changing_planes(&clip)?;
+    let changing = sharpened_planes::changing_planes(&clip)?;
     // The middle one of the sample, a blur and a median, so that spots are not sharpened.
     let [sample, blurred, median] = [0, 1, 2].map(Formula::clip);
     let middle = sample.min(&blurred).max(sample.max(&blurred).min(median));
@@ -95,7 +96,7 @@ pub(crate) fn contrasharpen(clip: Clip, original: Clip, radius: usize) -> Result
     let limited = sharper.clamp(&removed[2], &removed[6]);
     let is_smaller = limited.abs().is_at_most(sharper.abs());
     let change = is_smaller.choose(limited, sharper);
-    let formulas = formulas(&clip, Formula::clip(0) + change);
+    let formulas = sharpened_planes::formulas(&clip, Formula::clip(0) + change);
     clip.calculate([original, calm, soft], &formulas)
 }
 
@@ -107,9 +108,9 @@ pub(crate) fn contrasharpen_dehaloed(clip: Clip, original: Clip, level: f32) -> 
             reason: format!("it is {level}, but must be from 0 to 10"),
         });
     }
-    check_format("contrasharpen_dehaloed", &clip, &original)?;
+    sharpened_planes::check_format("contrasharpen_dehaloed", &clip, &original)?;
     let blur = Blur::Binomial(1);
-    let soft = changing_planes(&clip)?.blur(blur, blur)?;
+    let soft = sharpened_planes::changing_planes(&clip)?.blur(blur, blur)?;
     let median = soft.clone().median(2)?;
     let held = held_to_those_around(Formula::clip(0), 1);
     let calm = soft
@@ -120,7 +121,7 @@ pub(crate) fn contrasharpen_dehaloed(clip: Clip, original: Clip, level: f32) -> 
     let calm_sample = held_to_those_around(soft_sample.clone(), 3);
     let sharper = &sample + (soft_sample - calm_sample) * (level * DEHALO_SCALE);
     let held = sharper.clamp(sample.min(&before), sample.max(&before));
-    let formulas = formulas(&clip, held);
+    let formulas = sharpened_planes::formulas(&clip, held);
     clip.calculate([original, soft, calm], &formulas)
 }
 
@@ -134,32 +135,4 @@ fn held_to_those_around(number: Formula, clip: usize) -> Formula {
         most = most.max(sample);
     }
     number.clamp(least, most)
-}
-
-/// The brightness alone, or all of RGB.
-fn changing_planes(clip: &Clip) -> Result<Clip> {
-    match clip.info().layout {
-        PlaneLayout::Grey | PlaneLayout::Rgb => Ok(clip.clone()),
-        _ => clip.clone().plane(0),
-    }
-}
-
-/// A formula for those planes. The others stay.
-fn formulas(clip: &Clip, formula: Formula) -> PlaneFormulas {
-    match clip.info().layout {
-        PlaneLayout::Rgb => PlaneFormulas::all(formula),
-        _ => PlaneFormulas::first(formula),
-    }
-}
-
-fn check_format(filter: &'static str, clip: &Clip, original: &Clip) -> Result<()> {
-    let described = |of: &Clip| (of.info().shape(), of.info().frame_count);
-    if described(clip) == described(original) {
-        return Ok(());
-    }
-    Err(Error::InvalidArgument {
-        filter,
-        argument: "original",
-        reason: "it needs the format, size and length of the clip".to_owned(),
-    })
 }

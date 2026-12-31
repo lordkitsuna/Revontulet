@@ -1535,6 +1535,9 @@ video, the others to one.
 | `undo_decimation` | `decimation_fixer` of soifunc | makes frames that were removed by mistake |
 | `contrasharpen` | `contrasharpening` of vs-jetpack | brings back sharpness that a noise filter took away |
 | `contrasharpen_dehaloed` | `contrasharpening_dehalo` of vs-jetpack | the same after removing halos |
+| `fine_sharp` | vs-jetpack | sharpens fine detail more than edges, with weaker halos than usual |
+| `soothe` | vs-jetpack | makes a sharpened clip calmer, by comparing frames |
+| `darken_lines` | `fast_line_darken` of vs-jetpack | makes lines of drawings darker, and thinner if you like |
 | `in_linear_light` | `LinearLight` of vs-jetpack | uses any filter on values proportional to light |
 | `good_resize` | `good_resize` of soifunc | resizes with methods that suit each part |
 | `filter_along_motion` | `MCDenoise` of soifunc | lets any filter that looks at frames in a row follow motion |
@@ -1646,6 +1649,27 @@ Differences on purpose:
   if both scenes look much alike.
 - Its `threshold` is in steps of 8-bit video too: 0.0005 is 0.13. As it is a mean over the picture, a
   small thing that moves alone, such as a mouth, can stay below it.
+- `fine_sharp` was compared with vs-jetpack's on 2026-12-31, on a noisy drawing of 96x64 in floats, with
+  three settings, and is at most 0.08 of a step of 8-bit video off, away from the edges. The original
+  divides white into 256 steps there and not 255. In whole numbers it rounds
+  after each of its steps and cuts off what lies beyond black and white. Here that happens once, at
+  the end, so samples near black and white can be some steps apart.
+- `fine_sharp` weakens halos, but does not avoid them: a hard edge from 50 to 200 becomes one from 30
+  to 220, as with the original. In floats, a sample that is infinite or huge also spoils those within
+  two samples of it. One that is no number spoils only itself.
+- `softening` of `fine_sharp` is `cstr`. Without it, the original takes a smooth curve through ten
+  points. Between and beyond them that swings out: for a strength of 6 it gives 1.27, for 0.25 it is
+  -0.05 and for 20 it is -1. Here straight lines join the same points, so both agree at a strength of 2.
+- `soothe` finds other scenes by itself. The original needs frames that say where one begins. It was at
+  most 0.08 of a step off too.
+- `darken_lines` equals the original in floats, away from the edges. The original lets strong
+  `thinning`, here from 6 on, make lines brighter than what is around them. Here it stops before. `strength` is 128 times less there, `thinning` 16 times,
+  and `most_contrast` is 255 divided by `protection` + 1. `brightest` is taken as it is, and the original
+  converts it from limited range for floats: 191 is 204 then.
+- `fine_sharp` and `soothe` change the brightness alone, or all of RGB, and not U and V.
+- For generated 1080p, `fine_sharp` takes 1.6 ms per frame on a Radeon RX 6800 XT and 8 ms on an Arc
+  A750, with `soothe` after it 3.0 and 22 ms, and `darken_lines` 1.0 and 6.5 ms, or 1.3 and 7.5 ms with
+  `thinning`.
 - `contrasharpen` and `contrasharpen_dehaloed` repeat the last sample at the edges of the picture, where
   the originals mirror it. Away from there, floats differ from them by less than 0.001 of a step.
   They change the brightness alone or all of RGB. Other limits (`mode`) and sharpeners (`sharp`)

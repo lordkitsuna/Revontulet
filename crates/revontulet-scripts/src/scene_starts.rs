@@ -60,3 +60,35 @@ pub(crate) fn scene_starts(clip: Clip, threshold: f32) -> Result<Clip> {
     let formulas = PlaneFormulas::new([is_start(1), is_start(colours), is_start(colours)]);
     clip.calculate(others, &formulas)
 }
+
+/// How many frames before and after each one belong to its scene, up to `frames`, as two
+/// clips as large as `format`.
+pub(crate) fn scene_lengths(
+    clip: &Clip,
+    format: &Clip,
+    frames: usize,
+    threshold: f32,
+) -> Result<[Clip; 2]> {
+    let size = [format.info().width, format.info().height];
+    let starts = scene_starts(clip.clone().plane(0)?, threshold)?;
+    // All samples are the same, so there are no fields to mix.
+    let starts = starts.set_field_order(FieldOrder::Progressive);
+
+    let starts = floats::of(starts.crop(0..1, 0..1)?)?;
+    let length = |begins: fn(isize) -> isize| {
+        let mut length = Formula::from(0.0);
+        for distance in (1..=frames).rev() {
+            let start = Read::clip(0).later(begins(distance.cast_signed()));
+            let is_start = Formula::from(start).is_above(0.5);
+            length = is_start.choose(0.0, length + 1.0);
+        }
+        let length = starts.clone().calculate([], &PlaneFormulas::all(length))?;
+        length.resize(size[0], size[1], ResizeKernel::Point)
+    };
+    // The scene goes on before this frame unless it begins here, and after it unless one begins in
+    // the next frame.
+    Ok([
+        length(|distance| 1 - distance)?,
+        length(|distance| distance)?,
+    ])
+}

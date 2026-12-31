@@ -15,6 +15,7 @@ use crate::ColourNoiseSettings;
 use crate::ColoursOverTimeSettings;
 use crate::CombMaskSettings;
 use crate::CombedFramesSettings;
+use crate::DarkenLinesSettings;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
 use crate::DetailMaskSettings;
@@ -22,6 +23,7 @@ use crate::EdgeCleanerSettings;
 use crate::EdgeLinesSettings;
 use crate::FineDehalo2Settings;
 use crate::FineDehaloSettings;
+use crate::FineSharpSettings;
 use crate::GuidedFilterSettings;
 use crate::LinearLightSettings;
 use crate::OverlaySettings;
@@ -29,6 +31,7 @@ use crate::QtgmcSettings;
 use crate::RemoveBandingSettings;
 use crate::ReplaceRepeatedSettings;
 use crate::RingingMaskSettings;
+use crate::SootheSettings;
 use crate::TextureMaskSettings;
 use crate::VineDehaloSettings;
 use crate::YahrSettings;
@@ -40,8 +43,10 @@ use crate::comb_mask;
 use crate::combed_frames;
 use crate::contrasharpen;
 use crate::crossfade;
+use crate::darken_lines;
 use crate::dehalo;
 use crate::edge_lines;
+use crate::fine_sharp;
 use crate::guided_filter;
 use crate::linear_light;
 use crate::masks;
@@ -51,6 +56,7 @@ use crate::qtgmc;
 use crate::qtgmc::Work;
 use crate::remove_banding;
 use crate::scene_starts;
+use crate::soothe;
 
 /// Adds filters that are put together from others to [`Clip`].
 pub trait ScriptsExt: Sized {
@@ -461,6 +467,42 @@ pub trait ScriptsExt: Sized {
     /// When rendering, if a frame of this clip is interlaced.
     fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip>;
 
+    /// Sharpens fine detail more than strong edges, and then takes back a part, so that halos stay
+    /// weaker. Hard edges still get some. For clean pictures: noise gets sharper too. Only the brightness changes, or all of RGB.
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::Result;
+    /// use revontulet_scripts::FineSharpSettings;
+    /// use revontulet_scripts::ScriptsExt;
+    /// use revontulet_scripts::SootheSettings;
+    ///
+    /// fn sharper(clip: Clip) -> Result<Clip> {
+    ///     let sharp = clip.clone().fine_sharp(&FineSharpSettings::default())?;
+    ///     sharp.soothe(clip, &SootheSettings::default())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    /// If a setting is out of its range. When rendering, if a frame is interlaced.
+    fn fine_sharp(self, settings: &FineSharpSettings) -> Result<Clip>;
+
+    /// Makes a sharpened clip calmer, with the clip before that as `original`: where the frames before
+    /// and after did not get sharper in the same way, some of the sharpening is taken back. Only the
+    /// brightness changes, or all of RGB.
+    ///
+    /// # Errors
+    /// If a setting is out of its range, or the clips differ in format, size or length. When
+    /// rendering, if a frame is interlaced and `in_space` is above 0.
+    fn soothe(self, original: Clip, settings: &SootheSettings) -> Result<Clip>;
+
+    /// Makes thin dark lines darker, and thinner if you like. For drawings. Only the brightness changes.
+    ///
+    /// # Errors
+    /// If a setting is out of its range, or the clip is in RGB. When rendering, if a frame is
+    /// interlaced.
+    fn darken_lines(self, settings: &DarkenLinesSettings) -> Result<Clip>;
+
     /// Uses a filter on values that are proportional to light, as floats, and stores the result as
     /// before. Resizing like this keeps the brightness of fine detail. `filter` gets RGB for a clip
     /// in 4:4:4.
@@ -684,6 +726,18 @@ impl ScriptsExt for Clip {
 
     fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip> {
         contrasharpen::contrasharpen_dehaloed(self, original, level)
+    }
+
+    fn fine_sharp(self, settings: &FineSharpSettings) -> Result<Clip> {
+        fine_sharp::fine_sharp(self, settings)
+    }
+
+    fn soothe(self, original: Clip, settings: &SootheSettings) -> Result<Clip> {
+        soothe::soothe(self, original, settings)
+    }
+
+    fn darken_lines(self, settings: &DarkenLinesSettings) -> Result<Clip> {
+        darken_lines::darken_lines(self, settings)
     }
 
     fn in_linear_light(

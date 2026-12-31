@@ -6,7 +6,6 @@ use std::f32::consts::PI;
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::Error;
-use revontulet_api::FieldOrder;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
@@ -215,7 +214,12 @@ pub(crate) fn smooth_colours_over_time(
         brightness = brightness.resize(size.width, size.height, ResizeKernel::Bilinear)?;
     }
     let format = floats::format_of(clip.clone().plane(1)?)?;
-    let scene_lengths = scene_lengths(&clip, &format, settings)?;
+    let scene_lengths = match settings.scene_threshold {
+        Some(threshold) => {
+            scene_starts::scene_lengths(&clip, &format, settings.frames, threshold)?.to_vec()
+        }
+        None => Vec::new(),
+    };
     let sources = Sources {
         clip: clip.clone(),
         guide,
@@ -278,38 +282,4 @@ fn changes(
         sum = sum.calculate(others, &PlaneFormulas::all(total))?;
     }
     Ok(sum)
-}
-
-/// How many frames before and after each one belong to its scene, up to `settings.frames`, as two
-/// clips as large as `format`. None if the whole clip is one scene.
-fn scene_lengths(
-    clip: &Clip,
-    format: &Clip,
-    settings: &ColoursOverTimeSettings,
-) -> Result<Vec<Clip>> {
-    let Some(threshold) = settings.scene_threshold else {
-        return Ok(Vec::new());
-    };
-    let size = [format.info().width, format.info().height];
-    let starts = scene_starts::scene_starts(clip.clone().plane(0)?, threshold)?;
-    // All samples are the same, so there are no fields to mix.
-    let starts = starts.set_field_order(FieldOrder::Progressive);
-
-    let starts = floats::of(starts.crop(0..1, 0..1)?)?;
-    let length = |begins: fn(isize) -> isize| {
-        let mut length = Formula::from(0.0);
-        for distance in (1..=settings.frames).rev() {
-            let start = Read::clip(0).later(begins(distance.cast_signed()));
-            let is_start = Formula::from(start).is_above(0.5);
-            length = is_start.choose(0.0, length + 1.0);
-        }
-        let length = starts.clone().calculate([], &PlaneFormulas::all(length))?;
-        length.resize(size[0], size[1], ResizeKernel::Point)
-    };
-    // The scene goes on before this frame unless it begins here, and after it unless one begins in
-    // the next frame.
-    Ok(vec![
-        length(|distance| 1 - distance)?,
-        length(|distance| distance)?,
-    ])
 }
