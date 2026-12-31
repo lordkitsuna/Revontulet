@@ -28,8 +28,8 @@ use crate::filled::Method;
 use crate::kept::Content;
 use crate::kept::Kept;
 use directions::DIRECTIONS;
-use directions::Exact;
-use directions::Levels;
+pub(crate) use directions::Exact;
+pub(crate) use directions::Levels;
 use shaders::GROUPS;
 use smoothed::Smoothed;
 
@@ -77,7 +77,7 @@ pub(crate) fn sangnom(clip: Clip, settings: &SangnomSettings) -> Result<Clip> {
     }
     let content = Content::of(&settings.rows);
     let strength = settings.strength;
-    filled::filled(clip, &settings.rows, |output| {
+    filled::filled(clip, None, &settings.rows, |output| {
         let levels = Levels::new(output.sample);
         Sangnom {
             limits: strength.map(|strength| levels.limit(strength)),

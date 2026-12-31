@@ -23,6 +23,7 @@
 mod centred;
 mod doubling_ext;
 mod eedi2;
+mod eedi3;
 mod enlarged;
 mod filled;
 mod kept;
@@ -34,6 +35,9 @@ mod times;
 
 pub use doubling_ext::DoublingExt;
 pub use eedi2::Eedi2Settings;
+pub use eedi3::DirectionCheck;
+pub use eedi3::Eedi3Settings;
+pub use eedi3::Strictness;
 pub use enlarged::EnlargeSettings;
 pub use enlarged::Enlarger;
 pub use nnedi3::Neurons;

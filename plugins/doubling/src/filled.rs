@@ -2,6 +2,7 @@
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
+use revontulet_api::Error;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
 use revontulet_api::FrameMut;
@@ -47,6 +48,8 @@ pub(crate) trait Method: Send + Sync + 'static {
 pub(crate) struct Input {
     pub picture: GpuPicture,
     pub field: Field,
+    /// The same plane of a finished clip that shows what to make, if there is one.
+    pub guide: Option<GpuPicture>,
     /// Samples in a row, and how many rows are there.
     pub size: (usize, usize),
 }
@@ -55,28 +58,49 @@ struct Filled<M> {
     plan: Plan,
     method: M,
     copy: GpuShader,
+    has_guide: bool,
 }
 
-/// `method` gets what the output is.
+/// `method` gets what the output is. `guide` has to be like the output.
 pub(crate) fn filled<M: Method>(
     clip: Clip,
+    guide: Option<Clip>,
     rows: &Rows,
     method: impl FnOnce(&ClipInfo) -> M,
 ) -> Result<Clip> {
     let plan = Plan::try_new(M::NAME, clip.info(), rows)?;
+    if let Some(guide) = &guide {
+        let (found, needed) = (guide.info(), &plan.output);
+        if (found.shape(), found.frame_count) != (needed.shape(), needed.frame_count) {
+            return Err(Error::InvalidArgument {
+                filter: M::NAME,
+                argument: "guide",
+                reason: format!(
+                    "it has {} frames of {:?}, but the result has {} of {:?}",
+                    found.frame_count,
+                    found.shape(),
+                    needed.frame_count,
+                    needed.shape()
+                ),
+            });
+        }
+    }
     let filter = Filled {
+        has_guide: guide.is_some(),
         method: method(&plan.output),
         plan,
         copy: GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return plane(at); }")
             .source("plane"),
     };
-    Ok(Clip::from_filter(vec![clip], filter))
+    let clips = std::iter::once(clip).chain(guide).collect();
+    Ok(Clip::from_filter(clips, filter))
 }
 
 impl<M: Method> Filled<M> {
     fn fill<T: Sample>(
         &self,
         input: &Frame,
+        guide: Option<&Frame>,
         field: Field,
         output: &mut FrameMut,
         fill: impl Fn(&M, usize, &Kept<'_, T>) -> Vec<T>,
@@ -90,12 +114,12 @@ impl<M: Method> Filled<M> {
                 continue;
             }
             if content == Content::Columns {
-                fill_columns(input, plane, field, output, |kept| {
+                fill_columns(input, guide, plane, field, output, |kept| {
                     fill(&self.method, plane, kept)
                 })?;
                 continue;
             }
-            let kept = Kept::read(input, plane, field, content)?;
+            let kept = Kept::read(input, guide, plane, field, content)?;
             let made = fill(&self.method, plane, &kept);
             let mut made = made.chunks_exact(kept.rows[0].len());
             let mut there = kept.rows.iter();
@@ -115,6 +139,7 @@ impl<M: Method> Filled<M> {
 /// Fills in the columns of a plane, which `fill` gets as rows.
 fn fill_columns<T: Sample>(
     input: &Frame,
+    guide: Option<&Frame>,
     plane: usize,
     field: Field,
     output: &mut FrameMut,
@@ -126,9 +151,17 @@ fn fill_columns<T: Sample>(
     for x in 0..width {
         turned.extend(rows.iter().map(|row| row[x]));
     }
+    let mut turned_guide = Vec::new();
+    if let Some(guide) = guide {
+        let rows: Vec<&[T]> = guide.rows::<T>(plane)?.collect();
+        for x in (1 - field.first_row()..2 * width).step_by(2) {
+            turned_guide.extend(rows.iter().map(|row| row[x]));
+        }
+    }
     let made = fill(&Kept {
         rows: turned.chunks_exact(height).collect(),
         field,
+        guide: turned_guide.chunks_exact(height).collect(),
     });
     let (even, odd) = match field {
         Field::Top => (&turned, &made),
@@ -153,6 +186,9 @@ impl<M: Method> Filter for Filled<M> {
 
     fn request(&self, n: usize, requests: &mut Requests) {
         requests.frame(0, self.plan.origin(n));
+        if self.has_guide {
+            requests.frame(1, n);
+        }
     }
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
@@ -161,12 +197,19 @@ impl<M: Method> Filter for Filled<M> {
         let Some(field) = task.kept else {
             return Ok(input.with_properties(task.properties));
         };
+        let guide = if self.has_guide {
+            let guide = inputs.get(1, n)?;
+            self.plan.check_guide(guide.properties())?;
+            Some(guide)
+        } else {
+            None
+        };
         let mut output = context.new_frame();
         *output.properties_mut() = task.properties;
         match self.plan.output.sample {
-            SampleFormat::U8 => self.fill(input, field, &mut output, M::fill_bytes)?,
-            SampleFormat::F32 => self.fill(input, field, &mut output, M::fill_floats)?,
-            _ => self.fill(input, field, &mut output, M::fill_words)?,
+            SampleFormat::U8 => self.fill(input, guide, field, &mut output, M::fill_bytes)?,
+            SampleFormat::F32 => self.fill(input, guide, field, &mut output, M::fill_floats)?,
+            _ => self.fill(input, guide, field, &mut output, M::fill_words)?,
         }
         Ok(output.finish())
     }
@@ -183,6 +226,13 @@ impl<M: Method> GpuFilter for Filled<M> {
         let Some(field) = task.kept else {
             return Ok(GpuWork::same(&frame, task.properties));
         };
+        let guide = if self.has_guide {
+            let guide = inputs.get(1, n)?;
+            self.plan.check_guide(guide.properties())?;
+            Some(guide)
+        } else {
+            None
+        };
         let mut work = GpuWork::new(task.properties);
         let mut pictures = M::Pictures::default();
         for plane in 0..self.plan.output.plane_count() {
@@ -196,6 +246,7 @@ impl<M: Method> GpuFilter for Filled<M> {
                 let input = Input {
                     picture,
                     field,
+                    guide: guide.as_ref().map(|guide| guide.plane(plane)),
                     size: if self.plan.content() == Content::Columns {
                         (size.height, size.width / 2)
                     } else {

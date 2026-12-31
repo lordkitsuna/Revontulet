@@ -87,6 +87,10 @@ impl Exact for u16 {
 
 impl Exact for f32 {
     fn level(self, _shift: i32) -> i32 {
+        // As in the shader, where a clamp of what is no number can give anything.
+        if self.is_nan() {
+            return 0;
+        }
         let level = (self * 255.0 * LEVELS as Self + 0.5).floor();
         level.clamp(-MAX_LEVEL, MAX_LEVEL) as i32
     }
@@ -142,6 +146,11 @@ impl Levels {
         self.shift.max(0)
     }
 
+    /// The level of a sample.
+    pub(crate) fn level<T: Exact>(&self, sample: T) -> i32 {
+        sample.level(self.shift)
+    }
+
     /// The largest smoothed difference that a strength allows, in such multiples.
     pub(crate) fn limit(&self, strength: f32) -> i32 {
         let steps = strength * 21.0 / 16.0;
@@ -192,7 +201,8 @@ impl Levels {
     pub(crate) fn text(&self) -> String {
         let level = match (self.most, self.shift) {
             (None, _) => format!(
-                "i32(clamp(floor(sample * {:?} + 0.5), -{MAX_LEVEL:?}, {MAX_LEVEL:?}))",
+                "select(i32(clamp(floor(sample * {:?} + 0.5), -{MAX_LEVEL:?}, {MAX_LEVEL:?})), 0, \
+                 (bitcast<u32>(sample) & 0x7fffffffu) > 0x7f800000u)",
                 255.0 * LEVELS as f32
             ),
             (_, shift) if shift < 0 => format!("i32(sample) >> {}u", -shift),

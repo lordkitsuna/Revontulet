@@ -16,7 +16,7 @@ banding, `plugins/edges` finds edges and removes those between blocks,
 tones and has Retinex, `plugins/fields` deinterlaces and undoes telecine,
 `plugins/frequency` removes noise by its frequencies, `plugins/motion` finds motion,
 removes noise and blurs along it and makes frames in between, and `plugins/doubling` enlarges
-and deinterlaces along edges with SangNom, nnedi3 and EEDI2. `plugins/quality` measures
+and deinterlaces along edges with SangNom, nnedi3, EEDI2 and EEDI3. `plugins/quality` measures
 how much a clip differs from another, with SSIMULACRA2 and Butteraugli. `plugins/networks`
 removes noise and blocks with the neural networks FFDNet and DPIR, whose weights you download.
 `revontulet-scripts` puts filters of all these together: so far it has QTGMC, the deinterlacer, and

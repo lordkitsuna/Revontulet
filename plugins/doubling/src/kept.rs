@@ -35,11 +35,14 @@ pub(crate) struct Kept<'frame, T> {
     pub rows: Vec<&'frame [T]>,
     /// Which rows of the finished plane they are.
     pub field: Field,
+    /// The missing rows of a clip that shows what to make, if there is one.
+    pub guide: Vec<&'frame [T]>,
 }
 
 impl<'frame, T: Sample> Kept<'frame, T> {
     pub(crate) fn read(
         frame: &'frame Frame,
+        guide: Option<&'frame Frame>,
         plane: usize,
         field: Field,
         content: Content,
@@ -50,7 +53,23 @@ impl<'frame, T: Sample> Kept<'frame, T> {
         } else {
             rows.collect()
         };
-        Ok(Self { rows, field })
+        let guide = match guide {
+            Some(guide) => {
+                let missing = guide.rows::<T>(plane)?.skip(1 - field.first_row());
+                missing.step_by(2).collect()
+            }
+            None => Vec::new(),
+        };
+        Ok(Self { rows, field, guide })
+    }
+
+    /// The four rows around a missing one: two above it and two below. At the edges the last one
+    /// repeats.
+    pub(crate) fn around(&self, missing: usize) -> [&'frame [T]; 4] {
+        // Counted from two rows above the picture, so that no number is below 0.
+        let first = missing + 1 - self.field.first_row();
+        let row = |place: usize| self.rows[place.saturating_sub(2).min(self.rows.len() - 1)];
+        [first, first + 1, first + 2, first + 3].map(row)
     }
 }
 

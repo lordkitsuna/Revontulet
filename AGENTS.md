@@ -111,7 +111,7 @@ replaces an old one and says so.
 | `plugins/descale` | Undoing an enlargement |
 | `plugins/colour` | Hue, saturation, tone mapping and Retinex |
 | `plugins/fields` | Deinterlacing and undoing telecine |
-| `plugins/doubling` | Filling in every second row along edges: SangNom, nnedi3 and EEDI2 |
+| `plugins/doubling` | Filling in every second row along edges: SangNom, nnedi3, EEDI2 and EEDI3 |
 | `plugins/motion` | Finding motion, removing noise along it, blurring along it, and making frames in between |
 | `plugins/frequency` | Removing noise by its frequencies |
 | `plugins/networks` | Removing noise and blocks with neural networks: FFDNet and DPIR |

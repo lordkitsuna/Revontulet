@@ -4,10 +4,12 @@ use revontulet_api::Clip;
 use revontulet_api::Result;
 
 use crate::Eedi2Settings;
+use crate::Eedi3Settings;
 use crate::EnlargeSettings;
 use crate::Nnedi3Settings;
 use crate::SangnomSettings;
 use crate::eedi2;
+use crate::eedi3;
 use crate::enlarged;
 use crate::nnedi3;
 use crate::sangnom;
@@ -38,6 +40,15 @@ pub trait DoublingExt: Sized {
     /// [`sangnom`](Self::sangnom).
     fn eedi2(self, settings: &Eedi2Settings) -> Result<Clip>;
 
+    /// Fills in rows along the cheapest path of directions through each row. The best at long and
+    /// nearly flat edges, and slow. `nnedi3` makes a good [`guide`](Eedi3Settings::guide) for the
+    /// places without edges.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or the guide has another format, size or length than the
+    /// result. Otherwise as for [`sangnom`](Self::sangnom).
+    fn eedi3(self, settings: &Eedi3Settings) -> Result<Clip>;
+
     /// Makes a picture 2, 4 or 8 times as wide and as high with one of these filters, and
     /// keeps everything in its place, the chroma too. For other sizes use `resize` after it.
     ///
@@ -59,6 +70,10 @@ impl DoublingExt for Clip {
 
     fn eedi2(self, settings: &Eedi2Settings) -> Result<Clip> {
         eedi2::eedi2(self, settings)
+    }
+
+    fn eedi3(self, settings: &Eedi3Settings) -> Result<Clip> {
+        eedi3::eedi3(self, settings)
     }
 
     fn enlarge(self, settings: &EnlargeSettings) -> Result<Clip> {

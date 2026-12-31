@@ -353,8 +353,26 @@ first four of these differences, and then all are equal. Differences on purpose:
 - Settings have upper limits, and clips can be smaller than 8 by 7 samples.
 - `map`, which shows the steps, is missing. Floats are refused, as in the original.
 
-`enlarge` makes a picture 2, 4 or 8 times as wide and as high with any of these three, as
-`edi_rpow2` and `nnedi3_resample` do for VapourSynth. No code of theirs is in it. Doubling
+`eedi3` follows EEDI3 in vszip (MIT). Its `alpha`, `beta`, `gamma`, `nrad` and `mdis` are
+`connects`, `steepens`, `straightens`, `radius` and `distance`. `vcheck` and `vthresh0` to
+`vthresh2` are `strictness`, `difference`, `change` and `reach` of `check`, and `sclip` is `guide`.
+Tests hold it to results of the original for six mixes of settings: 0.1 to 0.5 % of the samples
+made differ by more than one step with the default ones, and up to 1.8 % with a guide or with
+others. Most of those are in rows that are nearly flat, where many paths cost nearly the same. With the
+guide a third come from the eight rounds below. Differences on purpose:
+
+- The original finds one path through each row. A GPU cannot do that, so here each 45 samples have
+  a path of their own, which begins 96 samples before them and ends 96 after. On six real pictures
+  this changed up to 0.02 % of the samples by more than one step.
+- Costs are whole numbers, 64 to a step of 8-bit video, so that the CPU and the GPU take the same
+  directions. In all formats but floats the check is in whole numbers too, and both give the same.
+- The original checks a row with the one above it after its own check, so from the top to the
+  bottom. Here all rows are checked at once, eight times.
+- At the edges the last sample repeats, where the original mirrors the picture.
+- Half samples (`hp`) and `mclip` are missing.
+
+`enlarge` makes a picture 2, 4 or 8 times as wide and as high with `sangnom`, `nnedi3` or
+`eedi2`, as `edi_rpow2` and `nnedi3_resample` do for VapourSynth. No code of theirs is in it. Doubling
 alone moves the picture by half a new sample, so at the end Spline36 moves it back. Each
 plane goes back to its own place, for which frames in 4:2:0 have to state their chroma
 location. Tests hold the samples of an even slope to their places, away from the edges and for
@@ -378,11 +396,15 @@ For all:
   doubled one by one.
 
 `sangnom` uses 64 bytes of the GPU's memory for each sample that it makes, and `eedi2` 40, or
-72 with `checks_corners`. With a window
+72 with `checks_corners`. `eedi3` uses about 210 by default, and more the larger `distance` is. With a window
 of 48 by 6, `nnedi3` takes 3 to 4 times as long on the Radeon as with 32 by 6: such a
 window no longer fits the registers. With both networks, 256 neurons and no prescreener
 that is 2.3 s per 1080p frame. A much slower GPU could then need so long for one plane that
 the system resets it.
+
+`eedi3` with default settings takes 15 ms for each 1080p frame made from a field on a Radeon
+RX 6800 XT, and 46 ms on an Arc A750. `nnedi3` as its guide, set as for
+QTGMC, adds its own time: 27 and 106 ms in all.
 
 ## The motion plugin
 
@@ -922,7 +944,8 @@ in 16 bits after a curve.
 
 A `convert` that changes colours needs 16 bytes per pixel in one piece. Vulkan lets
 a GPU limit that to 128 MiB, which 4096x2160 exceeds: rendering fails there, and
-`GpuUse::Off` helps. The same holds for the quality plugin. `find_motion` stays below that up to 7680x4320, but not with blocks
+`GpuUse::Off` helps. The same holds for the quality plugin,
+for `eedi3` with a `distance` from 28 on in 4K, and for any `eedi3` in 8K. `find_motion` stays below that up to 7680x4320, but not with blocks
 of 16 or 32 there. Desktop GPUs allow much more.
 
 Tests skip this without a GPU. `REVONTULET_REQUIRE_GPU=1` makes them fail instead,

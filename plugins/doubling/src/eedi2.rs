@@ -61,7 +61,7 @@ pub(crate) fn eedi2(clip: Clip, settings: &Eedi2Settings) -> Result<Clip> {
         _ => false,
     };
     let numbers = [false, is_narrow].map(|is_narrow| Numbers::new(settings, most, is_narrow));
-    filled::filled(clip, &settings.rows, |_| Eedi2 {
+    filled::filled(clip, None, &settings.rows, |_| Eedi2 {
         settings: settings.clone(),
         shaders: Shaders::new(settings, &numbers[0], content),
         numbers,

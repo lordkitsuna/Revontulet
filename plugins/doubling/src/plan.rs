@@ -151,6 +151,22 @@ impl Plan {
         Ok(Task { kept, properties })
     }
 
+    /// Refuses a frame of a guide that mixes rows of two moments, where the result does not.
+    pub(crate) fn check_guide(&self, guide: &FrameProperties) -> Result<()> {
+        let is_interlaced = matches!(
+            guide.field_order,
+            FieldOrder::TopFirst | FieldOrder::BottomFirst
+        );
+        if is_interlaced && !matches!(self.rows, Rows::Replaced { .. }) {
+            return Err(Error::InvalidArgument {
+                filter: self.name,
+                argument: "guide",
+                reason: "it is interlaced, but has to look like the result".to_owned(),
+            });
+        }
+        Ok(())
+    }
+
     /// The field that an interlaced frame shows first or second.
     fn shown(
         &self,

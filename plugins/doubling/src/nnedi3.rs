@@ -64,7 +64,7 @@ struct Marks {
 
 pub(crate) fn nnedi3(clip: Clip, settings: &Nnedi3Settings) -> Result<Clip> {
     let content = Content::of(&settings.rows);
-    filled::filled(clip, &settings.rows, |output| {
+    filled::filled(clip, None, &settings.rows, |output| {
         let most = output.sample.max_value();
         let prescreener = Prescreener::new(settings.prescreen, most);
         let predictors = weights::predictors(settings);
