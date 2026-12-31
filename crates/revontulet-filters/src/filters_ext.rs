@@ -25,6 +25,8 @@ use crate::convert;
 use crate::crop;
 use crate::masks;
 use crate::masks::Extreme;
+use crate::plane_number;
+use crate::plane_number::PlaneNumber;
 use crate::planes;
 use crate::rearrange;
 use crate::resize;
@@ -150,6 +152,34 @@ pub trait FiltersExt: Sized {
     /// # Errors
     /// If the radius is too large. Also, when rendering, if a frame is interlaced.
     fn shrink(self, radius: usize, shape: Shape) -> Result<Clip>;
+
+    /// Fills each plane with its smallest sample, so that formulas can use the number for every
+    /// sample:
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::Result;
+    /// use revontulet_filters::FiltersExt;
+    /// use revontulet_filters::Formula;
+    /// use revontulet_filters::PlaneFormulas;
+    ///
+    /// /// Moves the darkest sample of the first plane to 0.
+    /// fn darken(clip: Clip) -> Result<Clip> {
+    ///     let least = clip.clone().plane_minimum();
+    ///     clip.calculate([least], &PlaneFormulas::first(Formula::clip(0) - Formula::clip(1)))
+    /// }
+    /// ```
+    ///
+    /// Floats that are no number have no place in an order. With one in a plane, the CPU and the
+    /// GPU can find other samples.
+    fn plane_minimum(self) -> Clip;
+
+    /// Fills each plane with its largest sample. See [`plane_minimum`](Self::plane_minimum).
+    fn plane_maximum(self) -> Clip;
+
+    /// Fills each plane with the average of its samples. In whole numbers that is rounded. See
+    /// [`plane_minimum`](Self::plane_minimum).
+    fn plane_average(self) -> Clip;
 
     /// Mixes each sample with those around it, along rows and columns. Beyond the edges the
     /// last sample repeats. U and V are blurred by as many of their own samples, which is
@@ -303,6 +333,18 @@ impl FiltersExt for Clip {
 
     fn shrink(self, radius: usize, shape: Shape) -> Result<Clip> {
         masks::extreme(self, Extreme::Smallest, radius, shape)
+    }
+
+    fn plane_minimum(self) -> Clip {
+        plane_number::fill(self, PlaneNumber::Smallest)
+    }
+
+    fn plane_maximum(self) -> Clip {
+        plane_number::fill(self, PlaneNumber::Largest)
+    }
+
+    fn plane_average(self) -> Clip {
+        plane_number::fill(self, PlaneNumber::Average)
     }
 
     fn blur(self, across: Blur, down: Blur) -> Result<Clip> {

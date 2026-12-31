@@ -68,6 +68,7 @@ The rest of the small functions of VapourSynth that scripts are made of:
 | VapourSynth | Here |
 |---|---|
 | `Maximum`, `Minimum`, `mt_expand_multi`, `mt_inpand_multi` | `grow`, `shrink` |
+| `PlaneStats`, `PlaneMinMax`, `PlaneAverage` | `plane_minimum`, `plane_maximum`, `plane_average` |
 | `MaskedMerge` | `merge` |
 | `BoxBlur`, a plain `TCanny` | `blur` with `Blur::Mean`, `Blur::Gaussian` |
 | `Convolution`, `Sobel`, `Prewitt` | `Read::weighted` in a formula |
@@ -90,8 +91,12 @@ Differences, on purpose:
 - Values are always from 0 to 255, also the colour of `add_borders`.
 - `turn` refuses pictures whose colours would lie where no frame can state it. The filters of
   VapourSynth leave the statement as it was, and the colours are off by a sample of brightness.
-- Filters that decide by a frame's content (`FrameEval`, `PlaneStats`) are missing.
-  Frames have no place yet for what a script finds out about them.
+- What `PlaneStats` writes into properties fills the planes of a clip here, for formulas to read.
+  Whole numbers round the average. How much two clips differ is the average of a formula, but
+  `convert` both to floats before that: a mean difference of a third of a step would round to 0.
+  `PlaneMinMax` can leave out a share of the samples, and `PlaneAverage` some values, which is
+  missing.
+- Filters that build another script for each frame (`FrameEval`) are missing.
 
 ## The smoothing plugin
 
