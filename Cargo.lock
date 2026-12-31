@@ -500,6 +500,7 @@ dependencies = [
  "revontulet-edges",
  "revontulet-fields",
  "revontulet-filters",
+ "revontulet-frequency",
  "revontulet-grain",
  "revontulet-motion",
  "revontulet-nl-means",

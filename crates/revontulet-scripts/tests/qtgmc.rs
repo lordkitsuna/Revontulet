@@ -19,6 +19,8 @@ use revontulet_filters::FiltersExt;
 use revontulet_filters::Shape;
 use revontulet_scripts::BackBlend;
 use revontulet_scripts::Lossless;
+use revontulet_scripts::NoiseRows;
+use revontulet_scripts::QtgmcNoise;
 use revontulet_scripts::QtgmcSettings;
 use revontulet_scripts::ScriptsExt;
 use revontulet_scripts::SharpenLimit;
@@ -38,6 +40,12 @@ fn settings(change: Change) -> QtgmcSettings {
     settings.interpolation.both_networks = false;
     change(&mut settings);
     settings
+}
+
+fn noise(settings: &mut QtgmcSettings, change: fn(&mut QtgmcNoise)) {
+    let mut noise = QtgmcNoise::default();
+    change(&mut noise);
+    settings.noise = Some(noise);
 }
 
 /// Slanted lines that move to the right by `speed` samples in each frame, from 0 to 1.
@@ -180,9 +188,20 @@ fn every_field_becomes_a_frame() {
 
 #[test]
 fn lossless_keeps_the_rows_of_the_source() {
-    for order in [FieldOrder::TopFirst, FieldOrder::BottomFirst] {
+    let changes: [Change; 2] = [
+        |settings| settings.lossless = Lossless::AtTheEnd,
+        |settings| {
+            settings.lossless = Lossless::AtTheEnd;
+            noise(settings, |noise| noise.part_at_the_end = 1.0);
+        },
+    ];
+    for (order, change) in [
+        (FieldOrder::TopFirst, changes[0]),
+        (FieldOrder::BottomFirst, changes[0]),
+        (FieldOrder::BottomFirst, changes[1]),
+    ] {
         let truth = clip(SampleFormat::U8, PlaneLayout::Yuv420, 8, 1.0);
-        let settings = settings(|settings| settings.lossless = Lossless::AtTheEnd);
+        let settings = settings(change);
         let made = interlaced(truth.clone(), order).qtgmc(order, &settings);
         let made = made.expect("valid settings");
         for n in [2, 3] {
@@ -293,7 +312,7 @@ fn the_last_limit_holds_the_result() {
 
 #[test]
 fn every_setting_does_something() {
-    let changes: [(&str, Change, Change); 15] = [
+    let changes: [(&str, Change, Change); 22] = [
         (
             "range",
             |_| (),
@@ -342,6 +361,37 @@ fn every_setting_does_something() {
             |_| (),
             |settings| settings.final_strength = 1000.0,
         ),
+        ("noise", |_| (), |settings| noise(settings, |_| ())),
+        (
+            "is_along_motion",
+            |settings| noise(settings, |_| ()),
+            |settings| noise(settings, |noise| noise.is_along_motion = false),
+        ),
+        (
+            "cleans_source",
+            |settings| noise(settings, |_| ()),
+            |settings| noise(settings, |noise| noise.cleans_source = true),
+        ),
+        (
+            "from the next field",
+            |settings| noise(settings, |_| ()),
+            |settings| noise(settings, |noise| noise.rows = NoiseRows::FromNextField),
+        ),
+        (
+            "interpolated",
+            |settings| noise(settings, |_| ()),
+            |settings| noise(settings, |noise| noise.rows = NoiseRows::Interpolated),
+        ),
+        (
+            "is_steady",
+            |settings| noise(settings, |_| ()),
+            |settings| noise(settings, |noise| noise.is_steady = false),
+        ),
+        (
+            "part_before_last_mean",
+            |settings| noise(settings, |_| ()),
+            |settings| noise(settings, |noise| noise.part_before_last_mean = 0.5),
+        ),
         (
             "matched",
             |_| (),
@@ -367,6 +417,83 @@ fn every_setting_does_something() {
         });
         assert!(distance(&before, &after) > 0.001, "{name} does nothing");
     }
+}
+
+/// The rows of a cleaned source are in the same places, and its frames state the same.
+#[test]
+fn a_cleaned_source_keeps_its_rows_and_times() {
+    for order in [FieldOrder::TopFirst, FieldOrder::BottomFirst] {
+        // Lines so thin that a row in the place of another shows.
+        let info = clip(SampleFormat::U8, PlaneLayout::Grey, 8, 0.0);
+        let info = info.info().clone();
+        let mut properties = FrameProperties::default();
+        properties.duration = Some(Rational::new(1, 50));
+        let truth = revontulet_testkit::painted_clip(info, properties, |at| {
+            100.0 + 25.0 * (at.y * 5 % 7) as f32
+        });
+        let source = interlaced(truth, order);
+        let [plain, cleaned] = [false, true].map(|cleans| {
+            let mut settings = settings(|settings| settings.lossless = Lossless::AtTheEnd);
+            if cleans {
+                noise(&mut settings, |noise| noise.cleans_source = true);
+            }
+            let made = source.clone().qtgmc(order, &settings);
+            render(&made.expect("valid settings"), 5)
+        });
+        let difference = distance(&plain, &cleaned);
+        assert!(difference < 1.0, "{order:?}: {difference}");
+        assert_eq!(plain.properties(), cleaned.properties(), "{order:?}");
+    }
+}
+
+/// The noise that is left: how much a clip differs from the same scene without any.
+#[test]
+fn noise_comes_back_or_goes() {
+    let order = FieldOrder::TopFirst;
+    let clean = clip(SampleFormat::U8, PlaneLayout::Grey, 12, 0.0);
+    let grain = |at: Position| {
+        // The bits of a number that has little to do with those next to it.
+        let mut bits = (at.x + at.y * 251 + at.frame * 65_537) as u32;
+        for _ in 0..3 {
+            bits = (bits ^ bits >> 15).wrapping_mul(0x2c1b_3c6d);
+        }
+        (bits >> 16) as f32 / 65_536.0 * 12.0 - 6.0
+    };
+    let noisy = revontulet_testkit::painted_clip(
+        clean.info().clone(),
+        FrameProperties::default(),
+        move |at| (16.0 + 219.0 * lines(at, 0.0) + grain(at)).round(),
+    );
+    let noise_left = |change: Change| {
+        let made = |clip: &Clip| {
+            let made = interlaced(clip.clone(), order).qtgmc(order, &settings(change));
+            render(&made.expect("valid settings"), 6)
+        };
+        // Both are as sharp, so only the noise is left.
+        distance(&made(&noisy), &made(&clean))
+    };
+    let usual = noise_left(|_| ());
+    let with_all = noise_left(|settings| {
+        noise(settings, |noise| {
+            noise.part_at_the_end = 1.0;
+        });
+    });
+    let early = noise_left(|settings| {
+        noise(settings, |noise| {
+            noise.part_at_the_end = 0.0;
+            noise.part_before_last_mean = 1.0;
+        });
+    });
+    let cleaned = noise_left(|settings| {
+        noise(settings, |noise| {
+            noise.part_at_the_end = 0.0;
+            noise.cleans_source = true;
+        });
+    });
+    println!("{usual}, all back {with_all}, early {early}, cleaned {cleaned}");
+    assert!(with_all > 1.2 * usual, "{with_all}, {usual} without");
+    assert!(early > 1.1 * usual, "{early}, {usual} without");
+    assert!(cleaned < 0.8 * usual, "{cleaned}, {usual} without");
 }
 
 /// Without smoothing there are no combs to remove.
@@ -415,8 +542,22 @@ fn lossless_before_sharpening_is_closer_to_the_source() {
 
 #[test]
 fn the_gpu_does_the_same() {
-    let changes: [Change; 8] = [
+    let changes: [Change; 11] = [
         |_| (),
+        |settings| noise(settings, |noise| noise.part_before_last_mean = 0.5),
+        |settings| {
+            noise(settings, |noise| {
+                noise.cleans_source = true;
+                noise.rows = NoiseRows::FromNextField;
+            });
+        },
+        |settings| {
+            noise(settings, |noise| {
+                noise.rows = NoiseRows::Interpolated;
+                noise.is_steady = false;
+                noise.is_along_motion = false;
+            });
+        },
         |settings| settings.source_match = SourceMatch::ThreeTimes,
         |settings| settings.lossless = Lossless::BeforeSharpening,
         |settings| settings.lossless = Lossless::AtTheEnd,
@@ -462,7 +603,7 @@ fn the_gpu_does_the_same() {
 #[test]
 fn what_cannot_be_done_is_refused() {
     let source = clip(SampleFormat::U8, PlaneLayout::Yuv420, 2, 0.0);
-    let changes: [(&str, Change); 11] = [
+    let changes: [(&str, Change); 16] = [
         ("smooth_frames", |settings| settings.smooth_frames = 4),
         ("final_frames", |settings| settings.final_frames = 4),
         ("limit_radius", |settings| settings.limit_radius = 0),
@@ -484,6 +625,21 @@ fn what_cannot_be_done_is_refused() {
         ("source_match", |settings| {
             settings.source_match = SourceMatch::Once;
             settings.smooth_frames = 0;
+        }),
+        ("part_before_last_mean", |settings| {
+            noise(settings, |noise| noise.part_before_last_mean = 2.5);
+        }),
+        ("part_at_the_end", |settings| {
+            noise(settings, |noise| noise.part_at_the_end = f32::NAN);
+        }),
+        ("noise", |settings| {
+            noise(settings, |noise| noise.part_at_the_end = 0.0);
+        }),
+        ("overlap", |settings| {
+            noise(settings, |noise| noise.denoiser.overlap = 16);
+        }),
+        ("frames", |settings| {
+            noise(settings, |noise| noise.denoiser.frames = 7);
         }),
     ];
     for (name, change) in changes {

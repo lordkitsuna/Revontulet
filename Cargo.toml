@@ -32,6 +32,7 @@ revontulet-edges = { path = "plugins/edges" }
 revontulet-engine = { path = "crates/revontulet-engine" }
 revontulet-fields = { path = "plugins/fields" }
 revontulet-filters = { path = "crates/revontulet-filters" }
+revontulet-frequency = { path = "plugins/frequency" }
 revontulet-grain = { path = "plugins/grain" }
 revontulet-motion = { path = "plugins/motion" }
 revontulet-nl-means = { path = "plugins/nl-means" }

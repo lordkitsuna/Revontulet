@@ -13,10 +13,12 @@ use revontulet_motion::DegrainSettings;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
 
+use super::noise;
 use super::own_rows;
 use super::search;
 use super::settings;
 use super::settings::Lossless;
+use super::settings::QtgmcNoise;
 use super::settings::QtgmcSettings;
 use super::settings::SharpenLimit;
 use super::settings::SourceMatch;
@@ -61,6 +63,8 @@ struct Deinterlacer<'settings> {
     settings: &'settings QtgmcSettings,
     /// `None` if no step needs it.
     motion: Option<Motion>,
+    /// `None` if none is to come back.
+    noise: Option<Clip>,
 }
 
 pub(crate) fn qtgmc(clip: Clip, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {
@@ -70,20 +74,37 @@ pub(crate) fn qtgmc(clip: Clip, order: FieldOrder, settings: &QtgmcSettings) -> 
         return Err(settings::invalid("order", reason));
     }
     let source = clip.set_field_order(order);
-    let bobbed = bob(source.clone(), order, settings)?;
     let limit_frames = match settings.limit() {
         SharpenLimit::OverTime => settings.limit_radius,
         SharpenLimit::Off | SharpenLimit::Around => 0,
     };
-    let frames = settings.smooth_frames.max(settings.final_frames);
-    let motion = match frames.max(limit_frames) {
+    let noise_frames = settings.noise.as_ref().map_or(0, QtgmcNoise::motion_frames);
+    let frames = [settings.smooth_frames, settings.final_frames, noise_frames];
+    let frames = frames.into_iter().fold(limit_frames, usize::max);
+    let draft = search::draft(&noise::doubled(&source, order)?, order)?;
+    let motion = match frames {
         0 => None,
-        frames => Some(search::motion(&bobbed, order, settings.range, frames)?),
+        frames => Some(search::motion(draft.clone(), settings.range, frames)?),
     };
+    let (mut source, mut noise) = (source, None);
+    if let Some(settings) = &settings.noise {
+        let motion = motion.as_ref();
+        let cleaned = noise::cleaned(&draft, motion, settings)?;
+        if settings.cleans_source {
+            let fields = own_rows::interlaced(cleaned.clone(), order)?;
+            // The frames keep what those of the source state, such as their times.
+            source = source.calculate([fields], &PlaneFormulas::all(Formula::clip(1)))?;
+        }
+        if settings.is_given_back() {
+            noise = Some(noise::found(draft, cleaned, order, motion, settings)?);
+        }
+    }
+    let bobbed = bob(source.clone(), order, settings)?;
     let deinterlacer = Deinterlacer {
         order,
         settings,
         motion,
+        noise,
     };
     deinterlacer.run(&source, bobbed)
 }
@@ -109,6 +130,9 @@ impl Deinterlacer<'_> {
             made = self.lossless(made, &bobbed)?;
         }
         made = sharpen::sharpened(made, &bobbed, self.motion.as_ref(), settings)?;
+        let part = |part: fn(&QtgmcNoise) -> f32| settings.noise.as_ref().map_or(0.0, part);
+        let noise = self.noise.as_ref();
+        made = noise::with_noise(made, noise, part(|noise| noise.part_before_last_mean))?;
         if let Some(motion) = &self.motion
             && settings.final_frames > 0
         {
@@ -127,7 +151,16 @@ impl Deinterlacer<'_> {
         if settings.lossless == Lossless::AtTheEnd && is_changed {
             made = self.lossless(made, &bobbed)?;
         }
-        Ok(made)
+        let noisy = noise::with_noise(made.clone(), noise, part(|noise| noise.part_at_the_end))?;
+        let is_cleaned = settings
+            .noise
+            .as_ref()
+            .is_some_and(|noise| noise.cleans_source);
+        if settings.lossless == Lossless::AtTheEnd && !is_cleaned {
+            // These rows still have all their noise.
+            return own_rows::with_own(noisy, &made, self.order);
+        }
+        Ok(noisy)
     }
 
     fn binomial_mean(&self, clip: Clip, frames: usize) -> Result<Clip> {
@@ -224,6 +257,7 @@ mod tests {
             order: FieldOrder::TopFirst,
             settings: &settings,
             motion: Some(clip.clone().find_motion(&search)?),
+            noise: None,
         };
         let made = deinterlacer.binomial_mean(clip, 2)?;
         let found = painted::column(&made, 2)[9];

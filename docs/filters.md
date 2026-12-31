@@ -997,6 +997,25 @@ SCUNet, which is newer, is not ported. It has other kinds of layers.
 
 `source_match` brings back what the means lost, and `lossless` the rows of the source.
 
+The means take a part of the noise and grain away too, the more the weaker it is. With `noise`,
+`dfttest` finds it before that, in frames moved along with the picture, and `qtgmc` gives a part
+of it back. A field has the noise of half the rows only. The others get new noise, or that of the
+next field. `cleans_source` makes everything else from the source without noise, which is for
+noisy video.
+
+On 2026-12-31 this was measured on six frames each of three pieces of film, with noise added that
+changes samples by 1.3 and by 4 steps. In flat parts, this is how strong grain was compared with
+the true frames, in percent, for rows of the source and for the others:
+
+| Settings | 1.3 steps | 4 steps |
+|---|---|---|
+| Without `noise` | 86, 79 | 94, 81 |
+| `noise` as by default, 0.3 back | 102, 84 | 105, 83 |
+| All of it back | 134, 103 | 126, 90 |
+| `cleans_source`, nothing back | 54, 51 | 64, 60 |
+| `cleans_source`, 0.3 back | 65, 57 | 73, 62 |
+| `cleans_source`, all of it back | 94, 78 | 92, 70 |
+
 On 2026-12-30 it was compared with the original on the ten pieces of film that the motion plugin
 was measured on. They were made interlaced, and four frames of each compared with the true ones.
 The original had 1000 for `thscd1`, as with its own 180 it did nothing on at least three of them.
@@ -1025,8 +1044,13 @@ Differences from the original, on purpose:
   nnedi3 made.
 - The motion search is that of the motion plugin with its own `smoothness`.
 - Whether whole numbers use the full range is a setting, `range`. The original asks the frames.
-- The steps for noise (`denoise`, `noise_restore`), the masks for `repair` and `deshimmer`, and
-  the motion blur are missing. Clips for the motion search cannot be given either.
+- The masks for `repair` and `deshimmer`, and the motion blur are missing. Clips for the motion
+  search cannot be given either.
+- Only `dfttest` can look for noise (`func`), and `func_comp_args` and `stabilize_comp_args` are
+  missing. New noise depends on two rows above and two below. In the original it is one row on one
+  side. `noise` gives a part back by default, and is refused if it gives none back and does not
+  clean the source either. With `Lossless::AtTheEnd`, the source's rows get no noise on top of
+  their own, unless `cleans_source` took it away. In the original they do.
 - Only nnedi3 can fill in rows, with the same settings for `source_match`.
 - `smooth_frames`, `final_frames` and `limit_radius` go up to 3.
 - Each mean has one strength for all planes and distances: `thsad2` is missing. `limit_margin` is

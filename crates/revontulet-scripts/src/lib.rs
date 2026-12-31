@@ -53,6 +53,8 @@ pub use missing_frames::ReplaceRepeatedSettings;
 pub use overlay::OverlaySettings;
 pub use qtgmc::BackBlend;
 pub use qtgmc::Lossless;
+pub use qtgmc::NoiseRows;
+pub use qtgmc::QtgmcNoise;
 pub use qtgmc::QtgmcSettings;
 pub use qtgmc::SharpenLimit;
 pub use qtgmc::SourceMatch;

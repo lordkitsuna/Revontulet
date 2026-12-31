@@ -6,6 +6,7 @@
 //! the shimmer to remove.
 
 mod deinterlace;
+mod noise;
 mod own_rows;
 #[cfg(test)]
 mod painted;
@@ -17,6 +18,8 @@ mod shimmer;
 pub(crate) use deinterlace::qtgmc;
 pub use settings::BackBlend;
 pub use settings::Lossless;
+pub use settings::NoiseRows;
+pub use settings::QtgmcNoise;
 pub use settings::QtgmcSettings;
 pub use settings::SharpenLimit;
 pub use settings::SourceMatch;

@@ -7,6 +7,7 @@ use revontulet_doubling::Neurons;
 use revontulet_doubling::Nnedi3Settings;
 use revontulet_doubling::Prescreen;
 use revontulet_doubling::Window;
+use revontulet_frequency::DfttestSettings;
 
 /// How [`qtgmc`](crate::ScriptsExt::qtgmc) works. The defaults suit most video.
 #[derive(Clone, Debug)]
@@ -18,6 +19,9 @@ pub struct QtgmcSettings {
     /// How nnedi3 fills in the missing rows. `rows` does not count. By default it looks at 16 by
     /// 6 samples with 256 neurons, both networks and the most careful of the newer prescreeners.
     pub interpolation: Nnedi3Settings,
+    /// What to do with the noise of the source. The means take a part of it away. `None`, the
+    /// default, leaves it at that.
+    pub noise: Option<QtgmcNoise>,
     /// How many frames before and after to use for the first mean along the motion, from 0 to 3.
     /// More remove more shimmer, and can blur. 2 by default. The weights are those of a binomial
     /// blur.
@@ -57,6 +61,98 @@ pub struct QtgmcSettings {
     pub final_strength: f32,
 }
 
+/// How to find noise before the means along the motion, to give a part of it back or to go on
+/// without it.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct QtgmcNoise {
+    /// What tells noise from the picture. By default it looks at 2 frames before and after.
+    pub denoiser: DfttestSettings,
+    /// Whether the denoiser sees the frames around as if nothing had moved. Better where there is
+    /// motion, and slower. On by default.
+    pub is_along_motion: bool,
+    /// Whether all else is made from the source without its noise. Off by default: then the noise
+    /// is only looked for to give it back.
+    pub cleans_source: bool,
+    /// Where the noise of the missing rows comes from.
+    pub rows: NoiseRows,
+    /// Whether to mix the noise with that of the next frame, so it flickers less. On by default.
+    pub is_steady: bool,
+    /// How much of the noise to give back before the last mean, from 0 to 2. That keeps what is
+    /// the same in frames in a row. 0 by default. [`Lossless::AtTheEnd`] takes it out of the
+    /// source's rows again.
+    pub part_before_last_mean: f32,
+    /// How much of it to give back at the end, from 0 to 2. 0.3 by default, with which grain is about
+    /// as strong as in the source. With `cleans_source` it takes 1 for that.
+    /// Without that, [`Lossless::AtTheEnd`] leaves the source's rows as they are: they have all
+    /// their noise.
+    pub part_at_the_end: f32,
+}
+
+/// Where the noise of the rows comes from that a field does not have.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NoiseRows {
+    /// It is new, and about 70 % as strong as in the rows around.
+    #[default]
+    Generated,
+    /// From the next field, which has these rows. So half of the noise is one frame early. The last
+    /// frame has no next field, and gets it from the rows above and below.
+    FromNextField,
+    /// From the rows above and below, on a cubic curve. That is coarse.
+    Interpolated,
+}
+
+impl Default for QtgmcNoise {
+    fn default() -> Self {
+        let mut denoiser = DfttestSettings::default();
+        denoiser.frames = 2;
+        Self {
+            denoiser,
+            is_along_motion: true,
+            cleans_source: false,
+            rows: NoiseRows::default(),
+            is_steady: true,
+            part_before_last_mean: 0.0,
+            part_at_the_end: 0.3,
+        }
+    }
+}
+
+impl QtgmcNoise {
+    pub(super) fn is_given_back(&self) -> bool {
+        self.part_before_last_mean > 0.0 || self.part_at_the_end > 0.0
+    }
+
+    /// How far the motion has to be known.
+    pub(super) fn motion_frames(&self) -> usize {
+        let denoiser = if self.is_along_motion {
+            self.denoiser.frames
+        } else {
+            0
+        };
+        denoiser.max(usize::from(self.is_steady && self.is_given_back()))
+    }
+
+    fn validate(&self) -> Result<()> {
+        let parts = [
+            ("noise.part_before_last_mean", self.part_before_last_mean),
+            ("noise.part_at_the_end", self.part_at_the_end),
+        ];
+        for (argument, found) in parts {
+            if !(0.0..=2.0).contains(&found) {
+                let reason = format!("it is {found}, but must be from 0 to 2");
+                return Err(invalid(argument, reason));
+            }
+        }
+        if !self.cleans_source && !self.is_given_back() {
+            let reason = "it would do nothing: give a part back, or set `cleans_source`";
+            return Err(invalid("noise", reason.to_owned()));
+        }
+        Ok(())
+    }
+}
+
 /// How to get closer to the source. A mean along the motion loses detail. This finds out how much,
 /// by putting the fields of the result in the place of the source's. It is slow, brings noise
 /// back, and needs `smooth_frames` above 0.
@@ -84,7 +180,9 @@ pub enum Lossless {
     /// Before sharpening. The result is close to the source and has few faults. The same as `Off`
     /// if `smooth_frames` is 0.
     BeforeSharpening,
-    /// At the end, so the result holds the source's rows as they are. Combs can stay where the
+    /// At the end, so the result holds the source's rows as they are. With
+    /// [`cleans_source`](QtgmcNoise::cleans_source), they are those without noise, and what is given
+    /// back comes on top. Combs can stay where the
     /// other rows do not fit them.
     AtTheEnd,
 }
@@ -127,6 +225,7 @@ impl Default for QtgmcSettings {
         Self {
             range: ColourRange::Limited,
             interpolation,
+            noise: None,
             smooth_frames: 2,
             smooth_strength: 320.0,
             source_match: SourceMatch::default(),
@@ -192,6 +291,9 @@ impl QtgmcSettings {
                 let reason = format!("it is {found}, but must be from 0 to {most}");
                 return Err(invalid(argument, reason));
             }
+        }
+        if let Some(noise) = &self.noise {
+            noise.validate()?;
         }
         if self.source_match != SourceMatch::Off && self.smooth_frames == 0 {
             let reason = "it needs `smooth_frames` above 0".to_owned();

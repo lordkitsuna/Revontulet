@@ -45,14 +45,9 @@ const CUT: f32 = 25.5;
 const DARK_SLOPE: f32 = 2.0;
 const DARK_PART: f32 = 0.0625;
 
-/// `bobbed` has a frame for each field, and whole numbers are in `range`.
-pub(super) fn motion(
-    bobbed: &Clip,
-    order: FieldOrder,
-    range: ColourRange,
-    frames: usize,
-) -> Result<Motion> {
-    let soft = soft(draft(bobbed, order)?, range)?;
+/// `draft` comes from [`draft`], and whole numbers are in `range`.
+pub(super) fn motion(draft: Clip, range: ColourRange, frames: usize) -> Result<Motion> {
+    let soft = soft(draft, range)?;
     let mut search = SearchSettings::default();
     search.frames = frames;
     search.block_size = 16;
@@ -69,7 +64,8 @@ pub(super) fn motion(
 }
 
 /// Fills in the missing rows on a cubic curve (Catmull-Rom), which looks alike in both fields.
-fn draft(bobbed: &Clip, order: FieldOrder) -> Result<Clip> {
+/// `bobbed` has a frame for each field.
+pub(super) fn draft(bobbed: &Clip, order: FieldOrder) -> Result<Clip> {
     let row = |down| Formula::from(Read::clip(0).shifted(0, down));
     let near = (row(-1) + row(1)) * 9.0;
     let made = (near - row(-3) - row(3)) / 16.0;
