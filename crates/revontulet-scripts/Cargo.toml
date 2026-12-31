@@ -13,7 +13,9 @@ workspace = true
 
 [dependencies]
 revontulet-api.workspace = true
+revontulet-colour.workspace = true
 revontulet-doubling.workspace = true
+revontulet-edges.workspace = true
 revontulet-fields.workspace = true
 revontulet-filters.workspace = true
 revontulet-motion.workspace = true

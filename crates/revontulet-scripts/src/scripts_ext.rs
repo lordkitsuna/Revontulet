@@ -7,10 +7,16 @@ use revontulet_api::Result;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
 use crate::EdgeCleanerSettings;
+use crate::EdgeLinesSettings;
 use crate::FineDehaloSettings;
+use crate::OverlaySettings;
 use crate::QtgmcSettings;
 use crate::YahrSettings;
+use crate::crossfade;
 use crate::dehalo;
+use crate::edge_lines;
+use crate::masks;
+use crate::overlay;
 use crate::qtgmc;
 
 /// Adds filters that are put together from others to [`Clip`].
@@ -65,6 +71,67 @@ pub trait ScriptsExt: Sized {
     /// If `order` is neither `TopFirst` nor `BottomFirst`, the clip is RGB, its height does not
     /// fit two fields, or a setting is out of range.
     fn qtgmc(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip>;
+
+    /// Fades into `next` over the last `frames` frames of this clip and the first of `next`,
+    /// which then play at the same time. 0 plays one after the other.
+    ///
+    /// # Errors
+    /// If a clip has fewer frames than that, or they differ in size or format.
+    fn crossfade(self, next: Clip, frames: usize) -> Result<Clip>;
+
+    /// Lays `over` on this clip, such as a logo. For other ways to mix the two, make `over` with
+    /// `calculate` first.
+    ///
+    /// # Errors
+    /// If `over` has another format or length, the mask another size or length, a position cuts
+    /// through samples of U and V, a size does, or the opacity is out of range. When rendering, if
+    /// a frame of `over` or its mask is interlaced and would have to be moved by an odd number of
+    /// rows, or scaled down for U and V in 4:2:0.
+    fn overlay(self, over: Clip, settings: &OverlaySettings) -> Result<Clip>;
+
+    /// Makes single rows and columns brighter or darker, as those at the edges of a picture are
+    /// often wrong. It works on the brightness only, and takes whole numbers for limited range.
+    ///
+    /// # Errors
+    /// If the clip is RGB, or a line does not exist, is there twice or has a number out of range.
+    fn fix_edge_lines(self, settings: &EdgeLinesSettings) -> Result<Clip>;
+
+    /// White on subtitles that are part of the picture, from a clip without them. They have to
+    /// be nearly white with a nearly black border, or the other way round. With it, `merge` takes
+    /// only these places from the other clip. It grows by `growth` samples in the end, at most
+    /// 64, and by default by one for each 200 columns. Whole numbers are taken for limited range.
+    ///
+    /// # Errors
+    /// If a clip is RGB, both differ in size, length or sample format, or `growth` is too large.
+    /// When rendering, if a frame is interlaced.
+    fn subtitle_mask(self, clean: Clip, growth: Option<usize>) -> Result<Clip>;
+
+    /// The same for subtitles of any colour, also while they fade. It finds edges that are
+    /// stronger than those in `clean` by `least` steps of 8-bit video, where 20 is a good start.
+    /// Then it grows by `growth` samples, at most 64. 8 is usual. It finds more wrong places too.
+    ///
+    /// # Errors
+    /// The same as for [`subtitle_mask`](Self::subtitle_mask), or if `least` is not above 0
+    /// and at most 255.
+    fn fading_subtitle_mask(self, clean: Clip, least: f32, growth: usize) -> Result<Clip>;
+
+    /// White on what was not enlarged with the rest of the picture, such as credits. `enlarged`
+    /// is this clip after `descale`, enlarged again the same way. The mask has the size of the
+    /// descaled clip, `[width, height]`. `threshold` says from which difference on, in steps of
+    /// 8-bit video, where 13 is usual.
+    ///
+    /// # Errors
+    /// If a clip is RGB, both differ in size, length or sample format, or a number is out of
+    /// range. When rendering, if a frame is interlaced and its height would change.
+    fn descale_mask(self, enlarged: Clip, size: [usize; 2], threshold: f32) -> Result<Clip>;
+
+    /// Edges, found in dark scenes too, as those are made brighter with `retinex` first. `blur`
+    /// is that of [`EdgeMaskSettings`](revontulet_edges::EdgeMaskSettings), and 1 is usual.
+    ///
+    /// # Errors
+    /// If the clip is RGB or `blur` is out of range. When rendering, if a frame of whole numbers
+    /// does not state its colour range, or is interlaced.
+    fn dark_edge_mask(self, blur: f32) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -90,5 +157,33 @@ impl ScriptsExt for Clip {
 
     fn qtgmc(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {
         qtgmc::qtgmc(self, order, settings)
+    }
+
+    fn crossfade(self, next: Clip, frames: usize) -> Result<Clip> {
+        crossfade::crossfade(self, next, frames)
+    }
+
+    fn overlay(self, over: Clip, settings: &OverlaySettings) -> Result<Clip> {
+        overlay::overlay(self, over, settings)
+    }
+
+    fn fix_edge_lines(self, settings: &EdgeLinesSettings) -> Result<Clip> {
+        edge_lines::fix_edge_lines(self, settings)
+    }
+
+    fn subtitle_mask(self, clean: Clip, growth: Option<usize>) -> Result<Clip> {
+        masks::subtitle_mask(self, clean, growth)
+    }
+
+    fn fading_subtitle_mask(self, clean: Clip, least: f32, growth: usize) -> Result<Clip> {
+        masks::fading_subtitle_mask(self, clean, least, growth)
+    }
+
+    fn descale_mask(self, enlarged: Clip, size: [usize; 2], threshold: f32) -> Result<Clip> {
+        masks::descale_mask(self, enlarged, size, threshold)
+    }
+
+    fn dark_edge_mask(self, blur: f32) -> Result<Clip> {
+        masks::dark_edge_mask(self, blur)
     }
 }

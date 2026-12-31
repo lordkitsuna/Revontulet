@@ -20,7 +20,7 @@ and deinterlaces along edges with SangNom, nnedi3 and EEDI2. `plugins/quality` m
 how much a clip differs from another, with SSIMULACRA2 and Butteraugli. `plugins/networks`
 removes noise and blocks with the neural networks FFDNet and DPIR, whose weights you download.
 `revontulet-scripts` puts filters of all these together: so far it has QTGMC, the deinterlacer, and
-removes halos and ringing.
+removes halos and ringing, and has masks for subtitles and credits, an overlay and a crossfade.
 All of them work on the GPU if there is one, and on the CPU otherwise. Only the last step of
 `canny` always runs on the CPU.
 

@@ -495,7 +495,9 @@ name = "revontulet-scripts"
 version = "0.1.0"
 dependencies = [
  "revontulet-api",
+ "revontulet-colour",
  "revontulet-doubling",
+ "revontulet-edges",
  "revontulet-fields",
  "revontulet-filters",
  "revontulet-motion",

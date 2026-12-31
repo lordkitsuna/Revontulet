@@ -5,12 +5,12 @@ use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
 use revontulet_filters::Shape;
 use revontulet_smooth::SmoothExt;
 
 use super::parts;
 use super::settings;
+use crate::masks;
 
 /// How often edges are followed by one sample from their strong parts to weaker ones.
 const FOLLOWED: usize = 4;
@@ -116,38 +116,17 @@ fn mask(brightness: Clip, settings: &DeringSettings) -> Result<Clip> {
     let edges = parts::edges(brightness)?;
     let is_edge = Formula::clip(0).is_at_least(settings.edges.max(1.0));
     let edges = edges.calculate([], &PlaneFormulas::all(is_edge.choose(255.0, 0.0)))?;
-    let found = followed(&edges)?;
+    // Of the median, only what is an edge itself. It fills gaps too.
+    let found = masks::followed(edges.clone().median(1)?, &edges, FOLLOWED)?;
     let wide = found.clone().grow(settings.radius, Shape::Square)?;
-    let wide = wide.calculate([], &PlaneFormulas::all(inflated()))?;
+    let wide = masks::inflated(wide)?;
     if settings.includes_edges {
         return Ok(wide);
     }
-    let inner = found.calculate([], &PlaneFormulas::all(inflated()))?;
+    let inner = masks::inflated(found)?;
     let inner = inner.shrink(1, Shape::Square)?;
     let ring = Formula::clip(0) * (Formula::from(255.0) - Formula::clip(1)) / 255.0;
     wide.calculate([inner], &PlaneFormulas::all(ring))
-}
-
-/// Follows edges, which are white in `edges`, from where they are not single dots.
-fn followed(edges: &Clip) -> Result<Clip> {
-    // Of the median, only what is an edge itself. It fills gaps too.
-    let strong = Formula::clip(0).min(Formula::clip(1));
-    let mut found = edges
-        .clone()
-        .median(1)?
-        .calculate([edges.clone()], &PlaneFormulas::all(strong))?;
-    for _ in 0..FOLLOWED {
-        let near = found.grow(1, Shape::Square)?;
-        let followed = Formula::clip(0).min(Formula::clip(1));
-        found = near.calculate([edges.clone()], &PlaneFormulas::all(followed))?;
-    }
-    Ok(found)
-}
-
-/// The mean of the eight samples around each one, where that is larger.
-fn inflated() -> Formula {
-    let around = Read::clip(0).weighted([[1.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0]]);
-    Formula::clip(0).max(around / 8.0)
 }
 
 #[cfg(test)]
@@ -166,7 +145,10 @@ mod tests {
             let is_edge = edges.contains(&(at.x, at.y));
             if is_edge { 255.0 } else { 0.0 }
         });
-        let frame = revontulet_testkit::render_frame(&followed(&clip)?, 0)?;
+        let frame = revontulet_testkit::render_frame(
+            &masks::followed(clip.clone().median(1)?, &clip, FOLLOWED)?,
+            0,
+        )?;
         Ok(frame
             .rows::<u8>(0)?
             .flatten()

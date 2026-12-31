@@ -13,7 +13,12 @@
 
 #![forbid(unsafe_code)]
 
+mod crossfade;
 mod dehalo;
+mod edge_lines;
+mod levels;
+mod masks;
+mod overlay;
 mod qtgmc;
 mod scripts_ext;
 
@@ -22,6 +27,9 @@ pub use dehalo::DeringSettings;
 pub use dehalo::EdgeCleanerSettings;
 pub use dehalo::FineDehaloSettings;
 pub use dehalo::YahrSettings;
+pub use edge_lines::EdgeLine;
+pub use edge_lines::EdgeLinesSettings;
+pub use overlay::OverlaySettings;
 pub use qtgmc::BackBlend;
 pub use qtgmc::Lossless;
 pub use qtgmc::QtgmcSettings;

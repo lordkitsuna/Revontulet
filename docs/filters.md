@@ -783,6 +783,8 @@ CPU's time is worked out from a frame of 192x160 samples:
 With the authors' weights, both give what a plain second implementation gives, to 0.0004 steps
 of 8-bit video.
 
+On a Radeon RX 6800 XT, a 1080p frame in colour takes `ffdnet` 0.13 to 0.15 seconds, and `dpir` 1.3.
+
 - FFDNet looks 24 or 30 samples far, and tiles overlap by that much, so they change nothing.
   DPIR looks at nearly the whole frame. Its tiles overlap by 64 samples, where vs-dpir takes 8 by
   default. That changes samples by 0.02 steps on average, and by up to 1.5. A 1080p frame has
@@ -826,6 +828,8 @@ They compare single frames, so they do not show how much less a clip shimmers. B
 also clean grain away, which counts as an error here. On an Arc A750 that did other work too, a
 1080p frame took 140 to 160 ms by default, of which nnedi3 needed 65 to 90, and 270 to 340 ms
 when matched twice.
+A Radeon RX 6800 XT without other work took 43 to 47 ms, of which nnedi3 needed 14, and 72 to 75 ms
+matched twice.
 
 Differences from the original, on purpose:
 
@@ -869,6 +873,36 @@ purpose:
 - `dering` follows edges from their strong parts for four samples, on the GPU, and not to their
   end on the CPU. On a test picture, sixteen samples hardly came closer to the original.
   `msmooth`, `minp` and `ref` are missing, as are a mask of your own and other modes of `repair`.
+
+## Small scripts
+
+These are in `crates/revontulet-scripts` too. Tests hold the masks and `fix_edge_lines` to what the
+originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` and
+`dark_edge_mask` to two steps of 8-bit video, the others to one.
+
+| Script | After | Does |
+|---|---|---|
+| `crossfade` | kagefunc | fades from one clip into the next |
+| `overlay` | havsfunc | lays a clip over another, at a place and with a mask |
+| `fix_edge_lines` | `rektlvls` of rekt | corrects rows and columns that are too dark or too bright |
+| `subtitle_mask` | `hardsubmask` of kagefunc | finds subtitles in the picture, with a clip without them |
+| `fading_subtitle_mask` | `hardsubmask_fades` of kagefunc | the same for any colour, and while they fade |
+| `descale_mask` | `mask_descale` of kagefunc | finds what was not enlarged with the rest |
+| `dark_edge_mask` | `retinex_edgemask` of kagefunc | edges, also in dark scenes |
+
+Differences on purpose:
+
+- `crossfade` begins with the first frame of the next clip. The original begins with its second.
+- `overlay` needs both clips in one format. In 4:2:0 and 4:2:2, U and V take the mean of the mask
+  over each of their samples, where the original takes one of its samples. The other ways to mix are
+  missing: `calculate` makes them in one line each, before the overlay.
+- `subtitle_mask` follows letters for 32 samples from where they meet their border, on the GPU, and
+  not to their end on the CPU. A larger filled area stays open in the middle.
+- `overlay` needs even sizes where U and V have half the columns or rows.
+- `least` of `fading_subtitle_mask` is in steps of 8-bit video: 5000 is 20 here.
+- `threshold` of `descale_mask` is too: 0.05 is 13 here. It gives the mask alone. `merge` puts it to
+  use.
+- At the edges of the picture the last samples repeat, where the originals mirror them.
 
 ## On the GPU
 
