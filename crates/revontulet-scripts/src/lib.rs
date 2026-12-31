@@ -22,6 +22,7 @@ mod levels;
 mod masks;
 mod overlay;
 mod qtgmc;
+mod remove_banding;
 mod scripts_ext;
 
 pub use based_aa::BasedAaSettings;
@@ -40,6 +41,8 @@ pub use qtgmc::Lossless;
 pub use qtgmc::QtgmcSettings;
 pub use qtgmc::SharpenLimit;
 pub use qtgmc::SourceMatch;
+pub use remove_banding::BandingMethod;
+pub use remove_banding::RemoveBandingSettings;
 /// For [`QtgmcSettings::interpolation`], and for [`BasedAaSettings`].
 pub use revontulet_doubling as doubling;
 pub use scripts_ext::ScriptsExt;

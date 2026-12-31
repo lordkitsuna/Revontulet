@@ -500,6 +500,7 @@ dependencies = [
  "revontulet-edges",
  "revontulet-fields",
  "revontulet-filters",
+ "revontulet-grain",
  "revontulet-motion",
  "revontulet-sharpen",
  "revontulet-smooth",

@@ -974,6 +974,56 @@ A float sample that is infinite or no number spoils those around it.
 On a real 1080p clip it takes 10 ms per frame on a Radeon RX 6800 XT and 60 ms on an Arc A750. With
 `Contrast` it takes 8 and 50 ms.
 
+## Removing strong banding
+
+`remove_banding` has two methods, after `mdb_bilateral` and `pfdeband` of vs-jetpack (MIT). Both use
+`deband` and take back what it changed too much with `limit_change`:
+
+- `three_passes` looks at samples far away, then nearer, then near. It is for clean pictures.
+- `below_grain` works on a slightly blurred copy, and puts back what the blur took. It is gentler. With
+  its defaults it does nothing to 8-bit clips, as it allows less than one step: `convert` them first.
+
+The distances are random, so no sample has to equal the original's. Tests compare what is left of
+the banding instead (2026-12-31), on a gradient of 1 step of 8-bit video in 24 columns, stored in whole
+steps. This is the root mean square of the difference from the true gradient, in such steps, and the
+same for means over 9 by 9 samples, where only banding is left:
+
+| | Difference | Banding | Original |
+|---|---|---|---|
+| Before | 0.289 | 0.165 | |
+| `deband`, as in the original's defaults | | | 0.252, 0.105 |
+| `three_passes` | 0.038 | 0.009 | 0.040, 0.010 |
+| `below_grain` | 0.229 | 0.102 | 0.228, 0.101 |
+| `below_grain`, thresholds of `three_passes` | 0.147 | 0.017 | 0.145, 0.016 |
+
+The same with grain of up to 2.4 steps, which should stay:
+
+| | Difference | Banding | Original |
+|---|---|---|---|
+| Before | 0.289 | 0.165 | |
+| `three_passes` | 0.316 | 0.114 | 0.313, 0.116 |
+| `below_grain` | 0.303 | 0.162 | 0.303, 0.162 |
+| `below_grain`, thresholds of `three_passes` | 0.433 | 0.152 | 0.431, 0.149 |
+
+So under strong grain neither does much, and `below_grain` hardly anything: its blur is too small for
+that. With a quarter of the grain, `below_grain` with the higher thresholds is best: 0.269 and 0.024,
+against 0.367 and 0.051 for `three_passes`.
+
+Differences on purpose:
+
+- Thresholds are in steps of 8-bit video, so `thr` is 257 times as much. The first of three passes
+  has exactly half of it, where the original rounds that to a whole `thr`.
+- Each pass looks at other random places. In the original they follow from the same seed.
+- The third pass looks 1 sample far at least. With a `radius` of 1, the original leaves it out.
+- The blur is always the bell curve. Another filter for the banding (`debander`) and another clip to
+  measure against (`ref`) cannot be given.
+
+These stand in for `GradFun3` of fvsfunc, which is not ported: it needs parts of muvsfunc, which has no
+licence. A mask that keeps detail can be laid over the result with `merge`.
+
+On a real 1080p clip `three_passes` takes 1.7 ms per frame on a Radeon RX 6800 XT and 11 ms on an Arc
+A750, and `below_grain` 1.4 and 11 ms.
+
 ## Small scripts
 
 These are in `crates/revontulet-scripts` too. Tests hold the masks and `fix_edge_lines` to what the

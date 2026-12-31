@@ -13,6 +13,7 @@ use crate::FineDehaloSettings;
 use crate::GuidedFilterSettings;
 use crate::OverlaySettings;
 use crate::QtgmcSettings;
+use crate::RemoveBandingSettings;
 use crate::YahrSettings;
 use crate::based_aa;
 use crate::crossfade;
@@ -22,6 +23,7 @@ use crate::guided_filter;
 use crate::masks;
 use crate::overlay;
 use crate::qtgmc;
+use crate::remove_banding;
 
 /// Adds filters that are put together from others to [`Clip`].
 pub trait ScriptsExt: Sized {
@@ -153,6 +155,14 @@ pub trait ScriptsExt: Sized {
     /// If a setting is out of range, or the guide has another layout, size or length. When
     /// rendering, if a frame is interlaced, or has whole numbers and does not state its range.
     fn guided_filter(self, settings: &GuidedFilterSettings) -> Result<Clip>;
+
+    /// Turns the steps of badly stored gradients into gradients, where
+    /// [`deband`](revontulet_grain::GrainExt::deband) alone is not enough, and leaves lines alone.
+    /// 8 bits cannot hold what it makes: `convert` the clip to 16 bits or floats first.
+    ///
+    /// # Errors
+    /// If a setting is out of range. When rendering, if a frame is interlaced.
+    fn remove_banding(self, settings: &RemoveBandingSettings) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -214,5 +224,9 @@ impl ScriptsExt for Clip {
 
     fn guided_filter(self, settings: &GuidedFilterSettings) -> Result<Clip> {
         guided_filter::guided_filter(self, settings)
+    }
+
+    fn remove_banding(self, settings: &RemoveBandingSettings) -> Result<Clip> {
+        remove_banding::remove_banding(self, settings)
     }
 }
