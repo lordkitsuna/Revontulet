@@ -9,6 +9,7 @@ use revontulet_api::TransferFunction;
 use revontulet_motion::Motion;
 
 use crate::BasedAaSettings;
+use crate::CombedFramesSettings;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
 use crate::DetailMaskSettings;
@@ -28,6 +29,7 @@ use crate::VineDehaloSettings;
 use crate::YahrSettings;
 use crate::along_motion;
 use crate::based_aa;
+use crate::combed_frames;
 use crate::contrasharpen;
 use crate::crossfade;
 use crate::dehalo;
@@ -238,6 +240,46 @@ pub trait ScriptsExt: Sized {
     /// # Errors
     /// If the clip is RGB or the threshold is out of range.
     fn scene_starts(self, threshold: f32) -> Result<Clip>;
+
+    /// Frames that are white in every plane where the rows belong to two moments and something
+    /// moved between them, and black in every plane elsewhere. For video in which only some frames
+    /// need deinterlacing. Only the brightness counts. Fine horizontal lines can pass for combs.
+    /// What the frames state about their fields does not matter here.
+    ///
+    /// The deinterlacer in the example needs to know which field comes first. Where only some frames
+    /// are combed that is often stated wrongly or not at all, so this says it for all of them.
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::FieldOrder;
+    /// use revontulet_api::Result;
+    /// use revontulet_fields::DeinterlaceSettings;
+    /// use revontulet_fields::FieldsExt;
+    /// use revontulet_filters::FiltersExt;
+    /// use revontulet_filters::Formula;
+    /// use revontulet_filters::PlaneFormulas;
+    /// use revontulet_scripts::CombedFramesSettings;
+    /// use revontulet_scripts::ScriptsExt;
+    ///
+    /// /// Deinterlaces the frames that need it. The upper field has to be the first one.
+    /// fn without_combs(clip: Clip) -> Result<Clip> {
+    ///     let clip = clip.set_field_order(FieldOrder::TopFirst);
+    ///     let mut settings = DeinterlaceSettings::default();
+    ///     settings.both_fields = false;
+    ///     let whole = clip.clone().bwdif(&settings)?;
+    ///     let brightness = clip.clone().plane(0)?;
+    ///     let combed = brightness.combed_frames(&CombedFramesSettings::default())?;
+    ///     let combed = combed.set_field_order(FieldOrder::Progressive);
+    ///     let choice = combed.crop(0..1, 0..1)?;
+    ///     let choice = choice.calculate([], &PlaneFormulas::all(Formula::clip(0) / 255.0))?;
+    ///     let made = clip.pick_by([whole], choice)?;
+    ///     Ok(made.set_field_order(FieldOrder::Progressive))
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    /// If the clip is RGB or a setting is out of its range.
+    fn combed_frames(self, settings: &CombedFramesSettings) -> Result<Clip>;
 
     /// Makes frames anew that only repeat the one before, from those around them, with everything
     /// moved to where it is at that time. A clip that stutters runs smoothly then. Repetitions
@@ -503,6 +545,10 @@ impl ScriptsExt for Clip {
 
     fn scene_starts(self, threshold: f32) -> Result<Clip> {
         scene_starts::scene_starts(self, threshold)
+    }
+
+    fn combed_frames(self, settings: &CombedFramesSettings) -> Result<Clip> {
+        combed_frames::combed_frames(self, settings)
     }
 
     fn replace_repeated(self, settings: &ReplaceRepeatedSettings) -> Result<Clip> {

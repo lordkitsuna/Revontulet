@@ -15,6 +15,7 @@
 
 mod along_motion;
 mod based_aa;
+mod combed_frames;
 mod contrasharpen;
 mod crossfade;
 mod dehalo;
@@ -32,6 +33,7 @@ mod scene_starts;
 mod scripts_ext;
 
 pub use based_aa::BasedAaSettings;
+pub use combed_frames::CombedFramesSettings;
 pub use dehalo::DehaloAlphaSettings;
 pub use dehalo::DeringSettings;
 pub use dehalo::EdgeCleanerSettings;

@@ -294,7 +294,7 @@ Differences on purpose:
   `detects_motion` off it does what the original does if all of them are -2, but also
   fills in the row at the edge.
 - `show` is missing.
-- `IsCombed` is missing: `match_fields` has a `fallback` for combed frames.
+- `IsCombed` is `combed_frames` in `crates/revontulet-scripts`.
 
 `match_fields` and `decimate` undo telecine, after VFM and VDecimate of vivtc
 (LGPL-2.1-or-later). Tests hold these results, on the CPU and on the GPU:
@@ -1222,9 +1222,10 @@ A750, and `below_grain` 1.4 and 11 ms.
 
 ## Small scripts
 
-These are in `crates/revontulet-scripts` too. Tests hold the masks, other than `scene_starts`, and `fix_edge_lines` to what the
-originals make in 8 bits, 16 bits or floats, inside the picture: `fading_subtitle_mask` and
-`dark_edge_mask` to two steps of 8-bit video, the others to one.
+These are in `crates/revontulet-scripts` too. Tests hold the masks, other than `scene_starts` and
+`combed_frames`, and `fix_edge_lines` to what the originals make in 8 bits, 16 bits or floats,
+inside the picture: `fading_subtitle_mask` and `dark_edge_mask` to two steps of 8-bit video, the
+others to one.
 
 | Script | After | Does |
 |---|---|---|
@@ -1236,6 +1237,7 @@ originals make in 8 bits, 16 bits or floats, inside the picture: `fading_subtitl
 | `descale_mask` | `mask_descale` of kagefunc | finds what was not enlarged with the rest |
 | `dark_edge_mask` | `retinex_edgemask` of kagefunc | edges, also in dark scenes |
 | `scene_starts` | `SCDetect` of VapourSynth | marks frames where a scene begins |
+| `combed_frames` | `IsCombed` of TDeintMod | marks frames that need deinterlacing |
 | `detail_mask` | vs-jetpack | finds texture and edges |
 | `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
 | `ringing_mask` | vs-jetpack | finds the places next to edges where ringing is |
@@ -1264,6 +1266,11 @@ Differences on purpose:
   the original takes red for it. The first frame begins none, where the original marks it if the
   second one begins a scene. For `_SceneChangeNext`, read `Read::clip(1).later(1)`. In the last frame
   that is the frame itself, so leave it out with `Formula::frame().is_below(last)`.
+- `combed_frames` makes white and black frames too, where `IsCombed` writes a property, and also
+  takes floats. It counts the combed samples as the original's C++ code does (2026-12-31): on eight
+  pictures with five sets of settings, and with samples and counts exactly at their limits. In
+  floats a sample has to be 0.001 steps beyond the threshold. A step of 8-bit video is 256 steps in
+  16 bits, and not 257. RGB is refused, and the original takes red for it. `chroma` is missing.
 - `detail_mask` without `blur`, and `multi_detail_mask`, equal the originals from 4 samples inside the
   picture on (2026-12-31). With `blur` that is a few samples further, and in floats some spots differ
   where a sample is right at a threshold.
