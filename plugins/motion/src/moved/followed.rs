@@ -55,10 +55,13 @@ impl Weighting {
     }
 }
 
-/// Input 0 is the clip, and those after it are the vectors.
+/// Input 0 is the clip, and those after it are the vectors. The last one is the clip that other
+/// frames are taken from, which can be the same as the first.
 pub(super) struct Followed {
     name: &'static str,
     info: ClipInfo,
+    /// The input that other frames are taken from.
+    around: usize,
     /// Which frame each vector clip leads to.
     offsets: Vec<isize>,
     weighting: Weighting,
@@ -81,7 +84,7 @@ struct Other {
 impl Followed {
     pub(super) fn clip(
         name: &'static str,
-        clip: Clip,
+        [clip, around]: [Clip; 2],
         blocks: &Blocks,
         fields: Vec<&Field>,
         weighting: Weighting,
@@ -99,9 +102,12 @@ impl Followed {
             weighed: shaders::weighed(&weighting),
             weighting,
             info,
+            around: fields.len() + 1,
         };
-        let vectors = fields.into_iter().map(|field| field.vectors.clone());
-        Clip::from_filter(std::iter::once(clip).chain(vectors).collect(), filter)
+        let mut inputs = vec![clip];
+        inputs.extend(fields.into_iter().map(|field| field.vectors.clone()));
+        inputs.push(around);
+        Clip::from_filter(inputs, filter)
     }
 
     fn others(&self, n: usize) -> impl Iterator<Item = Other> {
@@ -166,7 +172,7 @@ impl Followed {
         let input = inputs.get(0, n)?;
         let mut others = Vec::new();
         for other in self.others(n) {
-            let frame = inputs.get(0, other.frame)?;
+            let frame = inputs.get(self.around, other.frame)?;
             if frames::can_be_mixed(frame.properties(), input.properties()) {
                 others.push(other);
             }
@@ -185,7 +191,7 @@ impl Followed {
             }
             let mut pairs = Vec::new();
             for (other, moved) in others.iter().zip(&moved) {
-                pairs.push((inputs.get(0, other.frame)?, moved.as_slice()));
+                pairs.push((inputs.get(self.around, other.frame)?, moved.as_slice()));
             }
             rules.render::<T>(input, &pairs, output)?;
         }
@@ -205,7 +211,7 @@ impl Filter for Followed {
     fn request(&self, n: usize, requests: &mut Requests) {
         requests.frame(0, n);
         for other in self.others(n) {
-            requests.frame(0, other.frame);
+            requests.frame(self.around, other.frame);
             requests.frame(other.vectors, n);
         }
     }
@@ -233,7 +239,7 @@ impl GpuFilter for Followed {
         frames::refuse_interlaced(self.name, frame.properties())?;
         let mut others: Vec<GpuOther> = Vec::new();
         for other in self.others(n) {
-            let from = inputs.get(0, other.frame)?;
+            let from = inputs.get(self.around, other.frame)?;
             if frames::can_be_mixed(from.properties(), frame.properties()) {
                 others.push(GpuOther {
                     frame: from,

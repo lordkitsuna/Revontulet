@@ -3,7 +3,8 @@
 use revontulet_api::Error;
 use revontulet_api::Result;
 
-/// How [`degrain`](crate::MotionExt::degrain) removes noise.
+/// How [`degrain`](crate::MotionExt::degrain) and
+/// [`degrain_with`](crate::MotionExt::degrain_with) remove noise.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DegrainSettings {

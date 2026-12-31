@@ -55,6 +55,24 @@ pub trait MotionExt: Sized {
     /// When rendering, if the frame itself is interlaced.
     fn degrain(self, motion: &Motion, settings: &DegrainSettings) -> Result<Clip>;
 
+    /// Does the same as [`degrain`](Self::degrain), but takes the frames around from another clip,
+    /// such as this one after another filter. If that is sharper, so becomes what can be followed.
+    ///
+    /// How much a block counts depends on `motion` alone, so on the clip that was searched. Nothing
+    /// checks whether `around` shows the same things. Frames of it that are interlaced or state
+    /// other colours than the clip do not count. A sample of it that is no number can get into
+    /// the result.
+    ///
+    /// # Errors
+    /// The same as for [`degrain`](Self::degrain), and if `around` differs from the clip in format,
+    /// size or length.
+    fn degrain_with(
+        self,
+        around: Clip,
+        motion: &Motion,
+        settings: &DegrainSettings,
+    ) -> Result<Clip>;
+
     /// Shows an earlier or later frame, with each block moved to where it is in this one. Where
     /// there is no such frame, or only another scene, it shows this frame.
     ///
@@ -155,7 +173,16 @@ impl MotionExt for Clip {
     }
 
     fn degrain(self, motion: &Motion, settings: &DegrainSettings) -> Result<Clip> {
-        moved::degrain(self, motion, settings)
+        moved::degrain("degrain", self.clone(), self, motion, settings)
+    }
+
+    fn degrain_with(
+        self,
+        around: Clip,
+        motion: &Motion,
+        settings: &DegrainSettings,
+    ) -> Result<Clip> {
+        moved::degrain("degrain_with", self, around, motion, settings)
     }
 
     fn compensate(self, motion: &Motion, settings: &CompensateSettings) -> Result<Clip> {

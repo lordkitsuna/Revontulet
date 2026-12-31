@@ -2,6 +2,7 @@
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
+use revontulet_api::ColourRange;
 use revontulet_api::FieldOrder;
 use revontulet_api::Frame;
 use revontulet_api::FrameProperties;
@@ -81,6 +82,7 @@ fn grey(width: usize, height: usize) -> FrameShape {
 
 type Change = fn(&mut SearchSettings);
 type DegrainChange = fn(&mut DegrainSettings);
+type Statement = fn(&mut FrameProperties);
 
 fn search(change: impl FnOnce(&mut SearchSettings)) -> SearchSettings {
     let mut settings = SearchSettings::default();
@@ -402,6 +404,23 @@ fn what_cannot_be_done_is_refused() {
         let error = clip.clone().degrain(&motion, &settings).expect_err(name);
         assert!(error.to_string().contains(name), "{error}");
     }
+    let deeper = FrameShape::new(SampleFormat::U16, PlaneLayout::Grey, 32, 32);
+    let coloured = FrameShape::new(SampleFormat::U8, PlaneLayout::Yuv444, 32, 32);
+    for (shape, frames) in [
+        (grey(32, 30), 2),
+        (grey(32, 32), 3),
+        (deeper, 2),
+        (coloured, 2),
+    ] {
+        let around = moving(shape, frames, 0.0);
+        let settings = DegrainSettings::default();
+        let error = clip.clone().degrain_with(around, &motion, &settings);
+        let error = error.expect_err("another shape").to_string();
+        assert!(
+            error.contains("degrain_with") && error.contains("around"),
+            "{error}"
+        );
+    }
     let mut settings = CompensateSettings::default();
     settings.most_difference = f32::NAN;
     let error = clip.compensate(&motion, &settings).expect_err("no number");
@@ -512,6 +531,98 @@ fn frames_count_by_how_far_away_they_are() {
         }
     }
     revontulet_testkit::check_gpu(&made, 1.0);
+}
+
+/// How much a frame counts depends on the clip that was searched, and what it holds on the other.
+#[test]
+fn frames_around_can_come_from_another_clip() {
+    let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Grey, 24, 24);
+    let info = ClipInfo::try_new(shape, 3).expect("a valid clip");
+    let flat = |samples: [f32; 3]| {
+        let paint = move |at: Position| samples[at.frame];
+        revontulet_testkit::painted_clip(info.clone(), FrameProperties::default(), paint)
+    };
+    let steps = [126.0, 128.0, 131.0];
+    // The search tells 4096 numbers apart, which hold these exactly.
+    let clip = flat(steps.map(|step| step / 256.0));
+    let motion = clip.clone().find_motion(&SearchSettings::default());
+    // The one in the middle must not count.
+    let around = flat([0.2, 100.0, 0.7]);
+    let made = clip.degrain_with(around, &motion.expect("valid"), &DegrainSettings::default());
+    let made = made.expect("valid");
+    let (mut sum, mut total) = (128.0 / 256.0, 1.0);
+    for (step, sample) in [(126.0_f32, 0.2), (131.0, 0.7)] {
+        let part = ((step - 128.0) * 64.0 / 400.0).powi(2);
+        let weight = (1.0 - part) / (1.0 + part);
+        sum += weight * sample;
+        total += weight;
+    }
+    let expected = sum / total;
+    for &found in render(&made, 1).rows::<f32>(0).expect("floats").flatten() {
+        assert!((found - expected).abs() < 1e-5, "{found}, {expected}");
+    }
+    revontulet_testkit::check_gpu(&made, 1e-5);
+}
+
+/// The search never sees them, so only this filter can leave them out.
+#[test]
+fn frames_around_that_do_not_go_together_do_not_count() {
+    let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Grey, 24, 24);
+    let info = ClipInfo::try_new(shape, 3).expect("a valid clip");
+    let flat = |sample: f32, change: Statement| {
+        let mut properties = FrameProperties::default();
+        change(&mut properties);
+        revontulet_testkit::painted_clip(info.clone(), properties, move |_| sample)
+    };
+    let clip = flat(0.5, |_| {});
+    let motion = clip.clone().find_motion(&SearchSettings::default());
+    let motion = motion.expect("valid");
+    let changes: [(f32, Statement); 3] = [
+        (0.7, |_| {}),
+        (0.5, |properties| {
+            properties.field_order = FieldOrder::TopFirst
+        }),
+        (0.5, |properties| {
+            properties.colour.range = ColourRange::Full
+        }),
+    ];
+    for (expected, change) in changes {
+        let around = flat(0.8, change);
+        let made = clip
+            .clone()
+            .degrain_with(around, &motion, &DegrainSettings::default())
+            .expect("valid");
+        for &found in render(&made, 1).rows::<f32>(0).expect("floats").flatten() {
+            assert!((found - expected).abs() < 1e-5, "{found}, not {expected}");
+        }
+        revontulet_testkit::check_gpu(&made, 1e-5);
+    }
+}
+
+#[test]
+fn another_clip_around_moves_with_the_picture() {
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Yuv420, 64, 48);
+    let clip = moving(shape, 3, 0.0);
+    let motion = clip.clone().find_motion(&SearchSettings::default());
+    let motion = motion.expect("valid");
+    let mut settings = DegrainSettings::default();
+    settings.strength[2] = 0.0;
+    let with = |around: Clip| {
+        let made = clip.clone().degrain_with(around, &motion, &settings);
+        let made = made.expect("valid");
+        revontulet_testkit::check_gpu(&made, 1.0);
+        render(&made, 1)
+    };
+    // Without noise, the frames around show the same as this one once they are moved.
+    let changed = distance(&with(clip.clone()), &render(&clip, 1), 0, 12);
+    let other = moving(shape, 3, 40.0);
+    let noisy = with(other);
+    let moved = distance(&noisy, &render(&clip, 1), 0, 12);
+    assert!(changed < 1.0, "the clip itself changes by {changed}");
+    // Noise of 40 steps has a variance of 133. The two frames count two thirds, as their mean.
+    assert!((10.0..50.0).contains(&moved), "with noise it is {moved}");
+    let untouched = distance(&noisy, &render(&clip, 1), 2, 0);
+    assert_eq!(untouched, 0.0, "a plane without strength stays");
 }
 
 #[test]

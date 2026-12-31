@@ -523,11 +523,12 @@ QTGMC, adds its own time: 27 and 106 ms in all.
 
 ## The motion plugin
 
-`plugins/motion` does what `Analyse`, `Degrain1` to `Degrain6`, `Compensate` and more of
-MVTools do. Its search is its own (decision 0020), and the filters after it follow vapoursynth-mvtools
-(GPL-2.0-or-later). `find_motion` gives the motion to and from up to six frames around each
-one, `degrain` removes noise with it, and `compensate` shows another frame with each block
-moved to its place. `Super` has no counterpart, as everything needed is made on the way.
+`plugins/motion` does what `Analyse`, `Degrain1` to `Degrain6`, `Compensate` and more of MVTools do.
+Its search is its own (decision 0020), and the filters after it follow vapoursynth-mvtools
+(GPL-2.0-or-later). `find_motion` gives the motion to and from up to six frames around each one,
+`degrain` removes noise with it, `degrain_with` does so with the frames around from another clip,
+and `compensate` shows another frame with each block moved to its place. `Super` has no counterpart,
+as everything needed is made on the way.
 
 On 2026-12-30 this was measured on ten pieces of real and animated films in 1080p, 8 bits and
 4:2:0, from the [collection of Xiph](https://media.xiph.org/video/derf/): `crowd_run`,
@@ -832,6 +833,23 @@ cleaned. For `degrain` itself that was worse than searching in the noisy clip.
 `bm3d` needs no `filter_along_motion`: `basic` takes a clip that `degrain` made, as `hqbm3d` of
 soifunc does. `mc_dfttest` of soifunc is `degrain` with motion from a clip that `dfttest` cleaned.
 Its `magic_denoise` is missing.
+
+`degrain_with` takes the frames around from another clip, as `Degrain` does with a `Super` of
+another clip. That allows what is known as MCDegrainSharp, an idea of Didée: sharpen the frames
+around and blur the frame itself a little, so that things get sharper where they can be followed,
+and softer where not. On the clips above that gained nothing over `degrain`, so there is no filter
+for it:
+
+| Filter, 3 frames | SSIMULACRA2 | Butteraugli | XPSNR | PSNR |
+|---|---|---|---|---|
+| `degrain` | 74.0 | 1.24 | 41.2 | 41.1 |
+| `degrain`, and sharpened by 0.2 after it | 73.6 | 1.28 | 40.9 | 40.6 |
+| `degrain_with`, itself blurred by 0.3, and those around sharpened by 0.3 | 73.6 | 1.24 | 41.2 | 41.1 |
+| `degrain_with`, itself blurred by 0.3, and those around sharpened by 0.6 | 73.2 | 1.29 | 41.0 | 40.8 |
+
+Here sharpening by 0.3 adds 0.3 times the difference to a `Blur::Binomial(1)`, and blurring takes it
+away. These measures compare with the clip before the noise, so they do not favour a picture that is
+sharper than that.
 
 ### Enlarging real clips
 
