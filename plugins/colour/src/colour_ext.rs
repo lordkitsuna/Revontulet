@@ -3,9 +3,11 @@
 use revontulet_api::Clip;
 use revontulet_api::Result;
 
+use crate::ClaheSettings;
 use crate::RetinexSettings;
 use crate::ToneCurve;
 use crate::TweakSettings;
+use crate::clahe;
 use crate::retinex;
 use crate::tone_map;
 use crate::tweak;
@@ -19,6 +21,16 @@ pub trait ColourExt: Sized {
     /// If a setting is out of its range, or for RGB. When rendering, it refuses
     /// frames in integers that do not state their colour range.
     fn tweak(self, settings: &TweakSettings) -> Result<Clip>;
+
+    /// Brings out contrast tile by tile, such as details in fog or in the dark. Each tile gets a curve
+    /// after how often each level of brightness occurs in it, and in between the curves blend. Works
+    /// on the brightness alone, or on red, green and blue each. Every frame gets its own curves, so
+    /// brightness may flicker, and noise grows with contrast.
+    ///
+    /// # Errors
+    /// If a setting is out of its range, or there are more tiles than samples. When rendering, it
+    /// refuses integers that do not state their colour range, and RGB of limited range.
+    fn clahe(self, settings: &ClaheSettings) -> Result<Clip>;
 
     /// Fits light that is brighter than white into the range from 0 to 1. Takes RGB
     /// in floats, with linear light or PQ, the curve of HDR10: `convert` makes that.
@@ -54,6 +66,10 @@ pub trait ColourExt: Sized {
 impl ColourExt for Clip {
     fn tweak(self, settings: &TweakSettings) -> Result<Clip> {
         tweak::tweak(self, settings)
+    }
+
+    fn clahe(self, settings: &ClaheSettings) -> Result<Clip> {
+        clahe::clahe(self, settings)
     }
 
     fn tone_map(self, curve: &ToneCurve, exposure: f32) -> Result<Clip> {

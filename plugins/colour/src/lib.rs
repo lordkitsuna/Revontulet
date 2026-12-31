@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 mod balance;
+mod clahe;
 mod colour_ext;
 mod extremes;
 mod levels;
@@ -26,6 +27,7 @@ mod step_filter;
 mod tone_map;
 mod tweak;
 
+pub use clahe::ClaheSettings;
 pub use colour_ext::ColourExt;
 pub use retinex::RetinexSettings;
 pub use tone_map::ToneCurve;

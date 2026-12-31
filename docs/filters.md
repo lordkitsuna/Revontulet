@@ -269,8 +269,8 @@ Differences from the original, on purpose:
 ## The colour plugin
 
 `plugins/colour` has `tweak`, after adjust (WTFPL), `tone_map`, after tonemap
-(GPL-2.0-or-later), and `retinex` and `retinex_rgb`, after MSRCP and MSRCR of
-Retinex (GPL-3.0-or-later).
+(GPL-2.0-or-later), `retinex` and `retinex_rgb`, after MSRCP and MSRCR of
+Retinex (GPL-3.0-or-later), and `clahe`, after CLAHE of vszip (MIT).
 
 - `tweak` and `tone_map` follow the originals' formulas, apart from what is listed
   below. Tests hold their numbers.
@@ -280,6 +280,9 @@ Retinex (GPL-3.0-or-later).
   With an exact Gaussian in its place, that is 0.2 to 1.4 steps, and 18 at most.
   What is left comes from the edges of the frame: this blurs a smaller picture, and
   beyond its edges the mean of a block repeats, not one sample.
+- `clahe` was compared with vszip's on 2026-12-31, on 800x512 in 8 bits with four settings. They are
+  at most 1 step apart with the defaults, and at most 3 with tiles of 100x102: the original spreads
+  what it cuts off unevenly, which matters for small tiles.
 
 Differences from the originals, on purpose:
 
@@ -293,6 +296,12 @@ Differences from the originals, on purpose:
 - `retinex` keeps frames of one colour as they are. The original turns black of
   limited range into grey. It always looks for the ends in 4096 bins, and takes
   floats too.
+- `clahe` leaves U and V alone, and keeps the colour range. The original equalizes them too, from 0 to
+  the largest number, and states full range. `clahe` counts 256 levels in full range and 220 in
+  limited range, whatever the format, with straight lines in between. In more than 8 bits, the
+  original counts as many as the format has, which was up to 11 steps of 8-bit video apart with
+  large tiles, and 27 with a limit of 2. When a frame of one colour slowly gets brighter in more
+  than 8 bits, the result goes back by a few steps now and then.
 - The tone mapping of vs-placebo, which follows each scene and the metadata, is
   missing.
 
