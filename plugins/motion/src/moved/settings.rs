@@ -14,6 +14,12 @@ pub struct DegrainSettings {
     /// How many frames before and after each one to use at most, of those that the motion is
     /// known for. 6 by default, so all of them.
     pub frames: usize,
+    /// How much a block that does not differ at all counts, first for the frames next to this
+    /// one, then for those after them, and so on. The block itself counts 1. From 0 to 100, and
+    /// 1 by default, which removes the most noise. With smaller numbers farther away, moving
+    /// things stay clearer: `[4.0 / 6.0, 1.0 / 6.0, 0.0, 0.0, 0.0, 0.0]` is a binomial blur
+    /// over five frames.
+    pub shares: [f32; 6],
     /// How much a sample may change at most, in steps of 8-bit video. 255, the default, allows
     /// everything.
     pub limit: f32,
@@ -34,11 +40,14 @@ pub struct CompensateSettings {
 
 pub(super) const NO_LIMIT: f32 = 255.0;
 
+const MOST_SHARE: f32 = 100.0;
+
 impl Default for DegrainSettings {
     fn default() -> Self {
         Self {
             strength: [400.0; 3],
             frames: 6,
+            shares: [1.0; 6],
             limit: NO_LIMIT,
         }
     }
@@ -64,6 +73,15 @@ impl DegrainSettings {
                 argument: "frames",
                 reason: format!("it is {}, but must be from 1 to 6", self.frames),
             });
+        }
+        for share in self.shares {
+            if !(0.0..=MOST_SHARE).contains(&share) {
+                return Err(Error::InvalidArgument {
+                    filter,
+                    argument: "shares",
+                    reason: format!("one is {share}, but they must be from 0 to {MOST_SHARE}"),
+                });
+            }
         }
         if !(0.0..=NO_LIMIT).contains(&self.limit) {
             return Err(Error::InvalidArgument {

@@ -40,7 +40,10 @@ pub(crate) fn degrain(clip: Clip, motion: &Motion, settings: &DegrainSettings) -
     const NAME: &str = "degrain";
     settings.validate(NAME)?;
     motion.check(&clip, NAME)?;
-    let weighting = Weighting::Mean(settings.strength);
+    let weighting = Weighting::Mean {
+        strength: settings.strength,
+        shares: settings.shares,
+    };
     let fields = motion.fields.iter();
     let fields = fields.filter(|field| field.offset.unsigned_abs() <= settings.frames);
     Ok(Followed::clip(

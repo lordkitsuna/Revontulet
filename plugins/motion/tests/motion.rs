@@ -387,7 +387,9 @@ fn what_cannot_be_done_is_refused() {
             .to_string()
             .contains("3 of 32")
     );
-    let changes: [(&str, DegrainChange); 5] = [
+    let changes: [(&str, DegrainChange); 7] = [
+        ("shares", |settings| settings.shares[5] = 101.0),
+        ("shares", |settings| settings.shares[0] = f32::NAN),
         ("strength", |settings| settings.strength[2] = -1.0),
         ("strength", |settings| settings.strength[0] = 16_385.0),
         ("limit", |settings| settings.limit = 256.0),
@@ -470,6 +472,46 @@ fn blocks_count_less_the_more_they_differ() {
         }
         revontulet_testkit::check_gpu(&made, 1.0);
     }
+}
+
+#[test]
+fn frames_count_by_how_far_away_they_are() {
+    let shape = FrameShape::new(SampleFormat::U16, PlaneLayout::Grey, 24, 24);
+    let info = ClipInfo::try_new(shape, 5).expect("a valid clip");
+    // Whole steps of 8-bit video, which differences are measured in.
+    let steps = [126.0_f32, 133.0, 130.0, 131.0, 128.0];
+    let samples = steps.map(|step| step * 256.0);
+    let paint = move |at: Position| samples[at.frame];
+    let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
+    let motion = clip
+        .clone()
+        .find_motion(&search(|search| search.frames = 2));
+    let motion = motion.expect("valid");
+    let mut settings = DegrainSettings::default();
+    settings.shares = [0.5, 2.0, 0.0, 0.0, 0.0, 0.0];
+    let made = clip.degrain(&motion, &settings).expect("valid");
+    let (mut sum, mut total) = (samples[2], 1.0);
+    for (sample, share) in [
+        (samples[0], 2.0),
+        (samples[1], 0.5),
+        (samples[3], 0.5),
+        (samples[4], 2.0),
+    ] {
+        let part = ((sample - samples[2]) / 256.0 * 64.0 / 400.0).powi(2);
+        let weight = share * (1.0 - part) / (1.0 + part);
+        sum += weight * sample;
+        total += weight;
+    }
+    let expected = sum / total;
+    for row in render(&made, 2).rows::<u16>(0).expect("16 bits") {
+        for &found in row {
+            assert!(
+                (f32::from(found) - expected).abs() <= 1.0,
+                "{found}, {expected}"
+            );
+        }
+    }
+    revontulet_testkit::check_gpu(&made, 1.0);
 }
 
 #[test]

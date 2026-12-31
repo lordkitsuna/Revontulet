@@ -428,6 +428,8 @@ Differences from the original:
 - Blocks are square, and at most 32 samples wide.
 - There is one limit for all planes, and no `limitc`. What counts as another scene is a setting
   of the search. No motion is looked for between fields.
+- `shares` sets how much blocks count by how many frames away they are, for which the original
+  has no setting. vs-jetpack expects a build that has one, `weights`.
 - `compensate` always moves blocks all the way, and has no `time`.
 - Other filters of MVTools are missing: `Finest`, `Flow` and those for Depan.
 

@@ -9,12 +9,12 @@ use super::window::Side;
 /// frame.
 pub(super) fn weighed(weighting: &Weighting) -> GpuShader {
     let rule = match weighting {
-        Weighting::Mean(_) => {
+        Weighting::Mean { .. } => {
             "
 fn weight(difference: f32) -> f32 {
     if difference >= strength() { return 0.0; }
     let part = difference / strength();
-    return (1.0 - part * part) / (1.0 + part * part);
+    return most() * (1.0 - part * part) / (1.0 + part * part);
 }
 fn total(before: f32, weight: f32) -> f32 { return before + weight; }
 "
@@ -40,6 +40,7 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
         .source("differences")
         .vector_source("before")
         .number("strength")
+        .number("most")
 }
 
 /// The sum before the first frame: the sample itself counts once.

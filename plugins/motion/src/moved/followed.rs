@@ -28,8 +28,12 @@ use crate::motion::Field;
 
 /// How much blocks of other frames count, by how much they differ.
 pub(super) enum Weighting {
-    /// Up to as much as the block itself. One strength for each plane.
-    Mean([f32; 3]),
+    /// The less they differ, the more. One strength for each plane.
+    Mean {
+        strength: [f32; 3],
+        /// The most that a block counts, by how many frames away it is. The block itself counts 1.
+        shares: [f32; 6],
+    },
     /// Everything below this strength, and nothing from there on.
     Replace(f32),
 }
@@ -37,8 +41,16 @@ pub(super) enum Weighting {
 impl Weighting {
     fn strength(&self, plane: usize) -> f32 {
         match self {
-            Self::Mean(strength) => strength[plane],
+            Self::Mean { strength, .. } => strength[plane],
             Self::Replace(strength) => *strength,
+        }
+    }
+
+    /// The most that blocks of a frame count.
+    fn share(&self, offset: isize) -> f32 {
+        match self {
+            Self::Mean { shares, .. } => shares[offset.unsigned_abs() - 1],
+            Self::Replace(_) => 1.0,
         }
     }
 }
@@ -62,6 +74,8 @@ struct Other {
     /// The number of its vector clip among the inputs.
     vectors: usize,
     frame: usize,
+    /// The most that its blocks count.
+    share: f32,
 }
 
 impl Followed {
@@ -97,6 +111,7 @@ impl Followed {
             Some(Other {
                 vectors: at + 1,
                 frame,
+                share: self.weighting.share(offset),
             })
         })
     }
@@ -123,12 +138,12 @@ impl Followed {
                 let share = match self.weighting {
                     _ if difference >= strength => 0.0,
                     Weighting::Replace(_) => 1.0,
-                    Weighting::Mean(_) => {
+                    Weighting::Mean { .. } => {
                         let part = difference / strength;
-                        (1.0 - part * part) / (1.0 + part * part)
+                        other.share * (1.0 - part * part) / (1.0 + part * part)
                     }
                 };
-                if matches!(self.weighting, Weighting::Mean(_)) {
+                if matches!(self.weighting, Weighting::Mean { .. }) {
                     totals[at] += share;
                 }
                 moved.push(Moved {
@@ -216,11 +231,15 @@ impl GpuFilter for Followed {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
         let frame = inputs.get(0, n)?;
         frames::refuse_interlaced(self.name, frame.properties())?;
-        let mut others: Vec<(GpuFrame, GpuFrame)> = Vec::new();
+        let mut others: Vec<GpuOther> = Vec::new();
         for other in self.others(n) {
             let from = inputs.get(0, other.frame)?;
             if frames::can_be_mixed(from.properties(), frame.properties()) {
-                others.push((from, inputs.get(other.vectors, n)?));
+                others.push(GpuOther {
+                    frame: from,
+                    vectors: inputs.get(other.vectors, n)?,
+                    share: other.share,
+                });
             }
         }
         if others.is_empty() {
@@ -238,34 +257,37 @@ impl GpuFilter for Followed {
             if number == 0 || strength != self.weighting.strength(number - 1) {
                 moved = self.weigh(&mut work, &others, strength);
             }
-            let pairs: Vec<_> = others.iter().map(|(frame, _)| frame).zip(&moved).collect();
+            let frames = others.iter().map(|other| &other.frame);
+            let pairs: Vec<_> = frames.zip(&moved).collect();
             rules.run(&mut work, &frame, &pairs, &moved[moved.len() - 1]);
         }
         Ok(work)
     }
 }
 
+/// An [`Other`] on the GPU.
+struct GpuOther {
+    frame: GpuFrame,
+    vectors: GpuFrame,
+    share: f32,
+}
+
 impl Followed {
     /// The last picture has the sums over all frames.
-    fn weigh(
-        &self,
-        work: &mut GpuWork,
-        others: &[(GpuFrame, GpuFrame)],
-        strength: f32,
-    ) -> Vec<GpuPicture> {
+    fn weigh(&self, work: &mut GpuWork, others: &[GpuOther], strength: f32) -> Vec<GpuPicture> {
         let [width, height] = self.planes[0].blocks();
         let picture = |work: &mut GpuWork| work.vector_scratch(width, height);
         let mut before = picture(work);
         work.run(GpuPass::new(&self.first, &before));
         let mut moved = Vec::new();
-        for (_, vectors) in others {
+        for GpuOther { vectors, share, .. } in others {
             let to = picture(work);
             let pass = GpuPass::new(&self.weighed, &to)
                 .read(&vectors.plane(0))
                 .read(&vectors.plane(1))
                 .read(&vectors.plane(2))
                 .read(&before);
-            work.run(pass.number(strength));
+            work.run(pass.number(strength).number(*share));
             before = to.clone();
             moved.push(to);
         }
