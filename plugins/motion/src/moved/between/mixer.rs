@@ -61,7 +61,15 @@ impl Shown {
     }
 }
 
+/// What to show if the frames around the new one are of different scenes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BetweenScenes {
+    Nearer,
+    Before,
+}
+
 pub(super) struct Mixer {
+    between_scenes: BetweenScenes,
     sample: SampleFormat,
     blocks: Blocks,
     planes: Vec<PlaneRules>,
@@ -71,9 +79,10 @@ pub(super) struct Mixer {
 
 impl Mixer {
     /// `info` is of the frames to mix.
-    pub(super) fn new(info: &ClipInfo, blocks: &Blocks) -> Self {
+    pub(super) fn new(info: &ClipInfo, blocks: &Blocks, between_scenes: BetweenScenes) -> Self {
         let planes = 0..info.plane_count();
         Self {
+            between_scenes,
             sample: info.sample,
             planes: planes
                 .map(|plane| PlaneRules::new(info, blocks, plane, NO_LIMIT))
@@ -84,7 +93,11 @@ impl Mixer {
         }
     }
 
-    /// Shows the nearer frame if there is another scene.
+    /// Whether the frame after the new one is shown if they are of different scenes.
+    fn shows_next(&self, place: Place) -> bool {
+        self.between_scenes == BetweenScenes::Nearer && place.is_nearer_to_next()
+    }
+
     pub(super) fn render(
         &self,
         pair: &Pair<&Frame>,
@@ -97,12 +110,12 @@ impl Mixer {
             Vectors::new(pair.back, Way::Back)?,
         ];
         if !vectors.iter().all(|vectors| vectors.are_usable) {
-            let nearer = if place.is_nearer_to_next() {
+            let shown = if self.shows_next(place) {
                 pair.after
             } else {
                 pair.before
             };
-            return Ok(nearer.with_properties(properties));
+            return Ok(shown.with_properties(properties));
         }
         let mut output = context.new_frame();
         *output.properties_mut() = properties;
@@ -153,11 +166,11 @@ impl Mixer {
             place.steps(),
         );
         let share = place.share();
-        let nearer = if place.is_nearer_to_next() { 1.0 } else { 0.0 };
+        let next = if self.shows_next(place) { 1.0 } else { 0.0 };
         // How far the vectors lead, how much the frame counts, and how much with another scene.
         let ways = [
-            [-share, 1.0 - share, 1.0 - nearer],
-            [1.0 - share, share, nearer],
+            [-share, 1.0 - share, 1.0 - next],
+            [1.0 - share, share, next],
         ];
         let [to_before, to_after] = ways.map(|numbers| {
             let moved = work.vector_scratch(self.blocks.across, self.blocks.down);

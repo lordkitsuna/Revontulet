@@ -26,12 +26,27 @@ pub enum NewRate {
     Exactly(Rational),
 }
 
+/// What is wrong with the frames that [`rebuild_frames`](crate::MotionExt::rebuild_frames) makes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RebuildReason {
+    /// Nothing of them can be used. They are never looked at. Their times come from the frames
+    /// around them, and where those do not go together, the nearer one is shown.
+    #[default]
+    Damaged,
+    /// They only repeat the picture of the last frame that is not listed. The times they state are
+    /// right, and where the frames around them do not go together, they stay as they are.
+    Repeated,
+}
+
 /// Which frames [`rebuild_frames`](crate::MotionExt::rebuild_frames) makes anew.
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct RebuildSettings {
     /// Their numbers, counted from 0, in any order. None by default.
     pub frames: Vec<usize>,
+    /// What is wrong with them. `Damaged` by default.
+    pub reason: RebuildReason,
 }
 
 impl Default for InterpolateSettings {

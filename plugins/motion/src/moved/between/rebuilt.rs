@@ -16,10 +16,12 @@ use revontulet_api::RenderContext;
 use revontulet_api::Requests;
 use revontulet_api::Result;
 
+use super::mixer::BetweenScenes;
 use super::mixer::Mixer;
 use super::mixer::Pair;
 use super::mixer::Shown;
 use super::place::Place;
+use super::settings::RebuildReason;
 use super::settings::RebuildSettings;
 use crate::Motion;
 use crate::frames;
@@ -56,6 +58,7 @@ struct Rebuilt {
     runs: Vec<Run>,
     /// How far apart the frames around runs are, each number once.
     distances: Vec<usize>,
+    reason: RebuildReason,
     mixer: Mixer,
 }
 
@@ -109,8 +112,13 @@ pub(crate) fn rebuild_frames(
             inputs.push(motion.field(offset, NAME)?.vectors.clone());
         }
     }
+    let between_scenes = match settings.reason {
+        RebuildReason::Damaged => BetweenScenes::Nearer,
+        RebuildReason::Repeated => BetweenScenes::Before,
+    };
     let filter = Rebuilt {
-        mixer: Mixer::new(&info, &motion.blocks),
+        mixer: Mixer::new(&info, &motion.blocks, between_scenes),
+        reason: settings.reason,
         info,
         runs,
         distances,
@@ -158,10 +166,14 @@ impl Rebuilt {
         let Some(run) = self.runs.get(next).filter(|run| run.first <= n) else {
             return Source::Itself;
         };
+        let has_two_sides = run.first > 0 && run.end < self.info.frame_count;
+        if self.reason == RebuildReason::Repeated && !has_two_sides {
+            return Source::Itself;
+        }
         let Some(before) = run.first.checked_sub(1) else {
             return Source::Other(run.end);
         };
-        if run.end == self.info.frame_count {
+        if !has_two_sides {
             return Source::Other(before);
         }
         let place = Place {
@@ -225,12 +237,21 @@ impl Rebuilt {
 
     /// What a frame between two others shows and states. It is shown as long as the frame
     /// before, also if those around it are farther apart than that.
-    fn shown(&self, before: &FrameProperties, after: &FrameProperties, place: Place) -> Shown {
+    fn shown(&self, [before, after]: [&FrameProperties; 2], place: Place) -> Shown {
         let mut properties = before.clone();
         properties.picture_type = None;
         properties.timestamp = self.time_between(before, after, place);
         Shown::new(properties, after, place)
     }
+}
+
+/// What a frame that repeats another states if it is made anew. `None` if it has to stay, as the
+/// samples of those around it mean something else.
+fn of_repeated(own: &FrameProperties, around: [&FrameProperties; 2]) -> Option<FrameProperties> {
+    let can_be_made = around.iter().all(|other| frames::can_be_mixed(other, own));
+    let mut properties = own.clone();
+    properties.picture_type = None;
+    can_be_made.then_some(properties)
 }
 
 impl Filter for Rebuilt {
@@ -248,6 +269,9 @@ impl Filter for Rebuilt {
             Source::Other(other) => requests.frame(CLIP, other),
             Source::Between { place, after } => {
                 let [forward, back] = self.motion_inputs(place.before, after);
+                if self.reason == RebuildReason::Repeated {
+                    requests.frame(CLIP, n);
+                }
                 requests.frame(CLIP, place.before);
                 requests.frame(CLIP, after);
                 requests.frame(forward, place.before);
@@ -271,10 +295,20 @@ impl Filter for Rebuilt {
         for frame in [before, after] {
             frames::refuse_interlaced(NAME, frame.properties())?;
         }
-        let properties = match self.shown(before.properties(), after.properties(), place) {
-            Shown::Before(properties) => return Ok(before.with_properties(properties)),
-            Shown::After(properties) => return Ok(after.with_properties(properties)),
-            Shown::Both(properties) => properties,
+        let around = [before.properties(), after.properties()];
+        let properties = match self.reason {
+            RebuildReason::Repeated => {
+                let own = inputs.get(CLIP, n)?;
+                match of_repeated(own.properties(), around) {
+                    Some(properties) => properties,
+                    None => return Ok(own.clone()),
+                }
+            }
+            RebuildReason::Damaged => match self.shown(around, place) {
+                Shown::Before(properties) => return Ok(before.with_properties(properties)),
+                Shown::After(properties) => return Ok(after.with_properties(properties)),
+                Shown::Both(properties) => properties,
+            },
         };
         let [forward, back] = self.motion_inputs(place.before, after_number);
         let pair = Pair {
@@ -311,10 +345,20 @@ impl GpuFilter for Rebuilt {
         for frame in [&before, &after] {
             frames::refuse_interlaced(NAME, frame.properties())?;
         }
-        let properties = match self.shown(before.properties(), after.properties(), place) {
-            Shown::Before(properties) => return Ok(GpuWork::same(&before, properties)),
-            Shown::After(properties) => return Ok(GpuWork::same(&after, properties)),
-            Shown::Both(properties) => properties,
+        let around = [before.properties(), after.properties()];
+        let properties = match self.reason {
+            RebuildReason::Repeated => {
+                let own = inputs.get(CLIP, n)?;
+                match of_repeated(own.properties(), around) {
+                    Some(properties) => properties,
+                    None => return Ok(GpuWork::same(&own, own.properties().clone())),
+                }
+            }
+            RebuildReason::Damaged => match self.shown(around, place) {
+                Shown::Before(properties) => return Ok(GpuWork::same(&before, properties)),
+                Shown::After(properties) => return Ok(GpuWork::same(&after, properties)),
+                Shown::Both(properties) => properties,
+            },
         };
         let [forward, back] = self.motion_inputs(place.before, after_number);
         let pair = Pair {
@@ -388,13 +432,17 @@ mod tests {
     }
 
     fn rebuilt(clip: Clip, frames: &[usize], reach: usize) -> Result<Clip> {
+        made(clip, frames, reach, RebuildReason::Damaged)
+    }
+
+    fn made(clip: Clip, frames: &[usize], reach: usize, reason: RebuildReason) -> Result<Clip> {
         let search = SearchSettings {
             frames: reach,
             ..SearchSettings::default()
         };
         let motion = clip.clone().find_motion(&search)?;
         let frames = frames.to_vec();
-        clip.rebuild_frames(&motion, &RebuildSettings { frames })
+        clip.rebuild_frames(&motion, &RebuildSettings { frames, reason })
     }
 
     fn rendered(clip: &Clip, n: usize) -> Frame {
@@ -529,7 +577,8 @@ mod tests {
         let motion = clip.find_motion(&SearchSettings::default());
         let info = info(PlaneLayout::Grey, 6);
         let filter = Rebuilt {
-            mixer: Mixer::new(&info, &motion.expect("valid").blocks),
+            mixer: Mixer::new(&info, &motion.expect("valid").blocks, BetweenScenes::Nearer),
+            reason: RebuildReason::Damaged,
             info,
             runs: Vec::new(),
             distances: Vec::new(),
@@ -544,7 +593,7 @@ mod tests {
             part: 1,
             whole: 3,
         };
-        let Shown::Both(stated) = filter.shown(&before, &after, place) else {
+        let Shown::Both(stated) = filter.shown([&before, &after], place) else {
             panic!("they go together");
         };
         assert_eq!(stated.timestamp, Some(Rational::new(3, 2)));
@@ -561,6 +610,60 @@ mod tests {
         // The clock starts again.
         after.timestamp = Some(Rational::new(0, 1));
         assert_eq!(time(&before, &after), Some(Rational::new(26, 25)));
+    }
+
+    /// Frame 3 is shown for longer than the others, and the scene changes at frame 7.
+    #[test]
+    fn repeated_frames_keep_their_times_and_stay_between_scenes() {
+        let clip = moving(info(PlaneLayout::Grey, 9), 7, 3, |stated| {
+            stated.timestamp = Some(Rational::new(7, 1));
+            stated.duration = Some(Rational::new(1, 3));
+            stated.picture_type = Some(PictureType::Predicted);
+        });
+        let listed = [0, 2, 3, 5, 6, 8];
+        let made = made(clip.clone(), &listed, 4, RebuildReason::Repeated).expect("valid");
+        for n in 0..9 {
+            let (found, own) = (rendered(&made, n), rendered(&clip, n));
+            let is_made = [2, 3].contains(&n);
+            assert_eq!(
+                found.properties().timestamp,
+                own.properties().timestamp,
+                "{n}"
+            );
+            assert_eq!(
+                found.properties().duration,
+                own.properties().duration,
+                "{n}"
+            );
+            if is_made {
+                assert_eq!(found.properties().picture_type, None, "{n}");
+            }
+            // Between scenes the last good frame is shown, which a repeated one equals.
+            let expected = if [5, 6].contains(&n) {
+                rendered(&clip, 4)
+            } else {
+                own
+            };
+            let most = if is_made { 3 } else { 0 };
+            let difference = difference(&found, &expected, 0);
+            assert!(difference <= most, "{n}: {difference}");
+        }
+        revontulet_testkit::check_gpu(&made, 1.0);
+    }
+
+    /// Frame 5 states another range, so its samples cannot be mixed with others.
+    #[test]
+    fn repeated_frames_stay_if_colours_change() {
+        let clip = moving(info(PlaneLayout::Grey, 9), 99, 5, |stated| {
+            stated.colour.range = ColourRange::Full;
+        });
+        for listed in [4, 5, 6] {
+            let made = made(clip.clone(), &[listed], 2, RebuildReason::Repeated).expect("valid");
+            let (found, own) = (rendered(&made, listed), rendered(&clip, listed));
+            let difference = revontulet_testkit::first_difference(&found, &own);
+            assert_eq!(difference, None, "{listed}");
+            revontulet_testkit::check_gpu(&made, 0.0);
+        }
     }
 
     /// The longer run comes first.
@@ -588,8 +691,11 @@ mod tests {
         };
         let plain = moving(info(PlaneLayout::Grey, 8), 99, 99, |_| {});
         let motion = plain.find_motion(&search).expect("valid");
-        let frames = vec![2, 4];
-        let made = clip.rebuild_frames(&motion, &RebuildSettings { frames });
+        let settings = RebuildSettings {
+            frames: vec![2, 4],
+            ..RebuildSettings::default()
+        };
+        let made = clip.rebuild_frames(&motion, &settings);
         let made = made.expect("valid");
         for n in [2, 4] {
             let error = revontulet_testkit::render_frame(&made, n).expect_err("interlaced");

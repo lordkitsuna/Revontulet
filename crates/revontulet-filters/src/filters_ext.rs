@@ -25,6 +25,7 @@ use crate::convert;
 use crate::crop;
 use crate::masks;
 use crate::masks::Extreme;
+use crate::pick_by;
 use crate::plane_number;
 use crate::plane_number::PlaneNumber;
 use crate::planes;
@@ -220,6 +221,39 @@ pub trait FiltersExt: Sized {
         choose: impl Fn(usize) -> Pick + Send + Sync + 'static,
     ) -> Result<Clip>;
 
+    /// Shows, in each frame, this clip or one of `others`, as `choice` says: the first sample of
+    /// its frame is the number of the clip, rounded. This clip is 0, and the others follow. As in
+    /// [`calculate`](Self::calculate), numbers go from 0 to 255 in all formats. The others make a
+    /// frame only where they are chosen, so they may take long. This clip makes all of its frames.
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::Result;
+    /// use revontulet_filters::FiltersExt;
+    /// use revontulet_filters::Formula;
+    /// use revontulet_filters::PlaneFormulas;
+    ///
+    /// /// Takes dark frames from another clip.
+    /// fn lit(clip: Clip, other: Clip) -> Result<Clip> {
+    ///     let average = clip.clone().plane(0)?.plane_average().crop(0..1, 0..1)?;
+    ///     let is_dark = Formula::clip(0).is_below(40.0).choose(1.0, 0.0);
+    ///     let choice = average.calculate([], &PlaneFormulas::all(is_dark))?;
+    ///     clip.pick_by([other], choice)
+    /// }
+    /// ```
+    ///
+    /// All clips need the same format, size and length, but `choice` only the length. Frames keep
+    /// what they state, and the frame rate is that of this clip.
+    ///
+    /// This works on the CPU. So `choice` should be cropped to one sample, or whole frames of it are
+    /// copied from the GPU. Frames of a source that is read by nothing but one of `others` can be
+    /// asked for out of order, which makes it slower.
+    ///
+    /// # Errors
+    /// If a clip does not fit, or there are more than 255 others. When rendering, if there is no
+    /// clip with the chosen number.
+    fn pick_by(self, others: impl IntoIterator<Item = Clip>, choice: Clip) -> Result<Clip>;
+
     /// Plays the frames backwards. The fields of interlaced frames change their order too.
     ///
     /// # Errors
@@ -358,6 +392,10 @@ impl FiltersExt for Clip {
         choose: impl Fn(usize) -> Pick + Send + Sync + 'static,
     ) -> Result<Clip> {
         rearrange::rearrange(joined(self, others), frame_count, choose)
+    }
+
+    fn pick_by(self, others: impl IntoIterator<Item = Clip>, choice: Clip) -> Result<Clip> {
+        pick_by::pick_by(joined(self, others), choice)
     }
 
     fn reverse(self) -> Result<Clip> {

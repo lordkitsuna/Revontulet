@@ -15,6 +15,7 @@ use crate::GuidedFilterSettings;
 use crate::OverlaySettings;
 use crate::QtgmcSettings;
 use crate::RemoveBandingSettings;
+use crate::ReplaceRepeatedSettings;
 use crate::YahrSettings;
 use crate::based_aa;
 use crate::crossfade;
@@ -22,6 +23,7 @@ use crate::dehalo;
 use crate::edge_lines;
 use crate::guided_filter;
 use crate::masks;
+use crate::missing_frames;
 use crate::overlay;
 use crate::qtgmc;
 use crate::remove_banding;
@@ -196,6 +198,30 @@ pub trait ScriptsExt: Sized {
     /// # Errors
     /// If the clip is RGB or the threshold is out of range.
     fn scene_starts(self, threshold: f32) -> Result<Clip>;
+
+    /// Makes frames anew that only repeat the one before, from those around them, with everything
+    /// moved to where it is at that time. A clip that stutters runs smoothly then. Repetitions
+    /// stay at the end of the clip, where there are too many in a row, and where the search for
+    /// motion finds that another scene follows. Frames keep their times. The search is a part of this.
+    ///
+    /// Animation often shows each drawing for two or three frames on purpose. This would replace
+    /// those too.
+    ///
+    /// # Errors
+    /// If the clip is RGB or a setting is out of range. When rendering, if a frame that is looked
+    /// at for motion is interlaced.
+    fn replace_repeated(self, settings: &ReplaceRepeatedSettings) -> Result<Clip>;
+
+    /// Makes the frames that are missing after one of every `cycle` was removed by mistake, from
+    /// those around them. The frame rate grows by as much. The first one goes before frame
+    /// `offset` of the clip, counted from 0, and the others before every `cycle - 1`th after it.
+    /// With 0 there is none before the first frame. The search for motion is a part of this.
+    ///
+    /// # Errors
+    /// If the clip is RGB or has no constant frame rate, `cycle` is not from 2 to 1000, or `offset`
+    /// is not below `cycle - 1`.
+    /// When rendering, if frames are interlaced.
+    fn undo_decimation(self, cycle: usize, offset: usize) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -273,5 +299,13 @@ impl ScriptsExt for Clip {
 
     fn scene_starts(self, threshold: f32) -> Result<Clip> {
         scene_starts::scene_starts(self, threshold)
+    }
+
+    fn replace_repeated(self, settings: &ReplaceRepeatedSettings) -> Result<Clip> {
+        missing_frames::replace_repeated(self, settings)
+    }
+
+    fn undo_decimation(self, cycle: usize, offset: usize) -> Result<Clip> {
+        missing_frames::undo_decimation(self, cycle, offset)
     }
 }

@@ -16,6 +16,7 @@ use revontulet_api::RenderContext;
 use revontulet_api::Requests;
 use revontulet_api::Result;
 
+use super::mixer::BetweenScenes;
 use super::mixer::Mixer;
 use super::mixer::Pair;
 use super::mixer::Shown;
@@ -71,7 +72,7 @@ pub(crate) fn interpolate(
         frame_count,
         frame_rate,
         timing,
-        mixer: Mixer::new(&info, &motion.blocks),
+        mixer: Mixer::new(&info, &motion.blocks, BetweenScenes::Nearer),
         info,
     };
     Ok(Clip::from_filter(inputs, filter))

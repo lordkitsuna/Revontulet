@@ -15,4 +15,5 @@ pub(crate) use interpolated::interpolate;
 pub(crate) use rebuilt::rebuild_frames;
 pub use settings::InterpolateSettings;
 pub use settings::NewRate;
+pub use settings::RebuildReason;
 pub use settings::RebuildSettings;

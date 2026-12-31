@@ -5,7 +5,7 @@ use revontulet_api::GpuShader;
 use crate::motion::NOTHING_THERE;
 
 /// Writes where the blocks are in one of the frames, and how much that counts. If the frames
-/// show different scenes, only the nearer one counts, as it is.
+/// show different scenes, only one of them counts, as it is.
 pub(super) fn moved() -> GpuShader {
     let text = format!(
         "

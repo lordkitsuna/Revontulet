@@ -76,6 +76,7 @@ The rest of the small functions of VapourSynth that scripts are made of:
 | `ShufflePlanes`, `SplitPlanes` | `plane`, `join_planes` |
 | `SelectEvery`, `Interleave`, `Reverse`, `AssumeFPS` | `select_every`, `interleave`, `reverse`, `set_frame_rate` |
 | `Loop`, `FreezeFrames`, `DuplicateFrames`, `DeleteFrames`, `ReplaceFrames` | `rearrange` |
+| `FrameEval` | `pick_by` |
 | `StackHorizontal`, `StackVertical`, `AddBorders` | `stack`, `add_borders` |
 | `FlipHorizontal`, `FlipVertical`, `Turn180`, `Transpose` | `turn` |
 
@@ -96,7 +97,8 @@ Differences, on purpose:
   `convert` both to floats before that: a mean difference of a third of a step would round to 0.
   `PlaneMinMax` can leave out a share of the samples, and `PlaneAverage` some values, which is
   missing.
-- Filters that build another script for each frame (`FrameEval`) are missing.
+- No script is called for a frame, as `FrameEval` does it. `pick_by` shows one of several clips by a
+  number that filters calculate from the picture, and only that clip makes its frame.
 
 ## The smoothing plugin
 
@@ -531,7 +533,8 @@ Differences from the original:
 
 `rebuild_frames` makes listed frames anew from the nearest others, such as damaged ones or those
 that show the frame before again. Scripts do that with `FlowInter`, which makes a frame between
-any two. The listed frames are never read. Vectors are chosen as for `interpolate`. For ten real
+any two. The listed frames are never read,
+unless `reason` says that they are only repeated. Vectors are chosen as for `interpolate`. For ten real
 clips, frames were made again and compared with the true ones. These are the means for four
 frames of each, with blocks of 8 and of 16. "Repeated" shows the last good frame instead:
 
@@ -1103,6 +1106,8 @@ originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` a
 | `scene_starts` | `SCDetect` of VapourSynth | marks frames where a scene begins |
 | `detail_mask` | vs-jetpack | finds texture and edges |
 | `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
+| `replace_repeated` | `replace_dupes` of soifunc | makes frames anew that only repeat the one before |
+| `undo_decimation` | `decimation_fixer` of soifunc | makes frames that were removed by mistake |
 
 Differences on purpose:
 
@@ -1130,10 +1135,36 @@ Differences on purpose:
 - `threshold` of `descale_mask` is too: 0.05 is 13 here. It gives the mask alone. `merge` puts it to
   use.
 - At the edges of the picture the last samples repeat, where the originals mirror them.
+- `replace_repeated` and `undo_decimation` move things along their motion, as `rebuild_frames` and
+  `interpolate` do. The originals need the neural network RIFE for that.
+- `replace_repeated` spreads the movement evenly over all repetitions in a row. The original puts the
+  middle between a frame and the next one in place of each, which changes only the last one of a
+  row. It also begins to replace again after `max_length`, where a picture that stands still stays
+  here. Nothing is replaced where `find_motion` sees that another scene follows. It cannot see that
+  if both scenes look much alike.
+- Its `threshold` is in steps of 8-bit video too: 0.0005 is 0.13. As it is a mean over the picture, a
+  small thing that moves alone, such as a mouth, can stay below it.
+- `replace_repeated` leaves out `PlaneStatsDiff`, which the original writes into frames.
+
+In four real 1080p clips, every fourth frame was made to repeat the one before. `replace_repeated`
+found all of them, and changed nothing in the clips as they were. This is how far the frames are from
+the true ones on average, in steps of 8-bit video (2026-12-31):
+
+| Clip | Repeated | `replace_repeated` |
+|---|---|---|
+| `park_joy` | 22.7 | 5.2 |
+| `sunflower` | 6.7 | 2.5 |
+| `old_town_cross` | 6.7 | 3.9 |
+| `rush_hour` | 4.7 | 2.6 |
+
+Where nothing repeats, it takes about 2 ms per frame on a Radeon RX 6800 XT, and 10 ms on an Arc A750.
+Only frames that repeat need the search for motion. As with `pick_by`, all frames pass through main
+memory. At 4K, set both memory budgets to 4 GiB or more. With the usual 2 GiB, up to half of the
+frames of the source were made twice.
 
 ## On the GPU
 
-All filters work on the GPU where there is one (decisions 0015 to 0017).
+All filters but `pick_by` work on the GPU where there is one (decisions 0015 to 0017, and 0024).
 `RenderSettings::gpu` switches that off, or makes it a must. To add a GPU version
 to a filter:
 

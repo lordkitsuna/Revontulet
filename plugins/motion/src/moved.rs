@@ -23,6 +23,7 @@ use revontulet_api::Result;
 use crate::Motion;
 pub use between::InterpolateSettings;
 pub use between::NewRate;
+pub use between::RebuildReason;
 pub use between::RebuildSettings;
 pub(crate) use between::interpolate;
 pub(crate) use between::rebuild_frames;

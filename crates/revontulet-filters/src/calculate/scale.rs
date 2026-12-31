@@ -32,7 +32,7 @@ impl Scale {
         }
     }
 
-    pub(super) fn to_number(self, sample: f32) -> f32 {
+    pub(crate) fn to_number(self, sample: f32) -> f32 {
         sample * self.factor + self.offset
     }
 

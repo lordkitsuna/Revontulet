@@ -78,7 +78,8 @@ pub trait MotionExt: Sized {
     /// with everything moved to where it is at that time. The frames to make are never looked
     /// at, nor is motion to them. Between two scenes, or frames that do not go together, it
     /// shows the nearer one, or the earlier one halfway. At the start and the end of the clip it
-    /// shows the nearest one.
+    /// shows the nearest one. Frames that only repeat another can be made too: see
+    /// [`RebuildReason`](crate::RebuildReason).
     ///
     /// For frames in a row, search for motion with `frames` set to one more than there are.
     /// That can be up to 6, so up to 5 in a row can be made. For one alone, set it to 2.

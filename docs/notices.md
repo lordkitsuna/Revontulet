@@ -26,6 +26,7 @@ licence file but without email addresses.
 | rekt | `fix_edge_lines` | Copyright (c) 2023 OpusGang |
 | vszip | `eedi3`, `limit_change` | Copyright (c) 2024 Julek |
 | vs-jetpack | `qtgmc`, `dehalo_alpha`, `fine_dehalo`, `dering`, `edge_cleaner`, `yahr`, `based_aa`, `guided_filter`, `remove_banding`, `detail_mask`, `multi_detail_mask` | Copyright (c) 2020 - 2025 Jaded-Encoding-Thaumaturgy |
+| soifunc | `replace_repeated`, `undo_decimation` | Copyright (c) 2022 Josh Holmer |
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
