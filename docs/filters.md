@@ -1244,6 +1244,7 @@ others to one.
 | `texture_mask` | vs-jetpack | finds faint texture away from edges |
 | `bright_text_mask` | `luma_credit_mask` of vs-jetpack | finds bright text, such as credits |
 | `remove_colour_noise` | `CCD` of zsmooth | removes noise from the colours alone, comparing whole colours |
+| `smooth_colours_over_time` | `Cnr4` of zsmooth | removes noise from the colours alone, with the frames before and after |
 | `replace_repeated` | `replace_dupes` of soifunc | makes frames anew that only repeat the one before |
 | `undo_decimation` | `decimation_fixer` of soifunc | makes frames that were removed by mistake |
 | `contrasharpen` | `contrasharpening` of vs-jetpack | brings back sharpness that a noise filter took away |
@@ -1287,6 +1288,22 @@ Differences on purpose:
   - Beyond the edges the last sample repeats, where the original mirrors the picture.
   - Small pictures get a `scale` of 1, where the original refuses them unless it is given.
   - Interlaced frames are refused.
+- `smooth_colours_over_time` is `Cnr4` of zsmooth 0.20.1 in its default mode, `tmode=0`. Away
+  from the ends of the clip it differs by about half a step of 8-bit video at most in 16 bits, where
+  the original cuts differences to whole steps, and by about one in 8 bits, where it rounds twice
+  (2026-12-31). `radius` is `frames`, `sense` is `limit`, `str` is 256 times
+  `strength`, the letters of `mode` are `Falloff::Late` for `o` and `Falloff::Even` for `x`,
+  `wmode` is `distance`, and `ref` is `guide`. Differences:
+  - What differs by more than the limit never counts. In the original the weight rises again beyond
+    it: with default settings a U that jumps by 95 steps is mixed in at 75 %. It
+    also takes nothing that differs by more than `str`, even below `sense`.
+  - Scenes are found by the filter, and do not have to be marked.
+  - Beyond the ends of the clip there is no change, where the original repeats the end frame. The
+    first and last frames differ by several steps for that.
+  - The original weights each frame once more by its difference, but by so little that it only
+    shows as rounding.
+  - A sample that is no number stays one, and does not count in other frames.
+  - `tmode` 1 to 4, `wmode=2` and `pow` are missing.
 - `detail_mask` without `blur`, and `multi_detail_mask`, equal the originals from 4 samples inside the
   picture on (2026-12-31). With `blur` that is a few samples further, and in floats some spots differ
   where a sample is right at a threshold.

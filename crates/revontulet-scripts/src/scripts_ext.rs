@@ -10,6 +10,7 @@ use revontulet_motion::Motion;
 
 use crate::BasedAaSettings;
 use crate::ColourNoiseSettings;
+use crate::ColoursOverTimeSettings;
 use crate::CombedFramesSettings;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
@@ -31,6 +32,7 @@ use crate::YahrSettings;
 use crate::along_motion;
 use crate::based_aa;
 use crate::colour_noise;
+use crate::colours_over_time;
 use crate::combed_frames;
 use crate::contrasharpen;
 use crate::crossfade;
@@ -293,6 +295,20 @@ pub trait ScriptsExt: Sized {
     /// If the clip has no colours, the guide does not fit the clip, or a setting is out of its range.
     /// When rendering, if a frame is interlaced.
     fn remove_colour_noise(self, settings: &ColourNoiseSettings) -> Result<Clip>;
+
+    /// Removes noise from the colours alone by mixing in those of the frames before and after, where
+    /// they and the brightness are alike. The brightness stays.
+    ///
+    /// Where the picture stands still, the defaults take away about half of the noise of up to 6 steps
+    /// of 8-bit video. Of 15 steps they leave most, unless a guide shows cleaner colours. Weak colours
+    /// that move fade and leave traces: a small thing 15 steps from what is around it can lose half
+    /// of that.
+    ///
+    /// # Errors
+    /// If the clip is grey or RGB, the guide does not fit the clip, or a setting is out of its range.
+    /// When rendering, if a frame of the guide, or of the clip without one, is interlaced and its colours
+    /// have fewer rows than the brightness.
+    fn smooth_colours_over_time(self, settings: &ColoursOverTimeSettings) -> Result<Clip>;
 
     /// Makes frames anew that only repeat the one before, from those around them, with everything
     /// moved to where it is at that time. A clip that stutters runs smoothly then. Repetitions
@@ -566,6 +582,10 @@ impl ScriptsExt for Clip {
 
     fn remove_colour_noise(self, settings: &ColourNoiseSettings) -> Result<Clip> {
         colour_noise::remove_colour_noise(self, settings)
+    }
+
+    fn smooth_colours_over_time(self, settings: &ColoursOverTimeSettings) -> Result<Clip> {
+        colours_over_time::smooth_colours_over_time(self, settings)
     }
 
     fn replace_repeated(self, settings: &ReplaceRepeatedSettings) -> Result<Clip> {

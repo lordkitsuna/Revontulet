@@ -16,6 +16,7 @@
 mod along_motion;
 mod based_aa;
 mod colour_noise;
+mod colours_over_time;
 mod combed_frames;
 mod contrasharpen;
 mod crossfade;
@@ -36,6 +37,10 @@ mod scripts_ext;
 pub use based_aa::BasedAaSettings;
 pub use colour_noise::ColourNoiseSettings;
 pub use colour_noise::PlacesToCompare;
+pub use colours_over_time::ColoursOverTimeSettings;
+pub use colours_over_time::DistanceWeight;
+pub use colours_over_time::Falloff;
+pub use colours_over_time::Likeness;
 pub use combed_frames::CombedFramesSettings;
 pub use dehalo::DehaloAlphaSettings;
 pub use dehalo::DeringSettings;
