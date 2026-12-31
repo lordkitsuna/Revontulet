@@ -1,7 +1,7 @@
-//! Steps on the GPU that both measures take.
+//! Steps on the GPU that several measures take.
 //!
-//! Pictures there have their three planes in the first three numbers of each sample. When they
-//! are read, the fourth is 1 if one of these cannot be used, and else 0.
+//! [`Pictures`] have their three planes in the first three numbers of each sample. When they are
+//! read, the fourth is 1 if one of these cannot be used, and else 0. [`Total`] is for all pictures.
 
 use revontulet_api::GpuFrame;
 use revontulet_api::GpuPass;

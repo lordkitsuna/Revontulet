@@ -1,4 +1,4 @@
-//! What both measures ask of the clips they compare.
+//! What the measures ask of the clips they compare.
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;

@@ -1024,19 +1024,21 @@ Differences on purpose:
 ## The quality plugin
 
 `plugins/quality` measures how much each frame differs from that of another clip, as eyes
-would judge it. The result is a clip with one float sample for each frame, and for `xpsnr` one in
-each plane:
+would judge it. The result is a clip with one float sample for each frame, and for the last three
+one in each plane:
 
 | Filter | After | The same picture | Hardly visible | Worse |
 |---|---|---|---|---|
 | `ssimulacra2` | ssimulacra2 2.1 by Cloudinary | 100 | about 90 | less, also below 0 |
 | `butteraugli` | Butteraugli of libjxl 0.13 | 0 | below 1 | more |
 | `xpsnr` | FFmpeg's xpsnr (LGPL-2.1-or-later) | infinite | - | less |
+| `ssim` | the paper by Wang and others, 2004 | 1 | - | less |
+| `gmsd` | the paper by Xue and others, 2014 | 0 | - | more |
 
 `butteraugli` can also give the largest difference of a frame, or all of them as a picture.
 
 The first two want RGB in floats and linear light, which `convert` makes. `xpsnr` wants YUV or grey
-in whole numbers.
+in whole numbers. `ssim` and `gmsd` take every format, and compare samples as they are stored.
 
 `xpsnr` is the PSNR in dB, but errors weigh less where the original has many details or moves. So it
 matters which clip is the original: `clip.xpsnr(original)`. In FFmpeg the original is the first
@@ -1058,6 +1060,25 @@ For noise on three of the clips, `xpsnr` gave the means that FFmpeg 8.1 prints, 
 after the point. For the mean of a clip, FFmpeg does not add up dB, but the numbers
 `10^(-dB / 20)`.
 
+`ssim` and `gmsd` were written from the formulas of their papers. Tests hold them on the CPU to
+these formulas, worked out in the plainest way, to 0.000002, and the GPU to the CPU, to 0.000005.
+What the papers leave open, or what other programs do otherwise:
+
+- `ssim` takes only windows that lie inside the picture. It does not shrink pictures first. [The
+  page of the authors](https://ece.uwaterloo.ca/~z70wang/research/ssim/) advises to do so for large
+  ones: with F as the height or width through 256, rounded, take the mean of each F by F samples.
+  For that, resize both clips before.
+- FFmpeg's `ssim` uses square windows of 8 by 8 samples, so its numbers are others.
+- `gmsd` halves both pictures first, as in the paper. At the edges the last sample repeats.
+- `gmsd` says how unevenly damage is spread. A change that is the same everywhere hardly counts.
+
+| 1080p, 8-bit 4:2:0, ms per frame | Radeon RX 6800 XT | Arc A750 |
+|---|---|---|
+| no filter | 1.2 | 2.8 |
+| `xpsnr` | 1.3 | 3.6 |
+| `ssim` | 1.9 | 5.7 |
+| `gmsd` | 1.9 | 4.0 |
+
 Differences from the originals:
 
 - `xpsnr` takes samples of 16 bits as they are. FFmpeg takes those from 32768 on for negative ones.
@@ -1066,15 +1087,15 @@ Differences from the originals:
   reads one sample beyond the edge there. With an odd height it crashes.
 - Pictures of less than about 2000 samples are too small for `xpsnr` to weigh, so they get the plain
   PSNR. FFmpeg 8.1 crashes on them.
-- The two others read files and take pictures without a stated colour space as sRGB. Here the clip
+- The programs of the first two read files and take pictures without a stated colour space as sRGB. Here the clip
   has to state its colours. Video in the curve of BT.709 is not sRGB, so its scores differ a little
   from those of frames that were saved as pictures first.
 - `brightness` is `intensity_target` of Butteraugli, and 80 as in its program.
 - Transparency is not looked at.
-- Interlaced frames are refused. So are pictures with less than 8 rows or columns, but not by
-  `xpsnr`.
-- For the two others, the result of a frame is NaN if one of its samples is no number, infinite, or
-  more than a million times as bright as white.
+- Interlaced frames are refused. The first two refuse pictures with less than 8 rows or columns, and
+  `ssim` planes with less than 11.
+- Samples that are no number, infinite, or more than a million times as bright as white make the
+  result of a frame NaN, or with `ssim` and `gmsd` that of the plane. `xpsnr` takes no floats.
 
 A render that makes one 1080p frame after the other needs up to 700 MB on the GPU for
 `ssimulacra2` and 800 MB for `butteraugli`. 4K takes four times that.

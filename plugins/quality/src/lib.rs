@@ -16,16 +16,20 @@
 //!
 //! Rendering a frame of it gives the score: `frame.rows::<f32>(0)` has one row with one number.
 //!
-//! `xpsnr` takes YUV or grey instead, and gives such a number for each plane.
+//! `xpsnr` takes YUV or grey instead, and `ssim` and `gmsd` every format. They give such a number
+//! for each plane.
 
 #![forbid(unsafe_code)]
 
 mod blur;
 mod butteraugli;
 mod compared;
+mod gmsd;
 mod passes;
 mod picture;
+mod planes;
 mod quality_ext;
+mod ssim;
 mod ssimulacra2;
 mod xpsnr;
 

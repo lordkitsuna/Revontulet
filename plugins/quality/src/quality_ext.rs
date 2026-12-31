@@ -5,6 +5,9 @@ use revontulet_api::Result;
 
 use crate::ButteraugliSettings;
 use crate::butteraugli;
+use crate::gmsd::Gmsd;
+use crate::planes;
+use crate::ssim::Ssim;
 use crate::ssimulacra2;
 use crate::xpsnr;
 
@@ -57,6 +60,30 @@ pub trait QualityExt: Sized {
     /// If the clips are RGB or in floats, or differ in format, size or length. When rendering, if a
     /// frame is interlaced.
     fn xpsnr(self, original: Clip) -> Result<Clip>;
+
+    /// Compares each frame with that of `original` by SSIM: 1 if both are the same, and less the
+    /// worse it is. It compares means, contrast and patterns in small windows. Each frame of the
+    /// result has one sample in each plane, as with [`xpsnr`](Self::xpsnr).
+    ///
+    /// The clips can be of any format. Samples are compared as they are stored. With very little
+    /// damage the result can be 1 too, as floats have no number so near to it.
+    ///
+    /// The result of a plane is NaN if a sample of it or of the original is NaN, infinite, or more
+    /// than a million times as bright as white.
+    ///
+    /// # Errors
+    /// If the clips differ in format, size or length, or if a plane has less than 11 rows or
+    /// columns. When rendering, if a frame is interlaced.
+    fn ssim(self, original: Clip) -> Result<Clip>;
+
+    /// Compares each frame with that of `original` by GMSD: 0 if both are the same, and more the
+    /// worse it is. It compares how steep edges and details are, and gives how unevenly the damage
+    /// is spread. So a change that is the same everywhere hardly counts. The clips and the result
+    /// are as with [`ssim`](Self::ssim).
+    ///
+    /// # Errors
+    /// If the clips differ in format, size or length. When rendering, if a frame is interlaced.
+    fn gmsd(self, original: Clip) -> Result<Clip>;
 }
 
 impl QualityExt for Clip {
@@ -70,5 +97,13 @@ impl QualityExt for Clip {
 
     fn xpsnr(self, original: Clip) -> Result<Clip> {
         xpsnr::xpsnr(self, original)
+    }
+
+    fn ssim(self, original: Clip) -> Result<Clip> {
+        planes::measured::<Ssim>(self, original)
+    }
+
+    fn gmsd(self, original: Clip) -> Result<Clip> {
+        planes::measured::<Gmsd>(self, original)
     }
 }

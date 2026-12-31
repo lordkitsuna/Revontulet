@@ -17,12 +17,12 @@ tones and has Retinex, `plugins/fields` deinterlaces and undoes telecine,
 `plugins/frequency` removes noise by its frequencies or by what blocks share, `plugins/motion` finds motion,
 removes noise and blurs along it and makes frames in between, and `plugins/doubling` enlarges
 and deinterlaces along edges with SangNom, nnedi3, EEDI2 and EEDI3. `plugins/quality` measures
-how much a clip differs from another, with SSIMULACRA2, Butteraugli and XPSNR. `plugins/networks`
-removes noise and blocks with the neural networks FFDNet and DPIR, whose weights you download.
-`revontulet-scripts` puts filters of all these together: so far it has QTGMC, the deinterlacer, and
-removes halos and ringing, and has masks for subtitles and credits, an overlay and a crossfade.
-All of them work on the GPU if there is one, and on the CPU otherwise. Only the last step of
-`canny` always runs on the CPU.
+how much a clip differs from another, with SSIMULACRA2, Butteraugli, XPSNR, SSIM and GMSD.
+`plugins/networks` removes noise and blocks with the neural networks FFDNet and DPIR, whose
+weights you download. `revontulet-scripts` puts filters of all these together: so far it has
+QTGMC, the deinterlacer, and removes halos and ringing, and has masks for subtitles and
+credits, an overlay and a crossfade. All of them work on the GPU if there is one, and on the
+CPU otherwise. Only the last step of `canny` always runs on the CPU.
 
 ## Development
 

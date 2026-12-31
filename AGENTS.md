@@ -115,7 +115,7 @@ replaces an old one and says so.
 | `plugins/motion` | Finding motion, removing noise along it, blurring along it, and making frames in between |
 | `plugins/frequency` | Removing noise by its frequencies, or by what alike blocks share |
 | `plugins/networks` | Removing noise and blocks with neural networks: FFDNet and DPIR |
-| `plugins/quality` | Measuring how much a clip differs from another: SSIMULACRA2, Butteraugli and XPSNR |
+| `plugins/quality` | Measuring how much a clip differs from another: SSIMULACRA2, Butteraugli, XPSNR, SSIM and GMSD |
 | `revontulet-scripts` | What is put together from filters and plugins, such as QTGMC |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
