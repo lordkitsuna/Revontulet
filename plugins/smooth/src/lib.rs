@@ -15,20 +15,27 @@
 mod average_frames;
 mod bilateral;
 mod clense;
+mod degrain_median;
 mod flux_smooth;
+mod interquartile_mean;
 mod limit_change;
 mod median;
 mod near;
 mod neighbours;
 mod point_filter;
+mod ranks;
 mod remove_grain;
 mod repair;
+mod smart_median;
 mod smooth_ext;
 mod temporal_median;
+mod temporal_repair;
 mod temporal_smooth;
 mod vertical_cleaner;
 
 pub use clense::ClenseFrames;
+pub use degrain_median::DegrainMedianSettings;
 pub use limit_change::LimitChangeSettings;
 pub use smooth_ext::SmoothExt;
+pub use temporal_repair::TemporalRepairMode;
 pub use temporal_smooth::TemporalSmoothSettings;

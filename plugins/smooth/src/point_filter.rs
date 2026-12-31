@@ -99,6 +99,15 @@ pub(crate) enum Rows {
     Apart,
 }
 
+/// What happens to a frame if one that it needs is missing or cannot be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Incomplete {
+    /// The current frame of the same clip takes its place.
+    UsesCurrent,
+    /// The frame stays as it is.
+    StaysAsItIs,
+}
+
 /// What a filter is made of.
 pub(crate) struct Parts {
     pub name: &'static str,
@@ -129,11 +138,22 @@ struct PointFilter {
     rows: Rows,
     rules: Vec<Option<PlaneRule>>,
     copy: GpuShader,
+    incomplete: Incomplete,
 }
 
 /// Adds a filter to the first of `clips`. The others need its format, size and
 /// length.
 pub(crate) fn apply(clips: Vec<Clip>, parts: Parts) -> Result<Clip> {
+    add(clips, parts, Incomplete::UsesCurrent)
+}
+
+/// The same for a filter that leaves frames as they are if one that they need is missing or cannot be
+/// used, as at the ends of a clip.
+pub(crate) fn apply_where_complete(clips: Vec<Clip>, parts: Parts) -> Result<Clip> {
+    add(clips, parts, Incomplete::StaysAsItIs)
+}
+
+fn add(clips: Vec<Clip>, parts: Parts, incomplete: Incomplete) -> Result<Clip> {
     let output = clips[0].info().clone();
     for (clip, name) in clips[1..].iter().zip(parts.others) {
         let info = clip.info();
@@ -163,6 +183,7 @@ pub(crate) fn apply(clips: Vec<Clip>, parts: Parts) -> Result<Clip> {
         rules,
         copy: GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return frame0(at); }")
             .source("frame0"),
+        incomplete,
     };
     Ok(Clip::from_filter(clips, filter))
 }
@@ -325,8 +346,9 @@ impl Filter for PointFilter {
         let current = inputs.get(0, n)?;
         self.check(0, current.properties())?;
         let mut frames = Vec::with_capacity(self.sources.len());
+        let mut is_complete = true;
         for &source in &self.sources {
-            let mut chosen = inputs.get(source.input, n)?;
+            let mut chosen = None;
             if let Some(number) = self.number(n, source) {
                 let found = inputs.get(source.input, number)?;
                 let beside = inputs.get(0, number)?;
@@ -336,10 +358,17 @@ impl Filter for PointFilter {
                     beside.properties(),
                     current.properties(),
                 )? {
-                    chosen = found;
+                    chosen = Some(found);
                 }
             }
-            frames.push(chosen);
+            is_complete &= chosen.is_some();
+            frames.push(match chosen {
+                Some(found) => found,
+                None => inputs.get(source.input, n)?,
+            });
+        }
+        if !is_complete && self.incomplete == Incomplete::StaysAsItIs {
+            return Ok(current.clone());
         }
         let mut output = context.new_frame_like(current);
         // `as` holds numbers to the range of the type.
@@ -364,6 +393,7 @@ impl GpuFilter for PointFilter {
         let current = inputs.get(0, n)?;
         self.check(0, current.properties())?;
         let mut frames = Vec::with_capacity(self.sources.len());
+        let mut is_complete = true;
         for &source in &self.sources {
             let mut chosen = None;
             if let Some(number) = self.number(n, source) {
@@ -378,14 +408,17 @@ impl GpuFilter for PointFilter {
                     chosen = Some(found);
                 }
             }
+            is_complete &= chosen.is_some();
             frames.push(match chosen {
                 Some(found) => found,
                 None => inputs.get(source.input, n)?,
             });
         }
+        let is_made = is_complete || self.incomplete == Incomplete::UsesCurrent;
         let mut work = GpuWork::new(current.properties().clone());
         for (plane, rule) in self.rules.iter().enumerate() {
             let target = GpuWork::output(plane);
+            let rule = rule.as_ref().filter(|_| is_made);
             let Some(rule) = rule else {
                 work.run(GpuPass::new(&self.copy, &target).read(&current.plane(plane)));
                 continue;

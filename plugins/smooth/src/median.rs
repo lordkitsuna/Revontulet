@@ -12,6 +12,7 @@ use crate::point_filter::Parts;
 use crate::point_filter::Rows;
 use crate::point_filter::Rule;
 use crate::point_filter::SourceFrame;
+use crate::ranks;
 
 const MAX_RADIUS: usize = 7;
 const MAX_COUNT: usize = (2 * MAX_RADIUS + 1) * (2 * MAX_RADIUS + 1);
@@ -68,29 +69,13 @@ impl Rule for Median {
             Some(most) => u16::BITS - most.leading_zeros(),
             None => u32::BITS,
         };
-        // Floats become integers of the same order.
-        let (to_key, from_key) = match self.sample {
-            SampleFormat::F32 => (
-                "let bits = bitcast<u32>(sample);
-    return select(bits | 0x80000000u, ~bits, bits >= 0x80000000u);",
-                "return bitcast<f32>(select(~key, key & 0x7fffffffu, key >= 0x80000000u));",
-            ),
-            _ => ("return u32(sample);", "return f32(key);"),
-        };
         format!(
             "
 const RADIUS = {};
 const SIDE = 2 * RADIUS + 1;
 const COUNT = SIDE * SIDE;
 
-fn to_key(sample: f32) -> u32 {{
-    {to_key}
-}}
-
-fn from_key(key: u32) -> f32 {{
-    {from_key}
-}}
-
+{}
 fn made(at: vec2<i32>) -> f32 {{
     var keys: array<u32, COUNT>;
     for (var number = 0; number < COUNT; number++) {{
@@ -110,6 +95,7 @@ fn made(at: vec2<i32>) -> f32 {{
 }}
 ",
             self.radius,
+            ranks::keys_text(self.sample),
             bits - 1,
         )
     }

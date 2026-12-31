@@ -104,7 +104,7 @@ Differences, on purpose:
 
 `plugins/smooth` rebuilds filters known from VapourSynth. Licences of what it
 follows: RemoveGrain (WTFPL), FluxSmooth (public domain), TemporalMedian (ISC),
-TTempSmooth (GPL-3.0-or-later), vszip (MIT). `bilateral` and `median` follow the textbook.
+TTempSmooth (GPL-3.0-or-later), vszip (MIT), zsmooth (MIT). `bilateral` and `median` follow the textbook.
 
 On 2026-12-29, on one frame of a pattern with noise in 8 bits:
 
@@ -114,6 +114,9 @@ On 2026-12-29, on one frame of a pattern with noise in 8 bits:
   version does, which nearly everyone has used.
 - `temporal_smooth`, with a guide and without (on 2026-12-31, in 8 and 16 bits): equal to zsmooth's
   `TTempSmooth` without scene detection, but for rounding.
+- `interquartile_mean`, `smart_median`, `degrain_median` and `temporal_repair` (on 2026-12-31, in 8
+  and 10 bits and floats, all modes): equal to zsmooth 0.20.1, but for rounding in whole numbers
+  of `interquartile_mean`.
 - `bilateral`: equal to its formula in double precision. FFmpeg's is a fast
   approximation and up to 9 steps away.
 
@@ -122,6 +125,17 @@ Differences from the originals, on purpose:
 - Filters over time use the current frame where one is missing at the ends of a
   clip. The original of `temporal_median` leaves such frames unfiltered, and
   TTempSmooth repeats the first or last one.
+- `interquartile_mean`, `smart_median` and `temporal_repair` do not mirror the picture at its edges.
+- `degrain_median` also changes the first and the last frame, but less, and not with mode 5.
+- The modes 2, 1, 0, 3 and 4 of TemporalRepair have names: `LargestChange`,
+  `AreaRange`, `Range`, `SmallerChange` and `Near`.
+- In floats, `degrain_median` and `temporal_repair` do the same with U and V as in whole numbers.
+  The originals hold differences in them to numbers meant for samples. They
+  also hold brightness to 0 to 1, which these two do not.
+- Limits and thresholds of these four are in steps of 8-bit video, of which 255 make the largest
+  number. The original takes 256 for `smart_median`. Settings for single planes are missing, but for
+  `chroma_limit`.
+- `same_row = false` is `norow` of DegrainMedian.
 - Mode 2 of `vertical_cleaner` also works on the two rows at the top and bottom.
 - In floats, TTempSmooth's thresholds are 1/256 for each step, here 1/255.
 - They look at most 6 frames to each side, because a shader reads 14 pictures.

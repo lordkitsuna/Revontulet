@@ -4,17 +4,23 @@ use revontulet_api::Clip;
 use revontulet_api::Result;
 
 use crate::ClenseFrames;
+use crate::DegrainMedianSettings;
 use crate::LimitChangeSettings;
+use crate::TemporalRepairMode;
 use crate::TemporalSmoothSettings;
 use crate::average_frames;
 use crate::bilateral;
 use crate::clense;
+use crate::degrain_median;
 use crate::flux_smooth;
+use crate::interquartile_mean;
 use crate::limit_change;
 use crate::median;
 use crate::remove_grain;
 use crate::repair;
+use crate::smart_median;
 use crate::temporal_median;
+use crate::temporal_repair;
 use crate::temporal_smooth;
 use crate::vertical_cleaner;
 
@@ -132,12 +138,53 @@ pub trait SmoothExt: Sized {
     /// If their number is even or above 13, or they add up to 0 or nearly.
     fn average_frames(self, weights: &[f32]) -> Result<Clip>;
 
+    /// Removes noise by holding each sample to two opposite ones around it, in the same frame or in
+    /// those before and after. Lines and edges stay, as the pair along them is the most alike. The
+    /// outermost rows and columns stay as they are.
+    ///
+    /// # Errors
+    /// If a setting is out of its range. When rendering, if a frame is interlaced and the settings
+    /// do not say so.
+    fn degrain_median(self, settings: &DegrainMedianSettings) -> Result<Clip>;
+
+    /// Brings back details of `reference` that stand still, where a filter made them move or
+    /// removed them: give the filtered clip here and the original as `reference`. Each sample is held
+    /// near the one of the reference, the closer the less that changes from frame to frame.
+    ///
+    /// The first and the last frame stay as they are, as does each whose neighbours state other
+    /// colours.
+    ///
+    /// # Errors
+    /// If the clips differ in format, size or length. When rendering, if they state different
+    /// colours, or if a frame is interlaced and the mode looks at an area.
+    fn temporal_repair(self, reference: Clip, mode: TemporalRepairMode) -> Result<Clip>;
+
     /// The median of the square that reaches `radius` samples to each side,
     /// from 1 to 7.
     ///
     /// # Errors
     /// If `radius` is something else.
     fn median(self, radius: usize) -> Result<Clip>;
+
+    /// The mean of the middle half of the samples in the square that reaches `radius` samples to
+    /// each side, from 1 to 3. The darkest and the brightest quarter do not count. Smoother than a
+    /// [`median`](Self::median), and single bad samples change it less than a mean.
+    ///
+    /// # Errors
+    /// If `radius` is something else.
+    fn interquartile_mean(self, radius: usize) -> Result<Clip>;
+
+    /// A median that leaves edges and details alone. Each sample is limited to the two in the middle
+    /// of those around it, in the square that reaches `radius` samples to each side, from 1 to 3.
+    /// That is only done where the two are close to the mean, as in even surfaces.
+    ///
+    /// `threshold` goes from 0 to 255. It is 13 times how far the two may be from the mean together, in
+    /// steps of 8-bit video: 50 allows about 4 steps and 255 about 20. 50 suits a radius of 1, and
+    /// 128 larger ones. Where the picture is not even, samples stay as they are at 255 too.
+    ///
+    /// # Errors
+    /// If a number is out of its range.
+    fn smart_median(self, radius: usize, threshold: f32) -> Result<Clip>;
 
     /// Blurs while keeping edges. `spatial` is the strength of the blur in
     /// samples, up to 6: the standard deviation of a bell curve. `range` is the
@@ -206,8 +253,24 @@ impl SmoothExt for Clip {
         average_frames::average_frames(self, weights)
     }
 
+    fn degrain_median(self, settings: &DegrainMedianSettings) -> Result<Clip> {
+        degrain_median::degrain_median(self, settings)
+    }
+
+    fn temporal_repair(self, reference: Clip, mode: TemporalRepairMode) -> Result<Clip> {
+        temporal_repair::temporal_repair(self, reference, mode)
+    }
+
     fn median(self, radius: usize) -> Result<Clip> {
         median::median(self, radius)
+    }
+
+    fn interquartile_mean(self, radius: usize) -> Result<Clip> {
+        interquartile_mean::interquartile_mean(self, radius)
+    }
+
+    fn smart_median(self, radius: usize, threshold: f32) -> Result<Clip> {
+        smart_median::smart_median(self, radius, threshold)
     }
 
     fn bilateral(self, spatial: f32, range: f32) -> Result<Clip> {
