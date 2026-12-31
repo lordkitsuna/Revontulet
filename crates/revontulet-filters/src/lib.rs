@@ -19,6 +19,7 @@ mod resampler;
 mod resize;
 mod resize_kernel;
 mod set_colour;
+mod set_field_order;
 mod splice;
 mod trim;
 mod turn;

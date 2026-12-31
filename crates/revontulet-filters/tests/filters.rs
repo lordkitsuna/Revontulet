@@ -186,6 +186,18 @@ fn set_colour_changes_only_what_it_states() {
 }
 
 #[test]
+fn set_field_order_changes_only_that() {
+    let clip = generated(SampleFormat::U8, PlaneLayout::Yuv420);
+    let changed = clip.clone().set_field_order(FieldOrder::BottomFirst);
+    let (before, after) = (render(&clip, 2), render(&changed, 2));
+    let mut expected = before.properties().clone();
+    assert_ne!(expected.field_order, FieldOrder::BottomFirst);
+    expected.field_order = FieldOrder::BottomFirst;
+    assert_eq!(after.properties(), &expected);
+    assert_eq!(plane::<u8>(&before, 1), plane::<u8>(&after, 1));
+}
+
+#[test]
 fn resize_keeps_flat_pictures_flat_in_every_format() {
     for (sample, value) in [
         (SampleFormat::U8, 255.0),
@@ -306,6 +318,7 @@ fn resize_does_not_guess() {
 fn the_gpu_crops_and_resizes_the_same() {
     let kernels = [
         ResizeKernel::Point,
+        ResizeKernel::Mean,
         ResizeKernel::Bilinear,
         ResizeKernel::Bicubic { b: 0.0, c: 0.5 },
         ResizeKernel::Lanczos { taps: 4 },
@@ -356,6 +369,7 @@ fn frames_stay_on_the_gpu_between_filters() {
     let first = cropped.clone().trim(..4).expect("they exist");
     let joined = first.splice([cropped.trim(6..).expect("they exist")]);
     let coloured = joined.expect("the same format").set_colour(colour);
+    let coloured = coloured.set_field_order(FieldOrder::Progressive);
     let resized = coloured.resize(20, 20, ResizeKernel::Bilinear);
     render_on_both(&resized.expect("a valid size"), 7);
 }

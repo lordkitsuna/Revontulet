@@ -26,8 +26,12 @@ loom = "0.7.3"
 naga = { version = "=31.0.1", default-features = false, features = ["wgsl-in", "spv-out"] }
 revontulet-api = { path = "crates/revontulet-api" }
 revontulet-demux = { path = "crates/revontulet-demux" }
+revontulet-doubling = { path = "plugins/doubling" }
 revontulet-engine = { path = "crates/revontulet-engine" }
+revontulet-fields = { path = "plugins/fields" }
 revontulet-filters = { path = "crates/revontulet-filters" }
+revontulet-motion = { path = "plugins/motion" }
+revontulet-smooth = { path = "plugins/smooth" }
 revontulet-source = { path = "crates/revontulet-source" }
 revontulet-testkit = { path = "crates/revontulet-testkit" }
 revontulet-vulkan = { path = "crates/revontulet-vulkan" }

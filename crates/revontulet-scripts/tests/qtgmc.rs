@@ -1,0 +1,506 @@
+//! QTGMC on generated clips, whose true frames are known.
+
+use revontulet_api::Clip;
+use revontulet_api::ClipInfo;
+use revontulet_api::ColourRange;
+use revontulet_api::FieldOrder;
+use revontulet_api::Frame;
+use revontulet_api::FrameProperties;
+use revontulet_api::FrameShape;
+use revontulet_api::PlaneLayout;
+use revontulet_api::Rational;
+use revontulet_api::SampleFormat;
+use revontulet_doubling::DoublingExt;
+use revontulet_doubling::Neurons;
+use revontulet_doubling::Rows;
+use revontulet_doubling::Window;
+use revontulet_fields::FieldsExt;
+use revontulet_filters::FiltersExt;
+use revontulet_filters::Shape;
+use revontulet_scripts::BackBlend;
+use revontulet_scripts::Lossless;
+use revontulet_scripts::QtgmcSettings;
+use revontulet_scripts::ScriptsExt;
+use revontulet_scripts::SharpenLimit;
+use revontulet_scripts::SourceMatch;
+use revontulet_testkit::Position;
+
+const WIDTH: usize = 64;
+const HEIGHT: usize = 48;
+
+type Change = fn(&mut QtgmcSettings);
+
+/// With a small network, as the default one takes long on the CPU.
+fn settings(change: Change) -> QtgmcSettings {
+    let mut settings = QtgmcSettings::default();
+    settings.interpolation.neurons = Neurons::N16;
+    settings.interpolation.window = Window::W8H4;
+    settings.interpolation.both_networks = false;
+    change(&mut settings);
+    settings
+}
+
+/// Slanted lines that move to the right by `speed` samples in each frame, from 0 to 1.
+fn lines(at: Position, speed: f32) -> f32 {
+    let x = at.x as f32 - at.frame as f32 * speed;
+    let y = at.y as f32;
+    let wave = (x * 0.45 + y * 0.8).sin() + (x * 0.21 - y * 0.37).cos();
+    let part = if at.plane == 0 { 0.2 } else { 0.1 };
+    0.5 + part * wave
+}
+
+fn clip(sample: SampleFormat, layout: PlaneLayout, frames: usize, speed: f32) -> Clip {
+    let shape = FrameShape::new(sample, layout, WIDTH, HEIGHT);
+    let info = ClipInfo::try_new(shape, frames).expect("a valid clip");
+    let mut properties = FrameProperties::default();
+    properties.colour.range = ColourRange::Limited;
+    properties.duration = Some(Rational::new(1, 50));
+    let is_float = sample == SampleFormat::F32;
+    revontulet_testkit::painted_clip(info, properties, move |at| {
+        let part = lines(at, speed);
+        match at.plane {
+            _ if !is_float => (16.0 + 219.0 * part).round(),
+            0 => part,
+            _ => part - 0.5,
+        }
+    })
+}
+
+/// Moving lines with grain that is another one in each frame.
+fn grainy(frames: usize) -> Clip {
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, WIDTH, HEIGHT);
+    let info = ClipInfo::try_new(shape, frames).expect("a valid clip");
+    revontulet_testkit::painted_clip(info, FrameProperties::default(), |at| {
+        let grain = (at.x * 7919 + at.y * 104_729 + at.frame * 1_299_709) % 211 % 13;
+        (lines(at, 1.0) * 219.0 + 10.0 + grain as f32).round()
+    })
+}
+
+/// Takes one field of each frame.
+fn interlaced(clip: Clip, order: FieldOrder) -> Clip {
+    let fields = clip.separate_fields(order).expect("two fields fit");
+    let fields = fields.select_every(4, &[0, 3]).expect("valid");
+    fields.weave_fields(order).expect("two fields for each")
+}
+
+fn render(clip: &Clip, n: usize) -> Frame {
+    revontulet_testkit::render_frame(clip, n).expect("it renders")
+}
+
+/// The mean difference of the brightness, without the edges.
+fn distance(a: &Frame, b: &Frame) -> f32 {
+    let (mut sum, mut count) = (0.0, 0.0);
+    let rows = a.rows::<u8>(0).expect("8 bits");
+    let rows = rows.zip(b.rows::<u8>(0).expect("8 bits"));
+    for (a, b) in rows.skip(8).take(HEIGHT - 16) {
+        for (&a, &b) in a.iter().zip(b).skip(8).take(WIDTH - 16) {
+            sum += f32::from(a.abs_diff(b));
+            count += 1.0;
+        }
+    }
+    sum / count
+}
+
+fn bobbed(clip: Clip, order: FieldOrder) -> Clip {
+    let mut settings = settings(|_| ()).interpolation;
+    settings.rows = Rows::Deinterlaced {
+        order,
+        both_fields: true,
+    };
+    let bobbed = clip.set_field_order(order).nnedi3(&settings);
+    bobbed.expect("valid settings")
+}
+
+/// The rows that are filled in change from frame to frame, though nothing moves.
+#[test]
+fn shimmer_goes() {
+    for order in [FieldOrder::TopFirst, FieldOrder::BottomFirst] {
+        let truth = clip(SampleFormat::U8, PlaneLayout::Grey, 12, 0.0);
+        let source = interlaced(truth.clone(), order);
+        let shimmer = |clip: &Clip| distance(&render(clip, 5), &render(clip, 6));
+        let bobbed = bobbed(source.clone(), order);
+        let before = shimmer(&bobbed);
+        let made = source.qtgmc(order, &settings(|_| ()));
+        let made = made.expect("valid settings");
+        let after = shimmer(&made);
+        assert!(after < before / 3.0, "{order:?}: {after}, {before} before");
+        let truth = render(&truth, 5);
+        // Sharpening goes beyond the truth, but not far.
+        let error = distance(&render(&made, 5), &truth);
+        let error_before = distance(&render(&bobbed, 5), &truth);
+        assert!(
+            error < 2.0 * error_before,
+            "{order:?}: {error}, {error_before} before"
+        );
+    }
+}
+
+#[test]
+fn moving_things_stay_in_their_place() {
+    let truth = clip(SampleFormat::U8, PlaneLayout::Yuv420, 12, 1.0);
+    let order = FieldOrder::TopFirst;
+    let source = interlaced(truth.clone(), order);
+    let changes: [Change; 3] = [
+        |_| (),
+        |settings| settings.source_match = SourceMatch::Twice,
+        |settings| settings.lossless = Lossless::AtTheEnd,
+    ];
+    for change in changes {
+        let settings = settings(change);
+        let made = source.clone().qtgmc(order, &settings);
+        let made = render(&made.expect("valid settings"), 5);
+        let error = distance(&made, &render(&truth, 5));
+        let moved = distance(&made, &render(&truth, 6));
+        assert!(error < 4.0, "{error} from the truth with {settings:?}");
+        assert!(
+            error < moved / 2.0,
+            "{error}, and {moved} from the next frame"
+        );
+    }
+}
+
+#[test]
+fn every_field_becomes_a_frame() {
+    let source = interlaced(
+        clip(SampleFormat::U8, PlaneLayout::Yuv420, 8, 1.0),
+        FieldOrder::TopFirst,
+    );
+    assert_eq!(source.info().frame_count, 4);
+    let made = source
+        .clone()
+        .qtgmc(FieldOrder::TopFirst, &settings(|_| ()));
+    let made = made.expect("valid settings");
+    assert_eq!(made.info().frame_count, 8);
+    let (before, after) = (render(&source, 1), render(&made, 2));
+    assert_eq!(after.properties().field_order, FieldOrder::Progressive);
+    assert_eq!(before.properties().duration, Some(Rational::new(1, 50)));
+    assert_eq!(after.properties().duration, Some(Rational::new(1, 100)));
+    assert_eq!(after.properties().colour, before.properties().colour);
+}
+
+#[test]
+fn lossless_keeps_the_rows_of_the_source() {
+    for order in [FieldOrder::TopFirst, FieldOrder::BottomFirst] {
+        let truth = clip(SampleFormat::U8, PlaneLayout::Yuv420, 8, 1.0);
+        let settings = settings(|settings| settings.lossless = Lossless::AtTheEnd);
+        let made = interlaced(truth.clone(), order).qtgmc(order, &settings);
+        let made = made.expect("valid settings");
+        for n in [2, 3] {
+            let (made, truth) = (render(&made, n), render(&truth, n));
+            let own = (n + usize::from(order == FieldOrder::BottomFirst)) % 2;
+            for plane in 0..3 {
+                let made: Vec<_> = made.rows::<u8>(plane).expect("8 bits").collect();
+                let truth: Vec<_> = truth.rows::<u8>(plane).expect("8 bits").collect();
+                for row in (own..made.len()).step_by(2) {
+                    assert_eq!(
+                        made[row], truth[row],
+                        "{order:?}, frame {n}, plane {plane}, row {row}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Each scene has to look as if the other one were not there.
+#[test]
+fn another_scene_changes_nothing() {
+    let order = FieldOrder::TopFirst;
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, WIDTH, HEIGHT);
+    let scene = |offset: usize| {
+        let info = ClipInfo::try_new(shape, 6).expect("a valid clip");
+        let clip =
+            revontulet_testkit::painted_clip(info, FrameProperties::default(), move |mut at| {
+                at.x += offset;
+                let sample = lines(at, 1.0) * 100.0;
+                if offset == 0 { sample } else { sample + 140.0 }
+            });
+        interlaced(clip, order)
+    };
+    let (first, second) = (scene(0), scene(31));
+    let joined = first.clone().splice([second.clone()]).expect("one format");
+    let [first, second, joined] = [first, second, joined].map(|clip| {
+        let made = clip.qtgmc(order, &settings(|_| ()));
+        made.expect("valid settings")
+    });
+    for n in 0..12 {
+        let alone = if n < 6 {
+            render(&first, n)
+        } else {
+            render(&second, n - 6)
+        };
+        let difference = distance(&render(&joined, n), &alone);
+        assert!(difference < 0.05, "frame {n} differs by {difference}");
+    }
+}
+
+/// Things as large as this are no shimmer.
+#[test]
+fn flicker_of_whole_areas_stays() {
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, WIDTH, HEIGHT);
+    let info = ClipInfo::try_new(shape, 8).expect("a valid clip");
+    let truth = revontulet_testkit::painted_clip(info, FrameProperties::default(), |at| {
+        if at.frame / 2 % 2 == 0 { 100.0 } else { 103.0 }
+    });
+    let made = interlaced(truth.clone(), FieldOrder::TopFirst);
+    let made = made.qtgmc(
+        FieldOrder::TopFirst,
+        &settings(|settings| settings.smooth_strength = 5000.0),
+    );
+    let made = made.expect("valid settings");
+    for n in 2..6 {
+        let error = distance(&render(&made, n), &render(&truth, n));
+        assert!(error < 0.1, "frame {n} is {error} from the truth");
+    }
+}
+
+#[test]
+fn the_last_limit_holds_the_result() {
+    let order = FieldOrder::TopFirst;
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, WIDTH, HEIGHT);
+    let info = ClipInfo::try_new(shape, 8).expect("a valid clip");
+    let bars = revontulet_testkit::painted_clip(info, FrameProperties::default(), |at| {
+        if at.y / 4 % 2 == 0 { 100.0 } else { 140.0 }
+    });
+    let source = interlaced(bars, order);
+    let made = source.clone().qtgmc(
+        order,
+        &settings(|settings| {
+            settings.sharpness = Some(2.0);
+            settings.limit = Some(SharpenLimit::Around);
+            settings.limits_last = true;
+            settings.back_blend = BackBlend::Off;
+        }),
+    );
+    let made = render(&made.expect("valid settings"), 4);
+    let bobbed = bobbed(source, order);
+    let least = bobbed
+        .clone()
+        .shrink(1, Shape::Square)
+        .expect("a valid radius");
+    let most = bobbed.grow(1, Shape::Square).expect("a valid radius");
+    let [least, most] = [least, most].map(|clip| render(&clip, 4));
+    let rows = made.rows::<u8>(0).expect("8 bits");
+    let least = least.rows::<u8>(0).expect("8 bits");
+    let most = most.rows::<u8>(0).expect("8 bits");
+    for (y, ((row, least), most)) in rows.zip(least).zip(most).enumerate() {
+        for (x, sample) in row.iter().enumerate() {
+            let limits = least[x]..=most[x];
+            assert!(limits.contains(sample), "{x}, {y}: {sample}, {limits:?}");
+        }
+    }
+}
+
+#[test]
+fn every_setting_does_something() {
+    let changes: [(&str, Change, Change); 15] = [
+        (
+            "range",
+            |_| (),
+            |settings| settings.range = ColourRange::Full,
+        ),
+        (
+            "smooth_frames",
+            |_| (),
+            |settings| settings.smooth_frames = 1,
+        ),
+        (
+            "smooth_strength",
+            |_| (),
+            |settings| settings.smooth_strength = 50.0,
+        ),
+        (
+            "sharpness",
+            |_| (),
+            |settings| settings.sharpness = Some(0.5),
+        ),
+        (
+            "margin",
+            |_| (),
+            |settings| settings.sharpness_margin = None,
+        ),
+        ("thinning", |_| (), |settings| settings.thinning = 0.5),
+        (
+            "back_blend",
+            |_| (),
+            |settings| settings.back_blend = BackBlend::Off,
+        ),
+        (
+            "limit",
+            |_| (),
+            |settings| settings.limit = Some(SharpenLimit::Off),
+        ),
+        (
+            "limits_last",
+            |_| (),
+            |settings| settings.limits_last = true,
+        ),
+        ("limit_radius", |_| (), |settings| settings.limit_radius = 2),
+        ("final_frames", |_| (), |settings| settings.final_frames = 0),
+        (
+            "final_strength",
+            |_| (),
+            |settings| settings.final_strength = 1000.0,
+        ),
+        (
+            "matched",
+            |_| (),
+            |settings| settings.source_match = SourceMatch::Once,
+        ),
+        (
+            "matched twice",
+            |settings| settings.source_match = SourceMatch::Once,
+            |settings| settings.source_match = SourceMatch::Twice,
+        ),
+        (
+            "matched three times",
+            |settings| settings.source_match = SourceMatch::Twice,
+            |settings| settings.source_match = SourceMatch::ThreeTimes,
+        ),
+    ];
+    let order = FieldOrder::TopFirst;
+    let source = interlaced(grainy(8), order);
+    for (name, before, after) in changes {
+        let [before, after] = [before, after].map(|change| {
+            let made = source.clone().qtgmc(order, &settings(change));
+            render(&made.expect("valid settings"), 4)
+        });
+        assert!(distance(&before, &after) > 0.001, "{name} does nothing");
+    }
+}
+
+/// Without smoothing there are no combs to remove.
+#[test]
+fn lossless_changes_nothing_if_nothing_was_smoothed() {
+    let order = FieldOrder::TopFirst;
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, WIDTH, HEIGHT);
+    let info = ClipInfo::try_new(shape, 6).expect("a valid clip");
+    // Between them, two filled in rows in a row go beyond those around.
+    let bars = revontulet_testkit::painted_clip(info, FrameProperties::default(), |at| {
+        if at.y / 6 % 2 == 0 { 60.0 } else { 200.0 }
+    });
+    let source = interlaced(bars, order);
+    let made = source.clone().qtgmc(
+        order,
+        &settings(|settings| {
+            settings.smooth_frames = 0;
+            settings.final_frames = 0;
+            settings.lossless = Lossless::AtTheEnd;
+        }),
+    );
+    let made = render(&made.expect("valid settings"), 3);
+    assert!(
+        distance(&made, &render(&bobbed(source, order), 3)) == 0.0,
+        "it differs"
+    );
+}
+
+/// Brings the rows of the source closer, as they are in its place before sharpening.
+#[test]
+fn lossless_before_sharpening_is_closer_to_the_source() {
+    let order = FieldOrder::TopFirst;
+    let truth = grainy(8);
+    let source = interlaced(truth.clone(), order);
+    let [before, after] = [Lossless::Off, Lossless::BeforeSharpening].map(|lossless| {
+        let mut settings = settings(|_| ());
+        settings.lossless = lossless;
+        let made = source.clone().qtgmc(order, &settings);
+        distance(
+            &render(&made.expect("valid settings"), 4),
+            &render(&truth, 4),
+        )
+    });
+    assert!(after < 0.97 * before, "{after}, {before} without");
+}
+
+#[test]
+fn the_gpu_does_the_same() {
+    let changes: [Change; 8] = [
+        |_| (),
+        |settings| settings.source_match = SourceMatch::ThreeTimes,
+        |settings| settings.lossless = Lossless::BeforeSharpening,
+        |settings| settings.lossless = Lossless::AtTheEnd,
+        |settings| {
+            settings.limit = Some(SharpenLimit::Around);
+            settings.limit_radius = 2;
+            settings.limit_margin = 1.0;
+            settings.back_blend = BackBlend::AfterLimit;
+        },
+        |settings| {
+            settings.limits_last = true;
+            settings.limit_radius = 3;
+            settings.back_blend = BackBlend::BeforeLimit;
+        },
+        |settings| {
+            settings.thinning = 0.5;
+            settings.sharpness_margin = None;
+            settings.smooth_frames = 3;
+            settings.final_frames = 3;
+        },
+        |settings| {
+            settings.smooth_frames = 0;
+            settings.final_frames = 0;
+            settings.limit = Some(SharpenLimit::Off);
+            settings.back_blend = BackBlend::Off;
+        },
+    ];
+    let formats = [
+        (SampleFormat::U8, PlaneLayout::Yuv420, 2.0, &changes[..]),
+        (SampleFormat::F32, PlaneLayout::Yuv444, 5e-3, &changes[..2]),
+    ];
+    for (sample, layout, tolerance, changes) in formats {
+        let source = interlaced(clip(sample, layout, 6, 1.5), FieldOrder::TopFirst);
+        for change in changes {
+            let made = source
+                .clone()
+                .qtgmc(FieldOrder::TopFirst, &settings(*change));
+            revontulet_testkit::check_gpu(&made.expect("valid settings"), tolerance);
+        }
+    }
+}
+
+#[test]
+fn what_cannot_be_done_is_refused() {
+    let source = clip(SampleFormat::U8, PlaneLayout::Yuv420, 2, 0.0);
+    let changes: [(&str, Change); 11] = [
+        ("smooth_frames", |settings| settings.smooth_frames = 4),
+        ("final_frames", |settings| settings.final_frames = 4),
+        ("limit_radius", |settings| settings.limit_radius = 0),
+        ("limit_margin", |settings| settings.limit_margin = -1.0),
+        ("sharpness", |settings| settings.sharpness = Some(f32::NAN)),
+        ("sharpness_margin", |settings| {
+            settings.sharpness_margin = Some(256.0)
+        }),
+        ("thinning", |settings| settings.thinning = 1.5),
+        ("smooth_strength", |settings| {
+            settings.smooth_strength = -1.0
+        }),
+        ("final_strength", |settings| {
+            settings.final_strength = f32::NAN
+        }),
+        ("range", |settings| {
+            settings.range = ColourRange::Unspecified;
+        }),
+        ("source_match", |settings| {
+            settings.source_match = SourceMatch::Once;
+            settings.smooth_frames = 0;
+        }),
+    ];
+    for (name, change) in changes {
+        let error = source
+            .clone()
+            .qtgmc(FieldOrder::TopFirst, &settings(change));
+        let error = error.expect_err(name).to_string();
+        assert!(error.contains(name), "{error}");
+    }
+    let error = source.qtgmc(FieldOrder::Progressive, &settings(|_| ()));
+    let error = error.expect_err("no fields").to_string();
+    assert!(error.contains("order"), "{error}");
+    for (layout, height) in [(PlaneLayout::Rgb, 48), (PlaneLayout::Yuv420, 46)] {
+        let shape = FrameShape::new(SampleFormat::U8, layout, 64, height);
+        let info = ClipInfo::try_new(shape, 2).expect("a valid clip");
+        let source = revontulet_testkit::painted_clip(info, FrameProperties::default(), |_| 0.0);
+        let made = source.qtgmc(FieldOrder::TopFirst, &settings(|_| ()));
+        assert!(made.is_err(), "{layout:?} with {height} rows");
+    }
+}

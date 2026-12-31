@@ -795,6 +795,58 @@ of 8-bit video.
 
 SCUNet, which is newer, is not ported. It has other kinds of layers.
 
+## QTGMC
+
+`crates/revontulet-scripts` puts filters together from the built-in ones and the plugins
+(decision 0023). `qtgmc` is the deinterlacer of that name, after the version in vs-jetpack
+(MIT). It makes a frame for each field in these steps:
+
+1. nnedi3 fills in the missing rows of each field. They shimmer.
+2. The motion is looked for in a soft version, whose rows were filled in on a cubic curve.
+3. A mean along the motion takes the shimmer away, and some detail with it.
+4. That is sharpened, but not beyond what other frames show at the same place.
+5. A second, weaker mean cleans up. Where all of this together changed something more than a few
+   rows high, that is taken back, as shimmer is thin.
+
+`source_match` brings back what the means lost, and `lossless` the rows of the source.
+
+On 2026-12-30 it was compared with the original on the ten pieces of film that the motion plugin
+was measured on. They were made interlaced, and four frames of each compared with the true ones.
+The original had 1000 for `thscd1`, as with its own 180 it did nothing on at least three of them.
+These are the means:
+
+| Measure | `bwdif` | `nnedi3` | Original | `qtgmc` | Original, matched twice | `SourceMatch::Twice` | Original, lossless | `Lossless::AtTheEnd` |
+|---|---|---|---|---|---|---|---|---|
+| SSIMULACRA2 (more is better) | 68.7 | 67.0 | 67.5 | 68.5 | 72.0 | 71.7 | 73.3 | 72.9 |
+| Butteraugli, 3-norm (less is better) | 1.93 | 2.18 | 2.30 | 2.10 | 1.71 | 1.70 | 1.75 | 1.74 |
+| XPSNR in dB (more is better) | 41.8 | 41.1 | 41.0 | 41.1 | 41.9 | 41.8 | 42.9 | 42.9 |
+| PSNR of the brightness in dB | 39.7 | 39.5 | 39.1 | 39.4 | 40.5 | 40.5 | 40.8 | 40.9 |
+
+They compare single frames, so they do not show how much less a clip shimmers. By default both
+also clean grain away, which counts as an error here. On an Arc A750 that did other work too, a
+1080p frame took 140 to 160 ms by default, of which nnedi3 needed 65 to 90, and 270 to 340 ms
+when matched twice.
+
+Differences from the original, on purpose:
+
+- `smooth_strength` and `final_strength` are half of the original's numbers by default. That
+  counts how much blocks differ in another way, with about twice the result.
+- Blocks count as changed from a difference of 400 on, which is about 800 in the original. That
+  has 180. On clips with grain it then takes every frame for another scene, and gives back what
+  nnedi3 made.
+- The motion search is that of the motion plugin with its own `smoothness`.
+- Whether whole numbers use the full range is a setting, `range`. The original asks the frames.
+- The steps for noise (`denoise`, `noise_restore`), the masks for `repair` and `deshimmer`, and
+  the motion blur are missing. Clips for the motion search cannot be given either.
+- Only nnedi3 can fill in rows, with the same settings for `source_match`.
+- `smooth_frames`, `final_frames` and `limit_radius` go up to 3.
+- Each mean has one strength for all planes and distances: `thsad2` is missing. `limit_margin` is
+  the same in both directions.
+- `degrain_args`, `comp_args` and `anti_comb` are missing. For one frame per frame (`fps_divisor`),
+  use `select_every`.
+- These cannot be set: all of `prefilter` and `analyze`, `scale` of `back_blend`, those of
+  `mask_shimmer`, and all of `source_match` but how often.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).

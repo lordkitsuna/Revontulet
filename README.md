@@ -18,8 +18,10 @@ tones and has Retinex, `plugins/fields` deinterlaces and undoes telecine,
 removes noise and blurs along it and makes frames in between, and `plugins/doubling` enlarges
 and deinterlaces along edges with SangNom, nnedi3 and EEDI2. `plugins/quality` measures
 how much a clip differs from another, with SSIMULACRA2 and Butteraugli. `plugins/networks`
-removes noise and blocks with the neural networks FFDNet and DPIR, whose weights you download. All of them work on the GPU if
-there is one, and on the CPU otherwise. Only the last step of `canny` always runs on the CPU.
+removes noise and blocks with the neural networks FFDNet and DPIR, whose weights you download.
+`revontulet-scripts` puts filters of all these together: so far it has QTGMC, the deinterlacer.
+All of them work on the GPU if there is one, and on the CPU otherwise. Only the last step of
+`canny` always runs on the CPU.
 
 ## Development
 

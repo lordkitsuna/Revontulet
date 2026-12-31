@@ -71,7 +71,7 @@ impl Weights {
         }
         // Scaling down widens the kernel.
         let stretch = step.max(1.0);
-        let reach = kernel.support() * stretch;
+        let reach = kernel.reach(stretch);
         let taps = ((2.0 * reach).ceil() as usize + 1).min(from.count);
         let mut first = Vec::with_capacity(to.count);
         let mut weights = Vec::with_capacity(to.count * taps);
@@ -85,7 +85,7 @@ impl Weights {
             for sample in lowest..=highest {
                 // Beyond the edge, the last sample repeats.
                 let slot = inside(sample, last) - start;
-                own[slot] += kernel.weight((sample as f64 - centre) / stretch);
+                own[slot] += kernel.stretched_weight(sample as f64 - centre, stretch);
             }
             let sum: f64 = own.iter().sum();
             first.push(start);
@@ -380,6 +380,12 @@ mod tests {
             [4.0, 4.0],
             "halving"
         );
+        let mean = ResizeKernel::Mean;
+        assert_eq!(apply(mean, &[8.0, 0.0, 1.0, 3.0], 1), [3.0]);
+        assert_eq!(apply(mean, &[8.0, 0.0, 1.0, 3.0], 2), [4.0, 2.0]);
+        // The one in the middle belongs to both by half.
+        assert_eq!(apply(mean, &[3.0, 6.0, 9.0], 2), [4.0, 8.0]);
+        assert_eq!(apply(mean, &[0.0, 4.0], 4), [0.0, 1.0, 3.0, 4.0]);
         let point = ResizeKernel::Point;
         assert_eq!(apply(point, &[1.0, 2.0], 4), [1.0, 1.0, 2.0, 2.0]);
         assert_eq!(apply(point, &[1.0, 2.0, 3.0], 1), [2.0]);

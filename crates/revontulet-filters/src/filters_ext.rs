@@ -4,6 +4,7 @@ use std::ops::RangeBounds;
 
 use revontulet_api::Clip;
 use revontulet_api::ColourDescription;
+use revontulet_api::FieldOrder;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
 use revontulet_api::Result;
@@ -28,6 +29,7 @@ use crate::planes;
 use crate::rearrange;
 use crate::resize;
 use crate::set_colour;
+use crate::set_field_order;
 use crate::splice;
 use crate::trim;
 use crate::turn;
@@ -209,6 +211,10 @@ pub trait FiltersExt: Sized {
     /// If an offset is not below `cycle`, or no frame is left.
     fn select_every(self, cycle: usize, offsets: &[usize]) -> Result<Clip>;
 
+    /// States whether frames are interlaced, and which field comes first then, where they state
+    /// nothing or something wrong. It changes no samples: `revontulet-fields` deinterlaces.
+    fn set_field_order(self, order: FieldOrder) -> Clip;
+
     /// Plays the same frames at another rate. Times count from 0 at that rate.
     ///
     /// # Errors
@@ -322,6 +328,10 @@ impl FiltersExt for Clip {
 
     fn select_every(self, cycle: usize, offsets: &[usize]) -> Result<Clip> {
         rearrange::select_every(self, cycle, offsets)
+    }
+
+    fn set_field_order(self, order: FieldOrder) -> Clip {
+        set_field_order::set_field_order(self, order)
     }
 
     fn set_frame_rate(self, rate: Rational) -> Result<Clip> {

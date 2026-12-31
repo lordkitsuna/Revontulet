@@ -9,7 +9,7 @@ use revontulet_api::Result;
 use revontulet_api::Sample;
 use revontulet_engine::Output;
 
-use crate::reference;
+use crate::reference::Reference;
 
 /// Makes every frame of `clip` on the GPU and on the CPU, and checks that no
 /// sample differs by more than `tolerance`, in numbers of the sample format.
@@ -28,10 +28,11 @@ pub fn check_gpu(clip: &Clip, tolerance: f32) {
         output.gpu_memory().is_some(),
         "no filter of the clip works on the GPU"
     );
+    let mut reference = Reference::try_new(clip).expect("the graph is valid");
     let mut count = 0;
     for (n, found) in output.enumerate() {
         let found = found.expect("the GPU makes the frame");
-        let expected = reference::render_frame(clip, n).expect("the CPU makes the frame");
+        let expected = reference.frame(n).expect("the CPU makes the frame");
         assert_eq!(found.shape(), expected.shape(), "frame {n}");
         assert_eq!(found.properties(), expected.properties(), "frame {n}");
         for plane in 0..found.shape().layout.plane_count() {

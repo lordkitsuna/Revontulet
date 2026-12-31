@@ -1,0 +1,22 @@
+//! QTGMC, after the version in vs-jetpack (MIT, Jaded-Encoding-Thaumaturgy). That goes back to
+//! QTGMC by Vit and TempGaussMC by Didée.
+//!
+//! Every frame of the result belongs to one field, whose rows are in the source. The files here
+//! call those its own rows. The others are filled in, and change from frame to frame, which is
+//! the shimmer to remove.
+
+mod deinterlace;
+mod own_rows;
+#[cfg(test)]
+mod painted;
+mod search;
+mod settings;
+mod sharpen;
+mod shimmer;
+
+pub(crate) use deinterlace::qtgmc;
+pub use settings::BackBlend;
+pub use settings::Lossless;
+pub use settings::QtgmcSettings;
+pub use settings::SharpenLimit;
+pub use settings::SourceMatch;

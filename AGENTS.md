@@ -116,6 +116,7 @@ replaces an old one and says so.
 | `plugins/frequency` | Removing noise by its frequencies |
 | `plugins/networks` | Removing noise and blocks with neural networks: FFDNet and DPIR |
 | `plugins/quality` | Measuring how much a clip differs from another: SSIMULACRA2 and Butteraugli |
+| `revontulet-scripts` | What is put together from filters and plugins, such as QTGMC |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
 Which crate may depend on which is in `scripts/check_layers.py`.

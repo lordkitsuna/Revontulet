@@ -13,6 +13,10 @@ use revontulet_api::Result;
 pub enum ResizeKernel {
     /// The nearest sample. For pixel art, or doubling each sample.
     Point,
+    /// The mean of what a new sample covers, for scaling down. The same as `Bilinear` for scaling
+    /// up. For the mean of a whole plane, take it out with `plane` first and scale that to 1x1:
+    /// a sample of U or V in 4:2:0 covers more than such a picture.
+    Mean,
     /// A straight line between two samples. Soft.
     Bilinear,
     /// Two cubic curves over four samples, as Mitchell and Netravali describe
@@ -54,26 +58,44 @@ impl ResizeKernel {
         })
     }
 
-    /// The distance from which on the weight is zero.
-    pub(crate) fn support(self) -> f64 {
+    /// The distance in samples from which on the weight is zero. For scaling down, `stretch` is
+    /// by how much. Otherwise it is 1.
+    pub(crate) fn reach(self, stretch: f64) -> f64 {
+        match self {
+            // Samples have a width too, and may be covered in part.
+            Self::Mean => 0.5 * stretch + 0.5,
+            _ => self.support() * stretch,
+        }
+    }
+
+    /// The weight of a sample `distance` samples away, not yet normalised.
+    pub(crate) fn stretched_weight(self, distance: f64, stretch: f64) -> f64 {
+        match self {
+            Self::Mean => (self.reach(stretch) - distance.abs()).clamp(0.0, 1.0),
+            _ => self.weight(distance / stretch),
+        }
+    }
+
+    /// The distance from which on the weight is zero, without stretching.
+    fn support(self) -> f64 {
         match self {
             Self::Point => 0.5,
-            Self::Bilinear => 1.0,
+            Self::Mean | Self::Bilinear => 1.0,
             Self::Bicubic { .. } => 2.0,
             Self::Lanczos { taps } => f64::from(taps),
             Self::Spline36 => 3.0,
         }
     }
 
-    /// The weight of a sample at `distance`, not yet normalised.
-    pub(crate) fn weight(self, distance: f64) -> f64 {
+    /// The same without stretching.
+    fn weight(self, distance: f64) -> f64 {
         let x = distance.abs();
         if x >= self.support() {
             return 0.0;
         }
         match self {
             Self::Point => 1.0,
-            Self::Bilinear => 1.0 - x,
+            Self::Mean | Self::Bilinear => 1.0 - x,
             Self::Bicubic { b, c } => bicubic(x, f64::from(b), f64::from(c)),
             Self::Lanczos { taps } => sinc(x) * sinc(x / f64::from(taps)),
             Self::Spline36 => spline36(x),
@@ -114,8 +136,9 @@ fn spline36(x: f64) -> f64 {
 mod tests {
     use super::*;
 
-    const ALL: [ResizeKernel; 6] = [
+    const ALL: [ResizeKernel; 7] = [
         ResizeKernel::Point,
+        ResizeKernel::Mean,
         ResizeKernel::Bilinear,
         ResizeKernel::Bicubic { b: 0.0, c: 0.5 },
         ResizeKernel::Bicubic {
@@ -145,7 +168,7 @@ mod tests {
         let sum = |kernel: ResizeKernel, stretch: f64, shift: f64| {
             let mut sum = 0.0;
             for sample in -40..=40 {
-                sum += kernel.weight((f64::from(sample) + shift) / stretch) / stretch;
+                sum += kernel.stretched_weight(f64::from(sample) + shift, stretch) / stretch;
             }
             sum
         };

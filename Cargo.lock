@@ -491,6 +491,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "revontulet-scripts"
+version = "0.1.0"
+dependencies = [
+ "revontulet-api",
+ "revontulet-doubling",
+ "revontulet-fields",
+ "revontulet-filters",
+ "revontulet-motion",
+ "revontulet-smooth",
+ "revontulet-testkit",
+]
+
+[[package]]
 name = "revontulet-sharpen"
 version = "0.1.0"
 dependencies = [
