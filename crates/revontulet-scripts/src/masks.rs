@@ -8,6 +8,7 @@ mod detail;
 mod ringing;
 mod steps;
 mod subtitles;
+mod texture;
 
 pub(crate) use bright_text::bright_text_mask;
 pub(crate) use dark_edges::dark_edge_mask;
@@ -22,3 +23,5 @@ pub(crate) use steps::followed;
 pub(crate) use steps::inflated;
 pub(crate) use subtitles::fading_subtitle_mask;
 pub(crate) use subtitles::subtitle_mask;
+pub use texture::TextureMaskSettings;
+pub(crate) use texture::texture_mask;

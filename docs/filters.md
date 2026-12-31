@@ -1206,6 +1206,7 @@ originals make in 8 bits, 16 bits or floats, inside the picture: `fading_subtitl
 | `detail_mask` | vs-jetpack | finds texture and edges |
 | `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
 | `ringing_mask` | vs-jetpack | finds the places next to edges where ringing is |
+| `texture_mask` | vs-jetpack | finds faint texture away from edges |
 | `bright_text_mask` | `luma_credit_mask` of vs-jetpack | finds bright text, such as credits |
 | `replace_repeated` | `replace_dupes` of soifunc | makes frames anew that only repeat the one before |
 | `undo_decimation` | `decimation_fixer` of soifunc | makes frames that were removed by mistake |
@@ -1246,6 +1247,12 @@ Differences on purpose:
   same results: `strong_edges` is 255 times `thmi` and `thmi + thlima - thlimi`, and `kept_edges` 255
   times `thlimi + brz * (thma - thmi)`. Other operators for edges are missing.
 - `bright_text_mask` equals `luma_credit_mask`. `draft` and other operators for edges are missing.
+- `texture_mask` equals the original in 16 bits and limited range to a quarter of a step of 8-bit
+  video, with `edges` times 257/256 and but for its white. That is 235 there and 255 here. In
+  8 bits the original rounds 1.75 and 2.5 to the same number, so it does not find the faintest
+  texture. In full range and floats it is black everywhere with usual `points`, as it takes them
+  for limited range. `points` always has four numbers here, and of `stages` only the strengths can
+  be set, as `edges`. `radc` and `thr`, which does next to nothing by default, are missing.
 - `flat_mask` of vs-jetpack is not ported. It is white where a sample is some steps darker than
   those around it, which `blur` and a formula can do, and not where it is flat.
 - At the edges of the picture the last samples repeat, where the originals mirror them.

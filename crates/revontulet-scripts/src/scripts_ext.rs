@@ -23,6 +23,7 @@ use crate::QtgmcSettings;
 use crate::RemoveBandingSettings;
 use crate::ReplaceRepeatedSettings;
 use crate::RingingMaskSettings;
+use crate::TextureMaskSettings;
 use crate::VineDehaloSettings;
 use crate::YahrSettings;
 use crate::along_motion;
@@ -205,6 +206,15 @@ pub trait ScriptsExt: Sized {
     /// # Errors
     /// The same as for [`detail_mask`](Self::detail_mask).
     fn ringing_mask(self, settings: &RingingMaskSettings) -> Result<Clip>;
+
+    /// White where samples near each other differ a little, as in faint texture and grain, and black
+    /// where it is flat or there are clear edges, in grey. For keeping texture while noise is
+    /// removed. The mask is soft, so next to texture an edge is grey too. Smooth but steep gradients
+    /// count as texture, and by default so do steps of banding from 2 on in part.
+    ///
+    /// # Errors
+    /// The same as for [`detail_mask`](Self::detail_mask).
+    fn texture_mask(self, settings: &TextureMaskSettings) -> Result<Clip>;
 
     /// Finds bright text such as credits, by edges brighter than `threshold`, in grey. For keeping
     /// the text of the original while the picture behind it is changed. `threshold` goes
@@ -481,6 +491,10 @@ impl ScriptsExt for Clip {
 
     fn ringing_mask(self, settings: &RingingMaskSettings) -> Result<Clip> {
         masks::ringing_mask(self, settings)
+    }
+
+    fn texture_mask(self, settings: &TextureMaskSettings) -> Result<Clip> {
+        masks::texture_mask(self, settings)
     }
 
     fn bright_text_mask(self, threshold: f32) -> Result<Clip> {

@@ -139,15 +139,21 @@ fn brightness(filter: &'static str, clip: Clip) -> Result<Clip> {
     clip.plane(0)
 }
 
-/// White where there is texture or an edge, with soft borders and without single samples.
-fn detail(clip: &Clip, settings: &DetailMaskSettings) -> Result<Clip> {
+/// The largest and the smallest sample in a circle around each one.
+pub(super) fn extremes(clip: &Clip, radius: usize) -> Result<[Clip; 2]> {
     // One step in three goes as far to the corners as to the sides, which makes a circle.
-    let square = settings.radius.div_ceil(3);
-    let cross = settings.radius - square;
+    let square = radius.div_ceil(3);
+    let cross = radius - square;
     let largest = clip.clone().grow(square, Shape::Square)?;
     let largest = largest.grow(cross, Shape::Diamond)?;
     let smallest = clip.clone().shrink(square, Shape::Square)?;
     let smallest = smallest.shrink(cross, Shape::Diamond)?;
+    Ok([largest, smallest])
+}
+
+/// White where there is texture or an edge, with soft borders and without single samples.
+fn detail(clip: &Clip, settings: &DetailMaskSettings) -> Result<Clip> {
+    let [largest, smallest] = extremes(clip, settings.radius)?;
     let range = Formula::clip(1) - Formula::clip(2);
     let edge = match settings.edges {
         DetailEdges::Kirsch => kirsch(),
