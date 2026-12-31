@@ -832,7 +832,7 @@ So it suits clips that were cleaned too much. By the first two measures, `radius
 
 ## The frequency plugin
 
-`plugins/frequency` has `dfttest`, `bm3d`, `wnnm` and `dct_filter`.
+`plugins/frequency` has `dfttest`, `bm3d`, `wnnm`, `dct_filter` and `compress_blocks`.
 
 `dfttest` is after VapourSynth-DFTTest (GPL-3.0-or-later). Tests
 hold it to numbers of the original's own C++ code, on the CPU and on the GPU, for 30
@@ -947,6 +947,19 @@ plane on the CPU.
 blocks of 8x8 samples by eight factors, and tests hold it to numbers of the original's
 own C++ code too. Interlaced frames are refused. A float sample that is no
 number or infinite spoils its whole block, as in the original.
+
+`compress_blocks` does the damage of MPEG-2 or JPEG, to test filters that remove it. It is after
+`Compress` of vszip (MIT), which follows FFmpeg (LGPL-2.1-or-later). Tests hold it to the pictures of
+vszip 25 (2026-12-31), with four settings of each codec. All samples are equal, on the CPU and on the
+GPU, as both calculate in whole numbers. Differences:
+
+- Formats other than 8 bits are rounded to 8 bits first, and the result has steps of 8 bits. The
+  original takes 8 bits only. So white of full range is 1020 in 10 bits.
+- In floats that first step can fall to the other side on a GPU for numbers right between two steps.
+  A sample that is no number is taken for 0 of 8 bits.
+- `dc_prec` from 0 to 3 is `mean_bits` from 8 to 11, and `chroma` is `planes`.
+- Interlaced frames are refused.
+- Only single pictures are compressed. What codecs do between frames is missing, as in the original.
 
 FFT3DFilter is not ported. Its licence is version 2 of the GPL alone, which does not go
 together with version 3. `dfttest` does the same kind of work.

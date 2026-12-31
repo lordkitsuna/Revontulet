@@ -1,5 +1,5 @@
 //! Filters that take a picture apart into frequencies, and change those. `wnnm` removes noise too,
-//! but by what alike blocks share.
+//! but by what alike blocks share. `compress_blocks` does the damage that others are to remove.
 //!
 //! ```no_run
 //! use revontulet_frequency::DfttestSettings;
@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+mod block_codec;
 mod blocks;
 mod bm3d;
 mod complex;
@@ -31,6 +32,8 @@ mod shaders;
 mod window;
 mod wnnm;
 
+pub use block_codec::BlockCodec;
+pub use block_codec::CompressBlocksSettings;
 pub use bm3d::Bm3dSettings;
 pub use dct_filter::DctFilterSettings;
 pub use frequency_ext::FrequencyExt;

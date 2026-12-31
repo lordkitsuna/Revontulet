@@ -4,9 +4,11 @@ use revontulet_api::Clip;
 use revontulet_api::Result;
 
 use crate::Bm3dSettings;
+use crate::CompressBlocksSettings;
 use crate::DctFilterSettings;
 use crate::DfttestSettings;
 use crate::WnnmSettings;
+use crate::block_codec;
 use crate::bm3d;
 use crate::dct_filter;
 use crate::dfttest;
@@ -28,6 +30,15 @@ pub trait FrequencyExt: Sized {
     /// not fit. Also, when rendering, if a frame is interlaced, as its rows belong to two
     /// moments.
     fn bm3d(self, settings: &Bm3dSettings) -> Result<Clip>;
+
+    /// Damages the picture as a keyframe of MPEG-2 or a JPEG picture does: with edges between
+    /// blocks of 8x8 samples, and ringing and dots around edges. Made for testing filters that
+    /// remove these. The result has steps of 8 bits in every format, as these codecs have.
+    ///
+    /// # Errors
+    /// If the clip is RGB or a setting is out of its range. Also, when rendering, if a frame is
+    /// interlaced, as its rows belong to two moments.
+    fn compress_blocks(self, settings: &CompressBlocksSettings) -> Result<Clip>;
 
     /// Weakens frequencies in blocks of 8x8 samples, as JPEG and older video codecs have them.
     /// The blocks do not overlap, so strong changes make their edges visible.
@@ -66,6 +77,10 @@ pub trait FrequencyExt: Sized {
 impl FrequencyExt for Clip {
     fn bm3d(self, settings: &Bm3dSettings) -> Result<Clip> {
         bm3d::bm3d(self, settings)
+    }
+
+    fn compress_blocks(self, settings: &CompressBlocksSettings) -> Result<Clip> {
+        block_codec::compress_blocks(self, settings)
     }
 
     fn dct_filter(self, settings: &DctFilterSettings) -> Result<Clip> {
