@@ -20,8 +20,23 @@ use crate::sangnom;
 pub struct EnlargeSettings {
     /// How many times as wide and as high the picture gets: 2, 4 or 8. By default 2.
     pub times: usize,
+    /// Which sides get longer.
+    pub sides: Sides,
     /// What makes the new samples. By default `nnedi3` with its default settings.
     pub method: Enlarger,
+}
+
+/// The sides of a picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Sides {
+    /// The width and the height.
+    #[default]
+    Both,
+    /// The width alone. Rows are not mixed.
+    Width,
+    /// The height alone. Columns are not mixed.
+    Height,
 }
 
 /// What makes new samples. The `rows` in the settings are ignored.
@@ -40,6 +55,7 @@ impl Default for EnlargeSettings {
     fn default() -> Self {
         Self {
             times: 2,
+            sides: Sides::Both,
             method: Enlarger::Nnedi3(Nnedi3Settings::default()),
         }
     }
@@ -74,7 +90,12 @@ pub(crate) fn enlarge(mut clip: Clip, settings: &EnlargeSettings) -> Result<Clip
         });
     }
     let mut method = settings.method.clone();
-    for to in [Rows::DoubledWidth, Rows::Doubled] {
+    let ways: &[fn(Field) -> Rows] = match settings.sides {
+        Sides::Both => &[Rows::DoubledWidth, Rows::Doubled],
+        Sides::Width => &[Rows::DoubledWidth],
+        Sides::Height => &[Rows::Doubled],
+    };
+    for to in ways {
         // The first moves the picture one way, and the others move it back in part. So it is
         // always half a new sample off.
         clip = method.doubled(clip, to(Field::Top))?;
@@ -82,5 +103,10 @@ pub(crate) fn enlarge(mut clip: Clip, settings: &EnlargeSettings) -> Result<Clip
             clip = method.doubled(clip, to(Field::Bottom))?;
         }
     }
-    Ok(centred::centred(clip, times))
+    let (across, down) = match settings.sides {
+        Sides::Both => (times, times),
+        Sides::Width => (times, 1),
+        Sides::Height => (1, times),
+    };
+    Ok(centred::centred(clip, across, down))
 }

@@ -388,7 +388,7 @@ guide a third come from the eight rounds below. Differences on purpose:
 - At the edges the last sample repeats, where the original mirrors the picture.
 - Half samples (`hp`) and `mclip` are missing.
 
-`enlarge` makes a picture 2, 4 or 8 times as wide and as high with `sangnom`, `nnedi3` or
+`enlarge` makes a picture 2, 4 or 8 times as wide and as high, or one of both, with `sangnom`, `nnedi3` or
 `eedi2`, as `edi_rpow2` and `nnedi3_resample` do for VapourSynth. No code of theirs is in it. Doubling
 alone moves the picture by half a new sample, so at the end Spline36 moves it back. Each
 plane goes back to its own place, for which frames in 4:2:0 have to state their chroma
@@ -733,6 +733,21 @@ cleaned. For `degrain` itself that was worse than searching in the noisy clip.
 `bm3d` needs no `filter_along_motion`: `basic` takes a clip that `degrain` made, as `hqbm3d` of
 soifunc does. `mc_dfttest` of soifunc is `degrain` with motion from a clip that `dfttest` cleaned.
 Its `magic_denoise` is missing.
+
+### Enlarging real clips
+
+On 2026-12-31, eight of the clips were made half as wide and high in three ways, and then enlarged
+again to 1080p. The means over all:
+
+| Enlarged with | SSIMULACRA2 | Butteraugli | XPSNR | PSNR |
+|---|---|---|---|---|
+| `resize` with Lanczos, 3 taps | 74.6 | 1.47 | 38.9 | 38.3 |
+| `resize` with Spline36 | 73.9 | 1.50 | 38.7 | 38.2 |
+| `enlarge` with `nnedi3` as in `good_resize` | 72.8 | 1.68 | 38.7 | 38.1 |
+| `enlarge` with its default settings | 72.3 | 1.72 | 38.6 | 38.0 |
+
+So `nnedi3` is no gain for footage from a camera. It is made for clean slanted lines, where a kernel
+leaves steps.
 
 ### Sharpening afterwards
 
@@ -1159,6 +1174,8 @@ originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` a
 | `undo_decimation` | `decimation_fixer` of soifunc | makes frames that were removed by mistake |
 | `contrasharpen` | `contrasharpening` of vs-jetpack | brings back sharpness that a noise filter took away |
 | `contrasharpen_dehaloed` | `contrasharpening_dehalo` of vs-jetpack | the same after removing halos |
+| `in_linear_light` | `LinearLight` of vs-jetpack | uses any filter on values proportional to light |
+| `good_resize` | `good_resize` of soifunc | resizes with methods that suit each part |
 | `filter_along_motion` | `MCDenoise` of soifunc | lets any filter that looks at frames in a row follow motion |
 
 Differences on purpose:
@@ -1200,6 +1217,12 @@ Differences on purpose:
   the originals mirror it. Away from there, floats differ from them by less than 0.001 of a step.
   They change the brightness alone or all of RGB. Other limits (`mode`) and sharpeners (`sharp`)
   are missing. In whole numbers, they round less often than the originals.
+- `in_linear_light` turns BT.709 into light as H.273 says, and zimg as a plain power of 2.4. As the
+  way back is the same curve, a resize differs a little, most of all in the dark. In sRGB, where both
+  have the same curve, floats differ by less than 0.05 of a step away from the edges.
+- `good_resize` doubles a side up to three times, and moves the picture back into place with Spline36
+  before the last step. The original does both in one. The option for enlarging animation is
+  missing, as it needs the network ArtCNN.
 - `filter_along_motion` takes the motion from the script and works with any number of frames that it
   is known for. The original searches by itself, with 2 frames to each side, and moves single
   samples with `Flow`, where this moves blocks.

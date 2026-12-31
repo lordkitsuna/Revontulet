@@ -34,12 +34,14 @@ const TAPS: usize = 6;
 
 struct Centred {
     info: ClipInfo,
-    times: usize,
+    times_across: usize,
+    times_down: usize,
     across: GpuShader,
     down: GpuShader,
 }
 
-pub(crate) fn centred(clip: Clip, times: usize) -> Clip {
+/// The picture is so many times as wide and as high as it was.
+pub(crate) fn centred(clip: Clip, times_across: usize, times_down: usize) -> Clip {
     let shader = |way: &str| {
         let text = format!(
             "
@@ -59,7 +61,8 @@ fn pixel(at: vec2<i32>) -> f32 {{
     };
     let filter = Centred {
         info: clip.info().clone(),
-        times,
+        times_across,
+        times_down,
         across: shader("vec2(1, 0)"),
         down: shader("vec2(0, 1)"),
     };
@@ -77,8 +80,12 @@ impl Taps {
     /// The first sample was `start` steps from the edge of the picture, where one step leads to
     /// the next sample.
     fn new(start: f64, times: usize) -> Self {
-        let times = times as f64;
-        let shift = start * (1.0 - times) + times / 2.0 - 1.0;
+        let shift = if times == 1 {
+            0.0
+        } else {
+            let times = times as f64;
+            start * (1.0 - times) + times / 2.0 - 1.0
+        };
         let whole = shift.floor();
         let weights: [f64; TAPS] =
             std::array::from_fn(|at| spline36((at as f64 - 2.0 - (shift - whole)).abs()));
@@ -184,8 +191,8 @@ impl Centred {
             MIDDLE
         };
         Ok(Shift {
-            across: Taps::new(across, self.times),
-            down: Taps::new(down, self.times),
+            across: Taps::new(across, self.times_across),
+            down: Taps::new(down, self.times_down),
         })
     }
 

@@ -40,6 +40,7 @@ pub use eedi3::Eedi3Settings;
 pub use eedi3::Strictness;
 pub use enlarged::EnlargeSettings;
 pub use enlarged::Enlarger;
+pub use enlarged::Sides;
 pub use nnedi3::Neurons;
 pub use nnedi3::Nnedi3Settings;
 pub use nnedi3::Prescreen;

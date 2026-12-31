@@ -22,6 +22,7 @@ use revontulet_doubling::Neurons;
 use revontulet_doubling::Nnedi3Settings;
 use revontulet_doubling::Rows;
 use revontulet_doubling::SangnomSettings;
+use revontulet_doubling::Sides;
 use revontulet_testkit::Position;
 
 fn settings(times: usize, method: Enlarger) -> EnlargeSettings {
@@ -129,6 +130,48 @@ fn nothing_moves() {
                 }
             }
         }
+    }
+}
+
+/// The slope goes along the side that gets longer. Along the other one every second line is
+/// darker, which the least mixing would show.
+#[test]
+fn one_side_can_be_enlarged_alone() {
+    for (sides, size) in [(Sides::Width, (128, 48)), (Sides::Height, (64, 96))] {
+        let sample_at = move |at: Position, times: f32| {
+            let (along, other) = match sides {
+                Sides::Width => (at.x, at.y),
+                _ => (at.y, at.x),
+            };
+            let place = (along as f32 + 0.5) / times;
+            let dark = if other % 2 == 0 { 2000.0 } else { 0.0 };
+            dark + 5000.0 + 200.0 * place
+        };
+        let shape = FrameShape::new(SampleFormat::U16, PlaneLayout::Yuv444, 64, 48);
+        let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
+        let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), move |at| {
+            sample_at(at, 1.0)
+        });
+        let mut settings = settings(2, methods()[0].clone());
+        settings.sides = sides;
+        let made = clip.enlarge(&settings).expect("valid");
+        assert_eq!((made.info().width, made.info().height), size, "{sides:?}");
+        let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
+        for (plane, y, x) in [(0, 20, 21), (0, 21, 20), (1, 25, 25), (2, 30, 40)] {
+            let at = Position {
+                frame: 0,
+                plane,
+                x,
+                y,
+            };
+            let (found, expected) = (f32::from(rows(&frame, plane)[y][x]), sample_at(at, 2.0));
+            // Half a new sample to a side is 50 off.
+            assert!(
+                (found - expected).abs() < 20.0,
+                "{sides:?}, {at:?}: {found}, {expected}"
+            );
+        }
+        revontulet_testkit::check_gpu(&made, 1.0);
     }
 }
 

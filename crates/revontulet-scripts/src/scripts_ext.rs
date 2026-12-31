@@ -1,8 +1,11 @@
 //! The trait that adds the filters to clips.
 
 use revontulet_api::Clip;
+use revontulet_api::ColourDescription;
+use revontulet_api::ColourRange;
 use revontulet_api::FieldOrder;
 use revontulet_api::Result;
+use revontulet_api::TransferFunction;
 use revontulet_motion::Motion;
 
 use crate::BasedAaSettings;
@@ -13,6 +16,7 @@ use crate::EdgeCleanerSettings;
 use crate::EdgeLinesSettings;
 use crate::FineDehaloSettings;
 use crate::GuidedFilterSettings;
+use crate::LinearLightSettings;
 use crate::OverlaySettings;
 use crate::QtgmcSettings;
 use crate::RemoveBandingSettings;
@@ -25,6 +29,7 @@ use crate::crossfade;
 use crate::dehalo;
 use crate::edge_lines;
 use crate::guided_filter;
+use crate::linear_light;
 use crate::masks;
 use crate::missing_frames;
 use crate::overlay;
@@ -295,6 +300,67 @@ pub trait ScriptsExt: Sized {
     /// If `level` is something else, or the clips differ in format, size or length.
     /// When rendering, if a frame of this clip is interlaced.
     fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip>;
+
+    /// Uses a filter on values that are proportional to light, as floats, and stores the result as
+    /// before. Resizing like this keeps the brightness of fine detail. `filter` gets RGB for a clip
+    /// in 4:4:4.
+    ///
+    /// `colour` is how to store the result: always the transfer function, the range too if samples
+    /// are whole numbers, and the matrix for 4:4:4. How the clip itself is stored comes from its
+    /// frames.
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::ColourDescription;
+    /// use revontulet_api::ColourRange;
+    /// use revontulet_api::Result;
+    /// use revontulet_api::TransferFunction;
+    /// use revontulet_filters::FiltersExt;
+    /// use revontulet_filters::ResizeKernel;
+    /// use revontulet_scripts::LinearLightSettings;
+    /// use revontulet_scripts::ScriptsExt;
+    ///
+    /// fn halved(grey: Clip) -> Result<Clip> {
+    ///     let mut colour = ColourDescription::default();
+    ///     colour.transfer = TransferFunction::Bt709;
+    ///     colour.range = ColourRange::Limited;
+    ///     let (width, height) = (grey.info().width / 2, grey.info().height / 2);
+    ///     let settings = LinearLightSettings::default();
+    ///     grey.in_linear_light(colour, &settings, |light| {
+    ///         light.resize(width, height, ResizeKernel::Spline36)
+    ///     })
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    /// If the clip is in 4:2:0 or 4:2:2, `colour` leaves out something, a setting is out of range,
+    /// or `filter` fails. When rendering, if frames do not state their transfer function, range or
+    /// matrix, or are in HDR.
+    fn in_linear_light(
+        self,
+        colour: ColourDescription,
+        settings: &LinearLightSettings,
+        filter: impl FnOnce(Clip) -> Result<Clip>,
+    ) -> Result<Clip>;
+
+    /// Resizes with methods that suit each part: `nnedi3` for each side that gets longer, then a
+    /// soft kernel along bent light for the brightness, or all of RGB, and Spline36 for the
+    /// colours. Brightness below black and above white is cut off.
+    ///
+    /// The result is stored with this transfer function and range. Take those that the frames
+    /// have, or the clip is converted. Floats have no range: use `Unspecified`.
+    ///
+    /// # Errors
+    /// If the size cannot be made, or `transfer` is not specified, or `range` for whole numbers.
+    /// When rendering, if frames do not state their transfer function or range, are in HDR, or are
+    /// interlaced and rows would be mixed.
+    fn good_resize(
+        self,
+        width: usize,
+        height: usize,
+        transfer: TransferFunction,
+        range: ColourRange,
+    ) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -397,5 +463,24 @@ impl ScriptsExt for Clip {
 
     fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip> {
         contrasharpen::contrasharpen_dehaloed(self, original, level)
+    }
+
+    fn in_linear_light(
+        self,
+        colour: ColourDescription,
+        settings: &LinearLightSettings,
+        filter: impl FnOnce(Clip) -> Result<Clip>,
+    ) -> Result<Clip> {
+        linear_light::in_linear_light(self, colour, settings, filter)
+    }
+
+    fn good_resize(
+        self,
+        width: usize,
+        height: usize,
+        transfer: TransferFunction,
+        range: ColourRange,
+    ) -> Result<Clip> {
+        linear_light::good_resize(self, width, height, transfer, range)
     }
 }

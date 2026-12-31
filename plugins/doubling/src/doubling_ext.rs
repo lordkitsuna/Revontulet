@@ -49,8 +49,9 @@ pub trait DoublingExt: Sized {
     /// result. Otherwise as for [`sangnom`](Self::sangnom).
     fn eedi3(self, settings: &Eedi3Settings) -> Result<Clip>;
 
-    /// Makes a picture 2, 4 or 8 times as wide and as high with one of these filters, and
-    /// keeps everything in its place, the chroma too. For other sizes use `resize` after it.
+    /// Makes a picture 2, 4 or 8 times as wide and as high, or one of both, with one of these
+    /// filters, and keeps everything in its place, the chroma too. For other sizes use `resize`
+    /// after it.
     ///
     /// # Errors
     /// If `times` is something else, the result is too large, or the filter chosen fails. When
