@@ -3,6 +3,7 @@
 use revontulet_api::Clip;
 use revontulet_api::FieldOrder;
 use revontulet_api::Result;
+use revontulet_motion::Motion;
 
 use crate::BasedAaSettings;
 use crate::DehaloAlphaSettings;
@@ -17,6 +18,7 @@ use crate::QtgmcSettings;
 use crate::RemoveBandingSettings;
 use crate::ReplaceRepeatedSettings;
 use crate::YahrSettings;
+use crate::along_motion;
 use crate::based_aa;
 use crate::crossfade;
 use crate::dehalo;
@@ -222,6 +224,46 @@ pub trait ScriptsExt: Sized {
     /// is not below `cycle - 1`.
     /// When rendering, if frames are interlaced.
     fn undo_decimation(self, cycle: usize, offset: usize) -> Result<Clip>;
+
+    /// Uses a filter that looks at frames in a row, such as a noise filter, along the motion of
+    /// the picture. For each frame, `filter` gets the frames around it with everything moved to
+    /// where it is in this one, and only the one in the middle is kept. Most filters
+    /// without an own search for motion remove more noise like this, and blur less.
+    ///
+    /// `filter` gets a clip with `2 * frames + 1` frames for each one. All its steps
+    /// together may look at `frames` frames before and after each. Nothing refuses a filter that
+    /// looks at more, but it would mix in other moments: `temporal_median(1)` used twice needs 2.
+    ///
+    /// At the ends of the clip and next to another scene, copies of the frame itself stand in for
+    /// those that are missing. Filters that compare or average frames remove less noise there.
+    ///
+    /// Only samples are taken from what `filter` makes. Whatever it states about them, such as
+    /// other colours, is lost, so convert before or after this instead.
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::Result;
+    /// use revontulet_motion::MotionExt;
+    /// use revontulet_motion::SearchSettings;
+    /// use revontulet_scripts::ScriptsExt;
+    /// use revontulet_smooth::SmoothExt;
+    ///
+    /// fn cleaned(clip: Clip) -> Result<Clip> {
+    ///     let motion = clip.clone().find_motion(&SearchSettings::default())?;
+    ///     clip.filter_along_motion(&motion, 1, |row| row.flux_smooth(7.0, Some(7.0)))
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    /// If `frames` is 0 or more than `motion` is known for, or `motion` is of a clip with another
+    /// size or length. If `filter` fails, or changes the format, the size or the number of frames.
+    /// When rendering, if a frame is interlaced and `filter` looks at those around it.
+    fn filter_along_motion(
+        self,
+        motion: &Motion,
+        frames: usize,
+        filter: impl FnOnce(Clip) -> Result<Clip>,
+    ) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -307,5 +349,14 @@ impl ScriptsExt for Clip {
 
     fn undo_decimation(self, cycle: usize, offset: usize) -> Result<Clip> {
         missing_frames::undo_decimation(self, cycle, offset)
+    }
+
+    fn filter_along_motion(
+        self,
+        motion: &Motion,
+        frames: usize,
+        filter: impl FnOnce(Clip) -> Result<Clip>,
+    ) -> Result<Clip> {
+        along_motion::filter_along_motion(self, motion, frames, filter)
     }
 }

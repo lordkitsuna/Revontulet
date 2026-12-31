@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+mod along_motion;
 mod based_aa;
 mod crossfade;
 mod dehalo;

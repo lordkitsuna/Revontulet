@@ -704,6 +704,36 @@ The original DFTTest and BM3DCPU ran over the same frames. With `dfttest`, one s
 100000 differs, by one step. With `bm3d` 2.6 % do, almost all by one step, and the measures are
 the same.
 
+### Along the motion
+
+`filter_along_motion` gives a noise filter the frames around each one with everything moved to where
+it is now. On 2026-12-31 it ran over the same clips, for all rows with "along motion". The motion was
+searched with blocks of 16, and refined with blocks of 8:
+
+| Filter | SSIMULACRA2 | Butteraugli | XPSNR | PSNR |
+|---|---|---|---|---|
+| `dfttest`, twice the noise's power, 2 frames, along motion | 76.0 | 1.05 | 41.9 | 42.4 |
+| the same without motion | 74.2 | 1.12 | 42.3 | 41.9 |
+| `bm3d`, `frames` 1, `basic` from `degrain` | 75.0 | 1.16 | 42.2 | 41.4 |
+| the same with `basic` from `bm3d` | 71.5 | 1.30 | 41.8 | 40.6 |
+| `dfttest`, along motion | 74.9 | 1.12 | 42.1 | 42.1 |
+| the same without motion | 72.4 | 1.29 | 41.7 | 40.5 |
+| `nl_means`, along motion | 72.2 | 1.20 | 41.1 | 41.7 |
+| the same without motion | 71.1 | 1.24 | 41.3 | 41.0 |
+| `flux_smooth`, along motion | 67.5 | 1.56 | 40.5 | 38.4 |
+| the same without motion | 64.8 | 1.70 | 40.0 | 37.7 |
+| `temporal_smooth`, along motion | 59.9 | 2.03 | 39.1 | 36.2 |
+| the same without motion | 59.4 | 2.05 | 38.9 | 36.1 |
+
+XPSNR alone is a little lower along the motion for `dfttest` with 2 frames and for `nl_means`.
+
+For all but `dfttest` with 1 frame and `bm3d`, the motion was searched in a clip that `dfttest` had
+cleaned. For `degrain` itself that was worse than searching in the noisy clip.
+
+`bm3d` needs no `filter_along_motion`: `basic` takes a clip that `degrain` made, as `hqbm3d` of
+soifunc does. `mc_dfttest` of soifunc is `degrain` with motion from a clip that `dfttest` cleaned.
+Its `magic_denoise` is missing.
+
 ## The frequency plugin
 
 `plugins/frequency` has `dfttest`, `bm3d` and `dct_filter`.
@@ -1108,6 +1138,7 @@ originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` a
 | `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
 | `replace_repeated` | `replace_dupes` of soifunc | makes frames anew that only repeat the one before |
 | `undo_decimation` | `decimation_fixer` of soifunc | makes frames that were removed by mistake |
+| `filter_along_motion` | `MCDenoise` of soifunc | lets any filter that looks at frames in a row follow motion |
 
 Differences on purpose:
 
@@ -1144,6 +1175,9 @@ Differences on purpose:
   if both scenes look much alike.
 - Its `threshold` is in steps of 8-bit video too: 0.0005 is 0.13. As it is a mean over the picture, a
   small thing that moves alone, such as a mouth, can stay below it.
+- `filter_along_motion` takes the motion from the script and works with any number of frames that it
+  is known for. The original searches by itself, with 2 frames to each side, and moves single
+  samples with `Flow`, where this moves blocks.
 - `replace_repeated` leaves out `PlaneStatsDiff`, which the original writes into frames.
 
 In four real 1080p clips, every fourth frame was made to repeat the one before. `replace_repeated`
