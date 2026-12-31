@@ -21,6 +21,7 @@ mod deblock;
 mod edge_mask;
 mod edges_ext;
 mod gradient;
+mod mosquito_noise;
 mod near;
 mod step_filter;
 
@@ -28,3 +29,4 @@ pub use deblock::DeblockSettings;
 pub use edge_mask::EdgeMaskSettings;
 pub use edges_ext::EdgesExt;
 pub use gradient::EdgeOperator;
+pub use mosquito_noise::MosquitoNoiseSettings;

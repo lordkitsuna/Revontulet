@@ -5,8 +5,10 @@ use revontulet_api::Result;
 
 use crate::DeblockSettings;
 use crate::EdgeMaskSettings;
+use crate::MosquitoNoiseSettings;
 use crate::deblock;
 use crate::edge_mask;
+use crate::mosquito_noise;
 
 /// Adds the filters of this crate to [`Clip`]. When rendering, they refuse frames
 /// known to be interlaced, as their rows belong to two moments.
@@ -18,6 +20,13 @@ pub trait EdgesExt: Sized {
     /// # Errors
     /// If a setting is out of its range.
     fn deblock(self, settings: &DeblockSettings) -> Result<Clip>;
+
+    /// Removes mosquito noise: the restless dots around edges that strong compression leaves. Each
+    /// sample is smoothed along the line through it that is most even, so edges stay sharp.
+    ///
+    /// # Errors
+    /// If a setting is out of its range.
+    fn remove_mosquito_noise(self, settings: &MosquitoNoiseSettings) -> Result<Clip>;
 
     /// Shows how strong edges are, in each plane on its own: 0 where there are
     /// none. Known as TCanny with `mode=1`.
@@ -42,6 +51,10 @@ pub trait EdgesExt: Sized {
 impl EdgesExt for Clip {
     fn deblock(self, settings: &DeblockSettings) -> Result<Clip> {
         deblock::deblock(self, settings)
+    }
+
+    fn remove_mosquito_noise(self, settings: &MosquitoNoiseSettings) -> Result<Clip> {
+        mosquito_noise::remove_mosquito_noise(self, settings)
     }
 
     fn edge_mask(self, settings: &EdgeMaskSettings) -> Result<Clip> {

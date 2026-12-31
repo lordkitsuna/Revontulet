@@ -209,8 +209,9 @@ Differences from the originals, on purpose:
 
 ## The edges plugin
 
-`plugins/edges` has `deblock`, after Deblock (GPL-2.0-or-later), and `edge_mask`
-and `canny`, after TCanny (GPL-3.0-or-later).
+`plugins/edges` has `deblock`, after Deblock (GPL-2.0-or-later), `edge_mask` and `canny`, after
+TCanny (GPL-3.0-or-later), and `remove_mosquito_noise`, after MosquitoNR (GPL-2.0-or-later) in
+vszip (MIT).
 
 On 2026-12-29, on a pattern with blocks and noise whose size is no multiple of 4,
 in 8 and 10 bits, compared with the originals' plain C++ code:
@@ -220,6 +221,8 @@ in 8 and 10 bits, compared with the originals' plain C++ code:
   where two slopes are nearly the same.
 - `edge_mask`: equal with five of the seven operators. With Sobel and Kroon, 6 of
   57,000 samples are one step off.
+- `remove_mosquito_noise` (on 2026-12-31, against vszip): equal in floats, and at most one step off
+  in 8 and 16 bits, where the original rounds between its steps.
 
 Differences from the originals, on purpose:
 
@@ -229,6 +232,20 @@ Differences from the originals, on purpose:
 - `canny` treats slopes as equal if they differ by less than 1 in 100,000. In
   TCanny rounding decides then whether an edge is one or two samples wide.
 - TCanny without edge detection, as a plain blur, is missing.
+- `strength` and `restore` of `remove_mosquito_noise` go from 0 to 1, not to 32 and 128. There is one
+  `radius` and `strength` for all planes. Floats are not held to 0 to 1. A sample that is infinite
+  or no number spoils up to 49 around it.
+
+`remove_mosquito_noise` does little to a single frame. This is the mean of 10 clips in 1080p,
+compressed with MPEG-2 at 6 Mbit/s, before and after. How much calmer they look when playing was not
+measured. At full strength, fine lines suffer.
+
+| Measure | Before | `strength` 0.25 | 0.5 | 1 |
+|---|---|---|---|---|
+| SSIMULACRA2 (more is better) | 35.85 | 35.94 | 35.98 | 35.66 |
+| Butteraugli (less is better) | 2.808 | 2.799 | 2.791 | 2.800 |
+| XPSNR in dB (more is better) | 35.07 | 35.03 | 34.96 | 34.76 |
+| PSNR in dB (more is better) | 36.42 | 36.49 | 36.49 | 36.22 |
 
 ## The descale plugin
 
