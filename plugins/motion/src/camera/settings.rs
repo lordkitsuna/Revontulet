@@ -31,13 +31,28 @@ pub struct CameraCompensateSettings {
     pub edges: CameraEdges,
 }
 
+/// How [`steady`](crate::MotionExt::steady) works.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct SteadySettings {
+    /// How many frames before and after each one say how the camera would move if it did not
+    /// shake, from 1 to 60. 7 by default. More frames also take away slower shaking. But they
+    /// change even zooms and turns, and need larger memory budgets: see `docs/filters.md`.
+    pub frames: usize,
+    /// How many samples any place of the picture is moved at most, from 0 to 1000. 16 by default.
+    /// Where more is needed, some of the shaking stays.
+    pub most: f32,
+    /// What to show where a moved frame has nothing. `Repeat` by default.
+    pub edges: CameraEdges,
+}
+
 /// What to show beyond the edges of a moved frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CameraEdges {
     /// Its last samples again.
     Repeat,
-    /// The current frame.
+    /// The current frame, in `steady` as it was.
     Current,
 }
 
@@ -46,6 +61,16 @@ impl Default for CameraSettings {
         Self {
             moves: CameraMoves::All,
             share: 0.25,
+        }
+    }
+}
+
+impl Default for SteadySettings {
+    fn default() -> Self {
+        Self {
+            frames: 7,
+            most: 16.0,
+            edges: CameraEdges::Repeat,
         }
     }
 }

@@ -97,7 +97,7 @@ pub(crate) fn find_camera(
     Ok(camera)
 }
 
-fn read(numbers: &Frame) -> Result<Option<Movement>> {
+pub(super) fn read(numbers: &Frame) -> Result<Option<Movement>> {
     let numbers: Vec<f32> = numbers.rows::<f32>(0)?.flatten().copied().collect();
     Ok((numbers[IS_KNOWN] != 0.0).then(|| Movement {
         shift: [numbers[RIGHT].into(), numbers[DOWN].into()],
@@ -106,7 +106,7 @@ fn read(numbers: &Frame) -> Result<Option<Movement>> {
     }))
 }
 
-fn written(movement: Option<Movement>, context: &RenderContext<'_>) -> Result<Frame> {
+pub(super) fn written(movement: Option<Movement>, context: &RenderContext<'_>) -> Result<Frame> {
     let mut numbers = [0.0; NUMBERS];
     if let Some(movement) = movement {
         numbers[RIGHT] = movement.shift[0] as f32;

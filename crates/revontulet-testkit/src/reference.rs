@@ -23,6 +23,18 @@ pub fn render_frame(clip: &Clip, n: usize) -> Result<Frame> {
     Reference::try_new(clip)?.frame(n)
 }
 
+/// Makes all frames of `clip` as [`render_frame`] does. Filters before it make each frame only once,
+/// which is much faster than one call for each frame. All of them stay in memory until the end.
+///
+/// # Errors
+/// If the graph is invalid, or a filter fails.
+pub fn render_all(clip: &Clip) -> Result<Vec<Frame>> {
+    let mut reference = Reference::try_new(clip)?;
+    (0..clip.info().frame_count)
+        .map(|n| reference.frame(n))
+        .collect()
+}
+
 /// Makes frames of one clip, and keeps every frame that any filter has made. Without that, a chain
 /// of filters that look at their neighbours would make the first ones again and again.
 pub(crate) struct Reference<'clip> {

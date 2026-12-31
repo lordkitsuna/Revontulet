@@ -468,7 +468,7 @@ Differences from the original:
 - `shares` sets how much blocks count by how many frames away they are, for which the original
   has no setting. vs-jetpack expects a build that has one, `weights`.
 - `compensate` always moves blocks all the way, and has no `time`.
-- Other filters of MVTools are missing: `Finest`, `Flow` and `DepanStabilise`.
+- Other filters of MVTools are missing: `Finest` and `Flow`.
 
 `refine_motion` looks again for motion that is known already, as `Recalculate` does, but in its
 own way. The known vectors take the place of what the search finds in smaller pictures. Each
@@ -634,6 +634,42 @@ their code. `find_camera` works in two steps:
 - With strong noise or fades, the search takes every frame for another scene. Then raise its
   `scene_difference`, or set `scene_share` to 1.
 - Both fits run on the CPU, as they work with vectors and sums, and not with samples.
+
+`steady` takes away the shaking of the camera. It stands in for `Stab` of soifunc and
+`DepanStabilise` of MVTools, in an own way. It adds up the movements that `find_camera` found from
+frame to frame, over `frames` of them before and after each frame, and lays a straight line through
+the positions. Each frame is moved to where the line has it.
+
+- So an even shift of the camera stays, also at the ends of a scene. Even zooms and turns stay
+  nearly the same with the default of 7 `frames`. With 60 they are changed: a zoom of half a percent
+  per frame by up to 17 samples at 1080p.
+- Each frame is moved once and never mixed with others. Moving by parts of a sample softens it a
+  little.
+- A place is moved by at most `most` samples. Beyond that a part of the shaking stays, so that no
+  frame is left behind.
+- A movement that suddenly differs from the others by more than 16 samples, and more than `most`,
+  ends the path as another scene does. That is so if a fast pan starts or if a large thing passes.
+  If something slower fills most of the picture, `steady` follows it. Then raise the `share` of
+  `find_camera`, or lower `most`.
+- Scenes of two frames are not steadied, and at the ends of longer ones more of the shaking stays.
+- Frames count and not their times, so clips should have an even frame rate.
+- The picture is not enlarged to hide its edges, and they are not filled from other frames.
+- Each frame is needed again `frames` frames after it was searched. For more than about 30 at 4K,
+  raise the memory budgets, or the source has to make frames twice.
+- `Stab` compares each frame with a mean of 15 instead. That was tried, and took the wrong shift
+  for some frames that shook by 4 samples.
+
+A single frame of real 1080p clips was shaken by up to 4 whole samples to each side. This is how
+much each frame then differs from the next on average, in steps of 8-bit video:
+
+| Clip | Shaken | `steady` |
+|---|---|---|
+| `park_joy` | 24.7 | 2.6 |
+| `old_town_cross` | 13.1 | 1.2 |
+| `rush_hour` | 7.4 | 0.4 |
+
+With the search it takes about 6 ms per 1080p frame on a Radeon RX 6800 XT, and 11 to 17 ms on an
+Arc A750.
 
 ## Noise filters on real clips
 

@@ -43,6 +43,30 @@ impl Movement {
         ]
     }
 
+    /// What undoes it. The picture may not shrink to nothing.
+    pub(super) fn inverse(&self) -> Self {
+        // As complex numbers, it is a product with `1 + along + across * i` and a sum.
+        let size = 1.0 + self.along;
+        let square = size * size + self.across * self.across;
+        let (size, across) = (size / square, -self.across / square);
+        let [right, down] = self.shift;
+        Self {
+            shift: [across * down - size * right, -across * right - size * down],
+            along: size - 1.0,
+            across,
+        }
+    }
+
+    /// This and a part of the other.
+    pub(super) fn plus(&self, other: &Self, part: f64) -> Self {
+        let sum = |own: f64, other: f64| own + part * other;
+        Self {
+            shift: [0, 1].map(|side| sum(self.shift[side], other.shift[side])),
+            along: sum(self.along, other.along),
+            across: sum(self.across, other.across),
+        }
+    }
+
     /// Both in one, `first` before this one.
     pub(super) fn after(&self, first: &Self) -> Self {
         let by = self.at(first.shift);
@@ -216,6 +240,24 @@ mod tests {
         let found = TRUTH.after(&first).at(place);
         for side in 0..2 {
             assert!((found[side] - by[side] - then[side]).abs() < 1e-9, "{side}");
+        }
+    }
+
+    #[test]
+    fn an_inverse_undoes_a_movement() {
+        let large = Movement {
+            shift: [-1.0, 4.0],
+            along: -0.4,
+            across: 0.7,
+        };
+        for movement in [TRUTH, large] {
+            for both in [
+                movement.inverse().after(&movement),
+                movement.after(&movement.inverse()),
+            ] {
+                let [right, down] = both.at([30.0, -50.0]);
+                assert!(right.hypot(down) < 1e-9, "{both:?}");
+            }
         }
     }
 

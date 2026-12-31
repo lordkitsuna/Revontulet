@@ -15,6 +15,7 @@ use crate::Motion;
 use crate::RebuildSettings;
 use crate::RefineSettings;
 use crate::SearchSettings;
+use crate::SteadySettings;
 use crate::camera;
 use crate::moved;
 use crate::search;
@@ -129,6 +130,18 @@ pub trait MotionExt: Sized {
         camera: &Camera,
         settings: &CameraCompensateSettings,
     ) -> Result<Clip>;
+
+    /// Steadies a picture that shakes: takes the movement of the camera over some frames, finds the
+    /// even movement that comes nearest to it, and moves each frame there. Scenes, and stretches
+    /// between frames whose movement is not known, are steadied by themselves.
+    ///
+    /// `camera` needs the motion to the next frame only, so that of one frame around is enough.
+    /// With [`CameraMoves::Shift`](crate::CameraMoves::Shift) turns are left alone.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or `camera` is of a clip with another size or length. When
+    /// rendering, if frames are interlaced.
+    fn steady(self, camera: &Camera, settings: &SteadySettings) -> Result<Clip>;
 }
 
 impl MotionExt for Clip {
@@ -174,5 +187,9 @@ impl MotionExt for Clip {
         settings: &CameraCompensateSettings,
     ) -> Result<Clip> {
         camera::compensate_camera(self, camera, settings)
+    }
+
+    fn steady(self, camera: &Camera, settings: &SteadySettings) -> Result<Clip> {
+        camera::steady(self, camera, settings)
     }
 }

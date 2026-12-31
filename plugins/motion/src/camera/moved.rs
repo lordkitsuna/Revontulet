@@ -28,10 +28,9 @@ use crate::blocks;
 use crate::frames;
 use crate::moved::Number;
 
-const NAME: &str = "compensate_camera";
-
 /// Input 0 is the clip, and 1 the numbers of the camera.
 struct Moved {
+    name: &'static str,
     info: ClipInfo,
     settings: CameraCompensateSettings,
     /// One for each plane.
@@ -43,17 +42,29 @@ pub(crate) fn compensate_camera(
     camera: &Camera,
     settings: &CameraCompensateSettings,
 ) -> Result<Clip> {
+    const NAME: &str = "compensate_camera";
     camera.motion.check(&clip, NAME, "camera")?;
     let numbers = camera.motion.field(settings.offset, NAME)?.vectors.clone();
+    Ok(moved(NAME, clip, numbers, settings))
+}
+
+/// Shows frames as `numbers` has them move. An offset of 0 moves each frame itself.
+pub(super) fn moved(
+    name: &'static str,
+    clip: Clip,
+    numbers: Clip,
+    settings: &CameraCompensateSettings,
+) -> Clip {
     let info = clip.info().clone();
     let planes = 0..info.plane_count();
     let ratios = planes.map(|plane| blocks::ratios(info.layout, plane));
     let filter = Moved {
+        name,
         shaders: ratios.map(|ratio| shader(ratio, settings.edges)).collect(),
         settings: settings.clone(),
         info,
     };
-    Ok(Clip::from_filter(vec![clip, numbers], filter))
+    Clip::from_filter(vec![clip, numbers], filter)
 }
 
 /// How much each of four samples in a row counts for a place `part` of the way from the second
@@ -165,7 +176,7 @@ impl Moved {
 
 impl Filter for Moved {
     fn name(&self) -> &'static str {
-        NAME
+        self.name
     }
 
     fn output(&self) -> &ClipInfo {
@@ -182,7 +193,7 @@ impl Filter for Moved {
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         let current = inputs.get(0, n)?;
-        frames::refuse_interlaced(NAME, current.properties())?;
+        frames::refuse_interlaced(self.name, current.properties())?;
         let Some(other) = frames::other(n, self.settings.offset, self.info.frame_count) else {
             return Ok(current.clone());
         };
@@ -217,7 +228,7 @@ impl GpuFilter for Moved {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
         let current = inputs.get(0, n)?;
         let properties = current.properties();
-        frames::refuse_interlaced(NAME, properties)?;
+        frames::refuse_interlaced(self.name, properties)?;
         let Some(other) = frames::other(n, self.settings.offset, self.info.frame_count) else {
             return Ok(GpuWork::same(&current, properties.clone()));
         };

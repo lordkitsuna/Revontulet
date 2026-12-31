@@ -7,8 +7,10 @@ mod exact;
 mod fit;
 mod found;
 mod moved;
+mod path;
 mod settings;
 mod slopes;
+mod steady;
 
 pub use found::Camera;
 pub(crate) use found::find_camera;
@@ -17,3 +19,5 @@ pub use settings::CameraCompensateSettings;
 pub use settings::CameraEdges;
 pub use settings::CameraMoves;
 pub use settings::CameraSettings;
+pub use settings::SteadySettings;
+pub(crate) use steady::steady;

@@ -20,4 +20,5 @@ pub use gpu::check_gpu;
 pub use gpu::check_gpu_refuses;
 pub use painted::Position;
 pub use painted::painted_clip;
+pub use reference::render_all;
 pub use reference::render_frame;
