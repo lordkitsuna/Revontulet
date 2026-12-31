@@ -1026,7 +1026,7 @@ A750, and `below_grain` 1.4 and 11 ms.
 
 ## Small scripts
 
-These are in `crates/revontulet-scripts` too. Tests hold the masks and `fix_edge_lines` to what the
+These are in `crates/revontulet-scripts` too. Tests hold the masks, other than `scene_starts`, and `fix_edge_lines` to what the
 originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` and
 `dark_edge_mask` to two steps of 8-bit video, the others to one.
 
@@ -1039,6 +1039,7 @@ originals make in 8 bits or floats, inside the picture: `fading_subtitle_mask` a
 | `fading_subtitle_mask` | `hardsubmask_fades` of kagefunc | the same for any colour, and while they fade |
 | `descale_mask` | `mask_descale` of kagefunc | finds what was not enlarged with the rest |
 | `dark_edge_mask` | `retinex_edgemask` of kagefunc | edges, also in dark scenes |
+| `scene_starts` | `SCDetect` of VapourSynth | marks frames where a scene begins |
 | `detail_mask` | vs-jetpack | finds texture and edges |
 | `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
 
@@ -1052,6 +1053,11 @@ Differences on purpose:
   not to their end on the CPU. A larger filled area stays open in the middle.
 - `overlay` needs even sizes where U and V have half the columns or rows.
 - `least` of `fading_subtitle_mask` is in steps of 8-bit video: 5000 is 20 here.
+- `scene_starts` makes white and black frames in the format of the clip, where `SCDetect` writes
+  frame properties. `threshold` is in steps of 8-bit video: 0.1 is 25.5 here. RGB is refused, and
+  the original takes red for it. The first frame begins none, where the original marks it if the
+  second one begins a scene. For `_SceneChangeNext`, read `Read::clip(1).later(1)`. In the last frame
+  that is the frame itself, so leave it out with `Formula::frame().is_below(last)`.
 - `detail_mask` without `blur`, and `multi_detail_mask`, equal the originals from 4 samples inside the
   picture on (2026-12-31). With `blur` that is a few samples further, and in floats some spots differ
   where a sample is right at a threshold.

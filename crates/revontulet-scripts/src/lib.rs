@@ -17,12 +17,14 @@ mod based_aa;
 mod crossfade;
 mod dehalo;
 mod edge_lines;
+mod floats;
 mod guided_filter;
 mod levels;
 mod masks;
 mod overlay;
 mod qtgmc;
 mod remove_banding;
+mod scene_starts;
 mod scripts_ext;
 
 pub use based_aa::BasedAaSettings;

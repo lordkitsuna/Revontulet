@@ -6,13 +6,13 @@ use revontulet_api::ClipInfo;
 use revontulet_api::Error;
 use revontulet_api::PlaneSize;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 use revontulet_filters::Blur;
-use revontulet_filters::Conversion;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::Read;
+
+use crate::floats;
 
 const NAME: &str = "guided_filter";
 
@@ -116,9 +116,9 @@ pub(crate) fn guided_filter(clip: Clip, settings: &GuidedFilterSettings) -> Resu
             strength: settings.strength / 256.0,
             edges: settings.edges,
         };
-        let source = floats(clip.clone().plane(plane)?)?;
+        let source = floats::of(clip.clone().plane(plane)?)?;
         let guide = match &settings.guide {
-            Some(guide) => Some(floats(guide.clone().plane(plane)?)?),
+            Some(guide) => Some(floats::of(guide.clone().plane(plane)?)?),
             None => None,
         };
         let [slope, base] = fit(&source, guide.as_ref(), own)?;
@@ -136,17 +136,6 @@ fn usual_radius(size: PlaneSize) -> usize {
     let radius = ((width - 1280.0) / 160.0 + 12.0).max((height - 720.0) / 90.0 + 12.0);
     // `as` cuts off, after rounding.
     radius.round_ties_even().clamp(1.0, 255.0) as usize
-}
-
-/// The same numbers in floats, so black stays at 16 in limited range.
-fn floats(plane: Clip) -> Result<Clip> {
-    if plane.info().sample == SampleFormat::F32 {
-        return Ok(plane);
-    }
-    let mut conversion = Conversion::default();
-    conversion.sample = Some(SampleFormat::F32);
-    let format = plane.clone().convert(&conversion)?;
-    format.calculate([plane], &PlaneFormulas::all(Formula::clip(1)))
 }
 
 /// A sample of a picture, from about -0.5 to 0.5. Squares lose less there than from 0 to 1.
@@ -252,6 +241,7 @@ fn weighted_slope(
 mod tests {
     use revontulet_api::FrameShape;
     use revontulet_api::PlaneLayout;
+    use revontulet_api::SampleFormat;
 
     use super::*;
 

@@ -25,6 +25,7 @@ use crate::masks;
 use crate::overlay;
 use crate::qtgmc;
 use crate::remove_banding;
+use crate::scene_starts;
 
 /// Adds filters that are put together from others to [`Clip`].
 pub trait ScriptsExt: Sized {
@@ -154,7 +155,7 @@ pub trait ScriptsExt: Sized {
     ///
     /// # Errors
     /// If a setting is out of range, or the guide has another layout, size or length. When
-    /// rendering, if a frame is interlaced, or has whole numbers and does not state its range.
+    /// rendering, if a frame is interlaced.
     fn guided_filter(self, settings: &GuidedFilterSettings) -> Result<Clip>;
 
     /// Turns the steps of badly stored gradients into gradients, where
@@ -183,6 +184,18 @@ pub trait ScriptsExt: Sized {
     /// # Errors
     /// The same as for [`detail_mask`](Self::detail_mask).
     fn multi_detail_mask(self, threshold: f32) -> Result<Clip>;
+
+    /// Frames that are white in every plane where a scene begins, and black in every plane
+    /// elsewhere, for `merge` and formulas: `SCDetect`. A scene begins where the brightness differs
+    /// from the frame before by more than `threshold` on average, in steps of 8-bit video from 0 to
+    /// 255. 25.5 is usual. The first frame is black.
+    ///
+    /// Flashes and fast movement can count too.
+    /// [`MaskKind::OtherScene`](revontulet_motion::MaskKind::OtherScene) follows what moves.
+    ///
+    /// # Errors
+    /// If the clip is RGB or the threshold is out of range.
+    fn scene_starts(self, threshold: f32) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -256,5 +269,9 @@ impl ScriptsExt for Clip {
 
     fn multi_detail_mask(self, threshold: f32) -> Result<Clip> {
         masks::multi_detail_mask(self, threshold)
+    }
+
+    fn scene_starts(self, threshold: f32) -> Result<Clip> {
+        scene_starts::scene_starts(self, threshold)
     }
 }

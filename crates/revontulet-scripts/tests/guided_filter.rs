@@ -41,7 +41,12 @@ fn clip(
         .max_value()
         .map_or(1.0 / 255.0, |most| (f32::from(most) + 1.0) / 256.0);
     let mut properties = FrameProperties::default();
-    properties.colour.range = ColourRange::Limited;
+    properties.colour.range = if sample == SampleFormat::U16 {
+        ColourRange::Limited
+    } else {
+        // Most clips here do not state it, as it makes no difference.
+        ColourRange::Unspecified
+    };
     revontulet_testkit::painted_clip(info, properties, move |at| paint(at) * step)
 }
 
