@@ -6,7 +6,6 @@ use revontulet_api::Error;
 use revontulet_api::FieldOrder;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 use revontulet_fields::CombMetric;
 use revontulet_filters::Borders;
 use revontulet_filters::FiltersExt;
@@ -15,6 +14,7 @@ use revontulet_filters::PlaneFormulas;
 use revontulet_filters::Read;
 use revontulet_filters::ResizeKernel;
 
+use crate::comb_mask::Combs;
 use crate::floats;
 use crate::levels;
 
@@ -22,10 +22,6 @@ const NAME: &str = "combed_frames";
 
 /// The largest side of a block.
 const LARGEST_BLOCK: usize = 2048;
-
-/// More than differences of samples in floats are off, in steps of 8-bit video. Without it, one of
-/// exactly the threshold would count or not by chance.
-const ROUNDING: f32 = 1e-3;
 
 /// What [`combed_frames`](crate::ScriptsExt::combed_frames) takes for combs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,41 +131,14 @@ pub(crate) fn combed_frames(clip: Clip, settings: &CombedFramesSettings) -> Resu
 /// floats.
 fn combed(brightness: Clip, settings: &CombedFramesSettings) -> Result<Clip> {
     let height = brightness.info().height as f32;
-    let row = |down: i32| {
-        // Rows beyond the edges are mirrored.
-        let near = Formula::from(Read::clip(1).shifted(0, down));
-        let mirrored = Formula::from(Read::clip(1).shifted(0, -down));
-        let at = Formula::row() + down as f32;
-        let is_beyond = if down < 0 {
-            at.is_below(0.0)
-        } else {
-            at.is_above(height - 1.0)
-        };
-        is_beyond.choose(mirrored, near)
-    };
-    let rounding = if brightness.info().sample == SampleFormat::F32 {
-        ROUNDING
-    } else {
-        0.0
-    };
-    let threshold = settings.threshold + rounding;
-    let over = Formula::clip(1) - row(-1);
-    let under = Formula::clip(1) - row(1);
-    // Above 0 if the sample is brighter than both or darker than both, and then the smaller
-    // difference.
-    let nearer = over.min(&under).max(Formula::from(0.0) - over.max(&under));
-    let is_combed = match settings.metric {
-        CombMetric::Product => (over * under)
-            .is_above(threshold * threshold)
-            .choose(255.0, 0.0),
-        _ => {
-            let shape = row(-2) + row(2) + Formula::clip(1) * 4.0 - (row(-1) + row(1)) * 3.0;
-            let stands_out = shape.abs().is_above(threshold * 6.0).choose(255.0, 0.0);
-            nearer.is_above(threshold).choose(stands_out, 0.0)
-        }
+    let combs = Combs {
+        clip: 1,
+        threshold: settings.threshold,
+        metric: settings.metric,
+        sample: brightness.info().sample,
     };
     let format = floats::format_of(brightness.clone())?;
-    let combed = format.calculate([brightness], &PlaneFormulas::all(is_combed))?;
+    let combed = format.calculate([brightness], &PlaneFormulas::all(combs.white_or(255.0)))?;
 
     let near = |down| Formula::from(Read::clip(0).shifted(0, down));
     let all = near(-1).min(near(0)).min(near(1));

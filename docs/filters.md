@@ -50,6 +50,10 @@ Formulas are Rust values (decision 0021). This is how to write what `Expr` has:
 
 `Read::clip(0).later(1)` reads another frame, for which neither has a word.
 
+Some filters are one formula here. `AdaptiveBinarize(clip, blurred, c)` of vszip makes white where
+`clip` is darker than its blurred self by `c` or more:
+`(Formula::clip(1) - Formula::clip(0)).is_at_least(c).choose(255.0, 0.0)`.
+
 Differences:
 
 - Numbers go from 0 to 255 in every format, where `Expr` has those of the format itself. So
@@ -1318,10 +1322,10 @@ A750, and `below_grain` 1.4 and 11 ms.
 
 ## Small scripts
 
-These are in `crates/revontulet-scripts` too. Tests hold the masks, other than `scene_starts` and
-`combed_frames`, and `fix_edge_lines` to what the originals make in 8 bits, 16 bits or floats,
-inside the picture: `fading_subtitle_mask` and `dark_edge_mask` to two steps of 8-bit video, the
-others to one.
+These are in `crates/revontulet-scripts` too. Tests hold the masks, other than `scene_starts`,
+`combed_frames` and `comb_mask`, and `fix_edge_lines` to what the originals make in 8 bits, 16 bits
+or floats, inside the picture: `fading_subtitle_mask` and `dark_edge_mask` to two steps of 8-bit
+video, the others to one.
 
 | Script | After | Does |
 |---|---|---|
@@ -1334,6 +1338,7 @@ others to one.
 | `dark_edge_mask` | `retinex_edgemask` of kagefunc | edges, also in dark scenes |
 | `scene_starts` | `SCDetect` of VapourSynth | marks frames where a scene begins |
 | `combed_frames` | `IsCombed` of TDeintMod | marks frames that need deinterlacing |
+| `comb_mask` | `CombMask` and `CombMaskMT` of vszip | shows where a frame needs deinterlacing |
 | `detail_mask` | vs-jetpack | finds texture and edges |
 | `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
 | `ringing_mask` | vs-jetpack | finds the places next to edges where ringing is |
@@ -1369,6 +1374,18 @@ Differences on purpose:
   pictures with five sets of settings, and with samples and counts exactly at their limits. In
   floats a sample has to be 0.001 steps beyond the threshold. A step of 8-bit video is 256 steps in
   16 bits, and not 257. RGB is refused, and the original takes red for it. `chroma` is missing.
+- `comb_mask` marks the same samples as `CombMask` of vszip 25 (2026-12-31), on eight pictures with
+  four sets of settings. Differences:
+  - It takes every format, where the originals take 8 bits only.
+  - With `CombMetric::Product`, `threshold` is the square root of `cthresh`, so 12 stands for 144. It
+    is in steps of 8-bit video that way. If `cthresh` is no square, round the root up a little.
+  - `mthresh`, if it is 0, is `motion` at `None`.
+  - For `CombMaskMT`, `motion` is `None`, `widens` is off, and `threshold` and `white_from` are the
+    square roots of `thY1` and `thY2`. If those are equal, `white_from` is `None`.
+  - Combs are also widened into the last column, which the original leaves out.
+  - The first and the last row can be combed. `CombMaskMT` leaves them black.
+  - Greys are rounded, so they can be a step off those of `CombMaskMT`.
+  - In floats a sample has to be 0.001 steps beyond a limit, other than with `white_from`.
 - `remove_colour_noise` equals `CCD` of zsmooth 0.20.1 in floats away from the edges, in 4:4:4, 4:2:2
   and 4:2:0 (2026-12-31). `temporal_radius` is `frames`, `points` is `places`, and `ref` is `guide`.
   Differences:

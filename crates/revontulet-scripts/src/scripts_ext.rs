@@ -11,6 +11,7 @@ use revontulet_motion::Motion;
 use crate::BasedAaSettings;
 use crate::ColourNoiseSettings;
 use crate::ColoursOverTimeSettings;
+use crate::CombMaskSettings;
 use crate::CombedFramesSettings;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
@@ -33,6 +34,7 @@ use crate::along_motion;
 use crate::based_aa;
 use crate::colour_noise;
 use crate::colours_over_time;
+use crate::comb_mask;
 use crate::combed_frames;
 use crate::contrasharpen;
 use crate::crossfade;
@@ -284,6 +286,15 @@ pub trait ScriptsExt: Sized {
     /// # Errors
     /// If the clip is RGB or a setting is out of its range.
     fn combed_frames(self, settings: &CombedFramesSettings) -> Result<Clip>;
+
+    /// White where the rows belong to two moments, and black elsewhere, in each plane on its own.
+    /// With it, [`merge`](revontulet_filters::FiltersExt::merge) can take only the combed parts from
+    /// a deinterlaced clip. Fine horizontal lines can pass for combs. What the frames state about
+    /// their fields does not matter here, and is kept.
+    ///
+    /// # Errors
+    /// If a setting is out of its range.
+    fn comb_mask(self, settings: &CombMaskSettings) -> Result<Clip>;
 
     /// Removes noise from the colours alone, as old tapes and cameras have it: each colour becomes
     /// the mean of the ones like it at up to 24 places around it. The brightness of YUV stays, and
@@ -578,6 +589,10 @@ impl ScriptsExt for Clip {
 
     fn combed_frames(self, settings: &CombedFramesSettings) -> Result<Clip> {
         combed_frames::combed_frames(self, settings)
+    }
+
+    fn comb_mask(self, settings: &CombMaskSettings) -> Result<Clip> {
+        comb_mask::comb_mask(self, settings)
     }
 
     fn remove_colour_noise(self, settings: &ColourNoiseSettings) -> Result<Clip> {
