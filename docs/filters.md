@@ -104,7 +104,8 @@ Differences, on purpose:
 
 `plugins/smooth` rebuilds filters known from VapourSynth. Licences of what it
 follows: RemoveGrain (WTFPL), FluxSmooth (public domain), TemporalMedian (ISC),
-TTempSmooth (GPL-3.0-or-later), vszip (MIT), zsmooth (MIT). `bilateral` and `median` follow the textbook.
+TTempSmooth (GPL-3.0-or-later), vszip (MIT), Checkmate (MIT), zsmooth (MIT). `bilateral` and
+`median` follow the textbook.
 
 On 2026-12-29, on one frame of a pattern with noise in 8 bits:
 
@@ -117,6 +118,10 @@ On 2026-12-29, on one frame of a pattern with noise in 8 bits:
 - `interquartile_mean`, `smart_median`, `degrain_median` and `temporal_repair` (on 2026-12-31, in 8
   and 10 bits and floats, all modes): equal to zsmooth 0.20.1, but for rounding in whole numbers
   of `interquartile_mean`.
+- `remove_dot_crawl` (on 2026-12-31): equal to `Checkmate` of vszip but for its cutting numbers off.
+  With the defaults that makes the picture up to 1.4 steps darker, and with a large `fade` up to 3.
+  On a pattern with the dot crawl of NTSC, the mean error fell from 8.4 steps to 2.0. Of the dots
+  of PAL, about a quarter goes away.
 - `bilateral`: equal to its formula in double precision. FFmpeg's is a fast
   approximation and up to 9 steps away.
 
@@ -136,6 +141,9 @@ Differences from the originals, on purpose:
   number. The original takes 256 for `smart_median`. Settings for single planes are missing, but for
   `chroma_limit`.
 - `same_row = false` is `norow` of DegrainMedian.
+- `remove_dot_crawl` takes all formats, not only 8 bits. `threshold`, `fade` and `still_threshold`
+  are `thr`, `tmax` and `tthr2`. For a frame two away that does not exist, it takes the current one,
+  not the first or last one.
 - Mode 2 of `vertical_cleaner` also works on the two rows at the top and bottom.
 - In floats, TTempSmooth's thresholds are 1/256 for each step, here 1/255.
 - They look at most 6 frames to each side, because a shader reads 14 pictures.

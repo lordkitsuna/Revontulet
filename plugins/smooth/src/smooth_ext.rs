@@ -5,6 +5,7 @@ use revontulet_api::Result;
 
 use crate::ClenseFrames;
 use crate::DegrainMedianSettings;
+use crate::DotCrawlSettings;
 use crate::LimitChangeSettings;
 use crate::TemporalRepairMode;
 use crate::TemporalSmoothSettings;
@@ -12,6 +13,7 @@ use crate::average_frames;
 use crate::bilateral;
 use crate::clense;
 use crate::degrain_median;
+use crate::dot_crawl;
 use crate::flux_smooth;
 use crate::interquartile_mean;
 use crate::limit_change;
@@ -147,6 +149,19 @@ pub trait SmoothExt: Sized {
     /// do not say so.
     fn degrain_median(self, settings: &DegrainMedianSettings) -> Result<Clip>;
 
+    /// Removes dot crawl from NTSC video: the moving pattern of dots along the edges of colours that
+    /// analogue video leaves in the brightness. It mixes frames where the picture stands still, and
+    /// smooths a little where it moves. In PAL video, dots move another way, and most of them stay.
+    ///
+    /// Use it first. Dots have to change from bright to dark from each frame to the next, which
+    /// ends when frames are removed, as in undoing telecine, when fields are separated, and when
+    /// the size changes. Interlaced frames are fine. The first and the last frame keep half of the
+    /// dots, and the two outermost rows at the top and the bottom all.
+    ///
+    /// # Errors
+    /// If a setting is out of its range.
+    fn remove_dot_crawl(self, settings: &DotCrawlSettings) -> Result<Clip>;
+
     /// Brings back details of `reference` that stand still, where a filter made them move or
     /// removed them: give the filtered clip here and the original as `reference`. Each sample is held
     /// near the one of the reference, the closer the less that changes from frame to frame.
@@ -255,6 +270,10 @@ impl SmoothExt for Clip {
 
     fn degrain_median(self, settings: &DegrainMedianSettings) -> Result<Clip> {
         degrain_median::degrain_median(self, settings)
+    }
+
+    fn remove_dot_crawl(self, settings: &DotCrawlSettings) -> Result<Clip> {
+        dot_crawl::remove_dot_crawl(self, settings)
     }
 
     fn temporal_repair(self, reference: Clip, mode: TemporalRepairMode) -> Result<Clip> {

@@ -16,6 +16,7 @@ mod average_frames;
 mod bilateral;
 mod clense;
 mod degrain_median;
+mod dot_crawl;
 mod flux_smooth;
 mod interquartile_mean;
 mod limit_change;
@@ -35,6 +36,7 @@ mod vertical_cleaner;
 
 pub use clense::ClenseFrames;
 pub use degrain_median::DegrainMedianSettings;
+pub use dot_crawl::DotCrawlSettings;
 pub use limit_change::LimitChangeSettings;
 pub use smooth_ext::SmoothExt;
 pub use temporal_repair::TemporalRepairMode;
