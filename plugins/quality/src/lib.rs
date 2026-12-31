@@ -15,6 +15,8 @@
 //! ```
 //!
 //! Rendering a frame of it gives the score: `frame.rows::<f32>(0)` has one row with one number.
+//!
+//! `xpsnr` takes YUV or grey instead, and gives such a number for each plane.
 
 #![forbid(unsafe_code)]
 
@@ -25,6 +27,7 @@ mod passes;
 mod picture;
 mod quality_ext;
 mod ssimulacra2;
+mod xpsnr;
 
 pub use butteraugli::ButteraugliResult;
 pub use butteraugli::ButteraugliSettings;

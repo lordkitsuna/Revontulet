@@ -6,6 +6,7 @@ use revontulet_api::Result;
 use crate::ButteraugliSettings;
 use crate::butteraugli;
 use crate::ssimulacra2;
+use crate::xpsnr;
 
 /// Adds measures of quality to [`Clip`].
 pub trait QualityExt: Sized {
@@ -39,6 +40,23 @@ pub trait QualityExt: Sized {
     /// # Errors
     /// The same as for [`ssimulacra2`](Self::ssimulacra2), and if the brightness is out of range.
     fn butteraugli(self, original: Clip, settings: ButteraugliSettings) -> Result<Clip>;
+
+    /// Compares each frame with that of `original` by XPSNR, in dB: the more, the better, and
+    /// infinite if both are the same. It is the PSNR, but errors weigh less where the original has
+    /// many details or moves. Both clips have to be YUV or grey in whole numbers.
+    ///
+    /// Each frame of the result has one sample in each plane: the results of Y, U and V. For one
+    /// number, (6 Y + U + V) / 8 is common. For the mean of a clip, do not add up dB: take the mean
+    /// of `10^(-dB / 20)`, of which -20 times the logarithm to base 10 is the result.
+    ///
+    /// Frames before the first one count as black, so the first frame weighs errors less. With
+    /// 32 frames per second or more, two earlier frames count, for which `original` has to state its
+    /// frame rate.
+    ///
+    /// # Errors
+    /// If the clips are RGB or in floats, or differ in format, size or length. When rendering, if a
+    /// frame is interlaced.
+    fn xpsnr(self, original: Clip) -> Result<Clip>;
 }
 
 impl QualityExt for Clip {
@@ -48,5 +66,9 @@ impl QualityExt for Clip {
 
     fn butteraugli(self, original: Clip, settings: ButteraugliSettings) -> Result<Clip> {
         butteraugli::butteraugli(self, original, settings)
+    }
+
+    fn xpsnr(self, original: Clip) -> Result<Clip> {
+        xpsnr::xpsnr(self, original)
     }
 }

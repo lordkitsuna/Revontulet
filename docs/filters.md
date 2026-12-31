@@ -940,16 +940,23 @@ Differences on purpose:
 ## The quality plugin
 
 `plugins/quality` measures how much each frame differs from that of another clip, as eyes
-would judge it. The result is a clip with one grey float sample for each frame:
+would judge it. The result is a clip with one float sample for each frame, and for `xpsnr` one in
+each plane:
 
 | Filter | After | The same picture | Hardly visible | Worse |
 |---|---|---|---|---|
 | `ssimulacra2` | ssimulacra2 2.1 by Cloudinary | 100 | about 90 | less, also below 0 |
 | `butteraugli` | Butteraugli of libjxl 0.13 | 0 | below 1 | more |
+| `xpsnr` | FFmpeg's xpsnr (LGPL-2.1-or-later) | infinite | - | less |
 
 `butteraugli` can also give the largest difference of a frame, or all of them as a picture.
 
-Both want RGB in floats and linear light, which `convert` makes.
+The first two want RGB in floats and linear light, which `convert` makes. `xpsnr` wants YUV or grey
+in whole numbers.
+
+`xpsnr` is the PSNR in dB, but errors weigh less where the original has many details or moves. So it
+matters which clip is the original: `clip.xpsnr(original)`. In FFmpeg the original is the first
+input, and with both the wrong way round the result differs by some dB.
 
 Frames of six real 1080p clips, damaged in different ways, got these scores:
 
@@ -963,16 +970,27 @@ Frames of six real 1080p clips, damaged in different ways, got these scores:
 The original of SSIMULACRA2 loses digits where both pictures are nearly the same. Calculated
 with 64 bits, frames 2 and 4 get 74.229 and 67.983.
 
+For noise on three of the clips, `xpsnr` gave the means that FFmpeg 8.1 prints, in all four digits
+after the point. For the mean of a clip, FFmpeg does not add up dB, but the numbers
+`10^(-dB / 20)`.
+
 Differences from the originals:
 
-- They read files and take pictures without a stated colour space as sRGB. Here the clip has to
-  state its colours. Video in the curve of BT.709 is not sRGB, so its scores differ a little from
-  those of frames that were saved as pictures first.
+- `xpsnr` takes samples of 16 bits as they are. FFmpeg takes those from 32768 on for negative ones.
+- `xpsnr` takes the frame rate from the original, and FFmpeg from the other clip.
+- In pictures larger than 2048x1152 with an odd width, `xpsnr` differs by up to about 0.03 dB. FFmpeg
+  reads one sample beyond the edge there. With an odd height it crashes.
+- Pictures of less than about 2000 samples are too small for `xpsnr` to weigh, so they get the plain
+  PSNR. FFmpeg 8.1 crashes on them.
+- The two others read files and take pictures without a stated colour space as sRGB. Here the clip
+  has to state its colours. Video in the curve of BT.709 is not sRGB, so its scores differ a little
+  from those of frames that were saved as pictures first.
 - `brightness` is `intensity_target` of Butteraugli, and 80 as in its program.
 - Transparency is not looked at.
-- Pictures with less than 8 rows or columns and interlaced frames are refused.
-- The result of a frame is NaN if one of its samples is no number, infinite, or more than a
-  million times as bright as white.
+- Interlaced frames are refused. So are pictures with less than 8 rows or columns, but not by
+  `xpsnr`.
+- For the two others, the result of a frame is NaN if one of its samples is no number, infinite, or
+  more than a million times as bright as white.
 
 A render that makes one 1080p frame after the other needs up to 700 MB on the GPU for
 `ssimulacra2` and 800 MB for `butteraugli`. 4K takes four times that.

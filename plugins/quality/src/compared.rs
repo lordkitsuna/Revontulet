@@ -22,8 +22,28 @@ pub(crate) const LARGEST_SAMPLE: f32 = 1e6;
 /// The inputs in their order, by their names in messages.
 const INPUTS: [&str; 2] = ["clip", "original"];
 
-/// Fails if the filter `name` cannot compare the clips.
+/// Fails if the clips differ in format, size or length.
+pub(crate) fn check_alike(name: &'static str, clip: &Clip, original: &Clip) -> Result<()> {
+    let (info, original_info) = (clip.info(), original.info());
+    if (original_info.shape(), original_info.frame_count) == (info.shape(), info.frame_count) {
+        return Ok(());
+    }
+    Err(Error::InvalidArgument {
+        filter: name,
+        argument: INPUTS[1],
+        reason: format!(
+            "it has {} frames of {:?}, but the clip has {} of {:?}",
+            original_info.frame_count,
+            original_info.shape(),
+            info.frame_count,
+            info.shape()
+        ),
+    })
+}
+
+/// Fails if the filter `name` cannot compare the clips, which have to be RGB in linear light.
 pub(crate) fn check_clips(name: &'static str, clip: &Clip, original: &Clip) -> Result<()> {
+    check_alike(name, clip, original)?;
     let invalid = |argument, reason: String| {
         Err(Error::InvalidArgument {
             filter: name,
@@ -31,19 +51,7 @@ pub(crate) fn check_clips(name: &'static str, clip: &Clip, original: &Clip) -> R
             reason,
         })
     };
-    let (info, original_info) = (clip.info(), original.info());
-    if (original_info.shape(), original_info.frame_count) != (info.shape(), info.frame_count) {
-        return invalid(
-            INPUTS[1],
-            format!(
-                "it has {} frames of {:?}, but the clip has {} of {:?}",
-                original_info.frame_count,
-                original_info.shape(),
-                info.frame_count,
-                info.shape()
-            ),
-        );
-    }
+    let info = clip.info();
     if (info.sample, info.layout) != (SampleFormat::F32, PlaneLayout::Rgb) {
         return invalid(
             INPUTS[0],
@@ -65,10 +73,32 @@ pub(crate) fn check_clips(name: &'static str, clip: &Clip, original: &Clip) -> R
     Ok(())
 }
 
-/// Fails if a frame does not state what the measures need. `frames` are those of both inputs.
+/// Fails if a frame does not state what the measures in linear light need. `frames` are those of
+/// both inputs.
 pub(crate) fn check_frames(name: &'static str, frames: [&FrameProperties; 2]) -> Result<()> {
+    check_fields(name, frames)?;
+    refuse(name, frames, refusal)
+}
+
+/// Fails if a frame is interlaced.
+pub(crate) fn check_fields(name: &'static str, frames: [&FrameProperties; 2]) -> Result<()> {
+    refuse(name, frames, |properties| {
+        let is_interlaced = matches!(
+            properties.field_order,
+            FieldOrder::TopFirst | FieldOrder::BottomFirst
+        );
+        let reason = "it is interlaced, so its frames hold two moments: deinterlace it first";
+        is_interlaced.then(|| reason.to_owned())
+    })
+}
+
+fn refuse(
+    name: &'static str,
+    frames: [&FrameProperties; 2],
+    reason: impl Fn(&FrameProperties) -> Option<String>,
+) -> Result<()> {
     for (properties, argument) in frames.into_iter().zip(INPUTS) {
-        if let Some(reason) = refusal(properties) {
+        if let Some(reason) = reason(properties) {
             return Err(Error::InvalidArgument {
                 filter: name,
                 argument,
@@ -81,13 +111,7 @@ pub(crate) fn check_frames(name: &'static str, frames: [&FrameProperties; 2]) ->
 
 fn refusal(properties: &FrameProperties) -> Option<String> {
     let colour = &properties.colour;
-    let is_interlaced = matches!(
-        properties.field_order,
-        FieldOrder::TopFirst | FieldOrder::BottomFirst
-    );
-    if is_interlaced {
-        Some("it is interlaced, so its frames hold two moments: deinterlace it first".to_owned())
-    } else if colour.transfer != TransferFunction::Linear {
+    if colour.transfer != TransferFunction::Linear {
         Some(format!(
             "it has to be in linear light, but states {:?}: convert it first",
             colour.transfer
