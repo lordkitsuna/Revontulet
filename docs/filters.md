@@ -1538,6 +1538,7 @@ video, the others to one.
 | `fine_sharp` | vs-jetpack | sharpens fine detail more than edges, with weaker halos than usual |
 | `soothe` | vs-jetpack | makes a sharpened clip calmer, by comparing frames |
 | `darken_lines` | `fast_line_darken` of vs-jetpack | makes lines of drawings darker, and thinner if you like |
+| `deblock_qed` | vs-jetpack | removes the edges of 8x8 blocks, and what they left inside the blocks |
 | `in_linear_light` | `LinearLight` of vs-jetpack | uses any filter on values proportional to light |
 | `good_resize` | `good_resize` of soifunc | resizes with methods that suit each part |
 | `filter_along_motion` | `MCDenoise` of soifunc | lets any filter that looks at frames in a row follow motion |
@@ -1663,13 +1664,22 @@ Differences on purpose:
 - `soothe` finds other scenes by itself. The original needs frames that say where one begins. It was at
   most 0.08 of a step off too.
 - `darken_lines` equals the original in floats, away from the edges. The original lets strong
-  `thinning`, here from 6 on, make lines brighter than what is around them. Here it stops before. `strength` is 128 times less there, `thinning` 16 times,
-  and `most_contrast` is 255 divided by `protection` + 1. `brightest` is taken as it is, and the original
-  converts it from limited range for floats: 191 is 204 then.
+  `thinning`, here from 6 on, make lines brighter than what is around them. Here it stops before.
+  `strength` is 128 times less there, `thinning` 16 times, and `most_contrast` is 255 divided by
+  `protection` + 1. `brightest` is taken as it is, and the original converts it from limited range for
+  floats: 191 is 204 then.
 - `fine_sharp` and `soothe` change the brightness alone, or all of RGB, and not U and V.
 - For generated 1080p, `fine_sharp` takes 1.6 ms per frame on a Radeon RX 6800 XT and 8 ms on an Arc
   A750, with `soothe` after it 3.0 and 22 ms, and `darken_lines` 1.0 and 6.5 ms, or 1.3 and 7.5 ms with
   `thinning`.
+- `deblock_qed` equals vs-jetpack's on a blocky picture of 96x64 (2026-12-31): exactly in 8 bits, and
+  to 0.02 of a step in 16 bits and floats. `quant`, `alpha` and `beta` are `strength`,
+  `alpha_offset` and `beta_offset`, the first of each pair in `borders` and the second in `insides`.
+  `chroma_mode` is `colours`, which has no effect in RGB. Its `interlaced` is missing: separate the
+  fields first. So is `planes`: the brightness is always filtered. A sample at the border of a block
+  that is infinite or no number spoils the inside of that block too.
+  With generated 1080p, it takes 2.1 ms per frame on the Radeon and 6.3 ms on the Arc, and a single
+  `deblock` 1.1 and 2.7 ms.
 - `contrasharpen` and `contrasharpen_dehaloed` repeat the last sample at the edges of the picture, where
   the originals mirror it. Away from there, floats differ from them by less than 0.001 of a step.
   They change the brightness alone or all of RGB. Other limits (`mode`) and sharpeners (`sharp`)
@@ -1684,6 +1694,21 @@ Differences on purpose:
   is known for. The original searches by itself, with 2 frames to each side, and moves single
   samples with `Flow`, where this moves blocks.
 - `replace_repeated` leaves out `PlaneStatsDiff`, which the original writes into frames.
+
+This is what `deblock_qed` and plain `deblock` with its `borders` do to 10 real 1080p clips, compressed
+with MPEG-2 at 6 Mbit/s: 4 frames of each, on average (2026-12-31). `insides.strength` is always 2 more
+than `borders.strength`. The gain is small either way. Too much strength costs less detail with
+`deblock_qed`.
+
+| Filter, `strength` | SSIMULACRA2 (more is better) | Butteraugli (less is better) | XPSNR in dB (more is better) |
+|---|---|---|---|
+| none | 35.85 | 2.808 | 37.00 |
+| `deblock_qed`, 20 | 36.70 | 2.787 | 37.09 |
+| `deblock_qed`, 24 (the default) | 36.55 | 2.770 | 37.14 |
+| `deblock_qed`, 36 | 34.58 | 2.772 | 37.12 |
+| `deblock`, 20 | 36.64 | 2.785 | 37.12 |
+| `deblock`, 24 | 36.41 | 2.762 | 37.18 |
+| `deblock`, 36 | 33.08 | 2.782 | 37.07 |
 
 In four real 1080p clips, every fourth frame was made to repeat the one before. `replace_repeated`
 found all of them, and changed nothing in the clips as they were. This is how far the frames are from

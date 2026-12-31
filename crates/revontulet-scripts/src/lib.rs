@@ -22,6 +22,7 @@ mod combed_frames;
 mod contrasharpen;
 mod crossfade;
 mod darken_lines;
+mod deblock_qed;
 mod dehalo;
 mod edge_lines;
 mod fine_sharp;
@@ -49,6 +50,8 @@ pub use colours_over_time::Likeness;
 pub use comb_mask::CombMaskSettings;
 pub use combed_frames::CombedFramesSettings;
 pub use darken_lines::DarkenLinesSettings;
+pub use deblock_qed::DeblockQedSettings;
+pub use deblock_qed::DeblockedColours;
 pub use dehalo::DehaloAlphaSettings;
 pub use dehalo::DeringSettings;
 pub use dehalo::EdgeCleanerSettings;
@@ -81,5 +84,7 @@ pub use remove_banding::BandingMethod;
 pub use remove_banding::RemoveBandingSettings;
 /// For [`QtgmcSettings::interpolation`], and for [`BasedAaSettings`].
 pub use revontulet_doubling as doubling;
+/// For [`DeblockQedSettings`].
+pub use revontulet_edges::DeblockSettings;
 pub use scripts_ext::ScriptsExt;
 pub use soothe::SootheSettings;

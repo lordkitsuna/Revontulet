@@ -16,6 +16,7 @@ use crate::ColoursOverTimeSettings;
 use crate::CombMaskSettings;
 use crate::CombedFramesSettings;
 use crate::DarkenLinesSettings;
+use crate::DeblockQedSettings;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
 use crate::DetailMaskSettings;
@@ -44,6 +45,7 @@ use crate::combed_frames;
 use crate::contrasharpen;
 use crate::crossfade;
 use crate::darken_lines;
+use crate::deblock_qed;
 use crate::dehalo;
 use crate::edge_lines;
 use crate::fine_sharp;
@@ -467,6 +469,15 @@ pub trait ScriptsExt: Sized {
     /// When rendering, if a frame of this clip is interlaced.
     fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip>;
 
+    /// Removes the edges between blocks of 8x8 samples, as MPEG-2 and other old video has them, and
+    /// carries that on softly inside the blocks. Detail there stays, other than with a strong
+    /// `deblock`. Crop only by multiples of 8 before this, or 16 where U and V have half the size.
+    ///
+    /// # Errors
+    /// If a setting is out of its range. When rendering, if a frame is interlaced: separate its fields
+    /// first.
+    fn deblock_qed(self, settings: &DeblockQedSettings) -> Result<Clip>;
+
     /// Sharpens fine detail more than strong edges, and then takes back a part, so that halos stay
     /// weaker. Hard edges still get some. For clean pictures: noise gets sharper too. Only the brightness changes, or all of RGB.
     ///
@@ -726,6 +737,10 @@ impl ScriptsExt for Clip {
 
     fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip> {
         contrasharpen::contrasharpen_dehaloed(self, original, level)
+    }
+
+    fn deblock_qed(self, settings: &DeblockQedSettings) -> Result<Clip> {
+        deblock_qed::deblock_qed(self, settings)
     }
 
     fn fine_sharp(self, settings: &FineSharpSettings) -> Result<Clip> {
