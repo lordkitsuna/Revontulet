@@ -468,7 +468,7 @@ Differences from the original:
 - `shares` sets how much blocks count by how many frames away they are, for which the original
   has no setting. vs-jetpack expects a build that has one, `weights`.
 - `compensate` always moves blocks all the way, and has no `time`.
-- Other filters of MVTools are missing: `Finest`, `Flow` and those for Depan.
+- Other filters of MVTools are missing: `Finest`, `Flow` and `DepanStabilise`.
 
 `refine_motion` looks again for motion that is known already, as `Recalculate` does, but in its
 own way. The known vectors take the place of what the search finds in smaller pictures. Each
@@ -609,6 +609,31 @@ Differences from the original:
   makes a mask: white if the frame at `offset` is of another scene.
 - It takes all sample formats. The original repeats its last column and row where it has no
   blocks.
+
+`find_camera` finds how the camera moves, and `compensate_camera` shows another frame as the
+camera sees it now. They do what `DepanAnalyse`, `DepanEstimate` and `DepanCompensate` of MVTools
+do, but in an own way, and give other results: the licence of those is not clear enough to follow
+their code. `find_camera` works in two steps:
+
+1. Of the movements that two blocks give, it takes the one that most blocks agree with (random
+   sample consensus). Things that move otherwise are left out, if they are not most of the
+   picture. Flat areas have no say, as they look alike wherever the camera moves.
+2. It moves the picture that way and corrects the movement by what is still different, twice (the
+   method of Lucas and Kanade). Vectors alone are a quarter of a sample off if all blocks round the
+   same way, which would be seen as trembling.
+
+- A movement is a shift, a turn and a change of size. `CameraMoves::Shift` allows the shift alone.
+- If fewer than `share` of the blocks that are not flat agree, the movement is unknown. Then `compensate_camera`
+  shows the current frame. So it does at another scene, and before the first and after the last
+  frame.
+- Samples in between come from a cubic (Catmull and Rom), and beyond the edges the last sample
+  repeats, or the current frame is shown. The original shows black there, or mirrors the picture.
+- The camera's perspective and the different movement of near and far things are not followed.
+- If a large thing moves by less than two samples otherwise than the camera, the two can be taken
+  for one turn or change of size. `CameraMoves::Shift` avoids that.
+- With strong noise or fades, the search takes every frame for another scene. Then raise its
+  `scene_difference`, or set `scene_share` to 1.
+- Both fits run on the CPU, as they work with vectors and sums, and not with samples.
 
 ## Noise filters on real clips
 

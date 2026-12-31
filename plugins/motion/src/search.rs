@@ -88,7 +88,7 @@ pub(crate) fn refine_motion(
     settings: &RefineSettings,
 ) -> Result<Motion> {
     const NAME: &str = "refine_motion";
-    motion.check(&clip, NAME)?;
+    motion.check(&clip, NAME, "motion")?;
     search(NAME, clip, &settings.search(motion.frames()), Some(motion))
 }
 

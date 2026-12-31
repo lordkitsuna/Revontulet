@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 mod blocks;
+mod camera;
 mod frames;
 #[cfg(test)]
 mod joined;
@@ -28,6 +29,11 @@ mod moved;
 mod search;
 mod times;
 
+pub use camera::Camera;
+pub use camera::CameraCompensateSettings;
+pub use camera::CameraEdges;
+pub use camera::CameraMoves;
+pub use camera::CameraSettings;
 pub use motion::Motion;
 pub use motion_ext::MotionExt;
 pub use moved::BlurSettings;

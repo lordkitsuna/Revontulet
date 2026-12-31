@@ -48,7 +48,7 @@ pub(crate) fn interpolate(
     motion: &Motion,
     settings: &InterpolateSettings,
 ) -> Result<Clip> {
-    motion.check(&clip, NAME)?;
+    motion.check(&clip, NAME, "motion")?;
     let mut info = clip.info().clone();
     if info.layout == PlaneLayout::Rgb {
         return Err(Error::InvalidArgument {

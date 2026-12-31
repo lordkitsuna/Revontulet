@@ -10,7 +10,7 @@ pub(super) fn step(sample: SampleFormat) -> f32 {
         .map_or(1.0 / 255.0, |most| (f32::from(most) + 1.0) / 256.0)
 }
 
-pub(super) trait Number: Sample {
+pub(crate) trait Number: Sample {
     fn to_float(self) -> f32;
     /// Rounds, and stays from 0 to `most`.
     fn from_float(number: f32, most: f32) -> Self;

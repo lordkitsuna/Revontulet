@@ -121,7 +121,7 @@ struct Mask {
 
 pub(crate) fn motion_mask(clip: Clip, motion: &Motion, settings: &MaskSettings) -> Result<Clip> {
     settings.validate()?;
-    motion.check(&clip, NAME)?;
+    motion.check(&clip, NAME, "motion")?;
     let field = motion.field(settings.offset, NAME)?;
     let input = clip.info();
     let shape = FrameShape::new(input.sample, PlaneLayout::Grey, input.width, input.height);

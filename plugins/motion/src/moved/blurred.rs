@@ -113,7 +113,7 @@ struct PlaneBlur {
 
 pub(crate) fn motion_blur(clip: Clip, motion: &Motion, settings: &BlurSettings) -> Result<Clip> {
     settings.validate()?;
-    motion.check(&clip, NAME)?;
+    motion.check(&clip, NAME, "motion")?;
     let info = clip.info().clone();
     if info.layout == PlaneLayout::Rgb {
         return Err(Error::InvalidArgument {

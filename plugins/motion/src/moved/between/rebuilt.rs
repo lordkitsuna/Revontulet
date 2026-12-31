@@ -64,7 +64,7 @@ pub(crate) fn rebuild_frames(
     motion: &Motion,
     settings: &RebuildSettings,
 ) -> Result<Clip> {
-    motion.check(&clip, NAME)?;
+    motion.check(&clip, NAME, "motion")?;
     let info = clip.info().clone();
     if info.layout == PlaneLayout::Rgb {
         return Err(Error::InvalidArgument {

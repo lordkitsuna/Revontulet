@@ -33,13 +33,14 @@ use followed::Weighting;
 pub use mask::MaskKind;
 pub use mask::MaskSettings;
 pub(crate) use mask::motion_mask;
+pub(crate) use samples::Number;
 pub use settings::CompensateSettings;
 pub use settings::DegrainSettings;
 
 pub(crate) fn degrain(clip: Clip, motion: &Motion, settings: &DegrainSettings) -> Result<Clip> {
     const NAME: &str = "degrain";
     settings.validate(NAME)?;
-    motion.check(&clip, NAME)?;
+    motion.check(&clip, NAME, "motion")?;
     let weighting = Weighting::Mean {
         strength: settings.strength,
         shares: settings.shares,
@@ -63,7 +64,7 @@ pub(crate) fn compensate(
 ) -> Result<Clip> {
     const NAME: &str = "compensate";
     settings.validate(NAME)?;
-    motion.check(&clip, NAME)?;
+    motion.check(&clip, NAME, "motion")?;
     let field = motion.field(settings.offset, NAME)?;
     let weighting = Weighting::Replace(settings.most_difference);
     Ok(Followed::clip(

@@ -94,8 +94,14 @@ impl Motion {
         })
     }
 
-    /// Fails if `clip` is not like the one that was searched.
-    pub(crate) fn check(&self, clip: &Clip, filter: &'static str) -> Result<()> {
+    /// Fails if `clip` is not like the one that was searched. `argument` is what the motion came
+    /// as.
+    pub(crate) fn check(
+        &self,
+        clip: &Clip,
+        filter: &'static str,
+        argument: &'static str,
+    ) -> Result<()> {
         let info = clip.info();
         let is_alike = (info.width, info.height) == (self.width, self.height)
             && info.frame_count == self.frame_count;
@@ -104,7 +110,7 @@ impl Motion {
         }
         Err(Error::InvalidArgument {
             filter,
-            argument: "motion",
+            argument,
             reason: format!(
                 "it is of {} frames of {} by {}, but the clip has {} of {} by {}",
                 self.frame_count,

@@ -4,6 +4,9 @@ use revontulet_api::Clip;
 use revontulet_api::Result;
 
 use crate::BlurSettings;
+use crate::Camera;
+use crate::CameraCompensateSettings;
+use crate::CameraSettings;
 use crate::CompensateSettings;
 use crate::DegrainSettings;
 use crate::InterpolateSettings;
@@ -12,6 +15,7 @@ use crate::Motion;
 use crate::RebuildSettings;
 use crate::RefineSettings;
 use crate::SearchSettings;
+use crate::camera;
 use crate::moved;
 use crate::search;
 
@@ -100,6 +104,31 @@ pub trait MotionExt: Sized {
     /// If a setting is out of range, or `motion` is of a clip with another size or length or
     /// does not know the frame.
     fn motion_mask(self, motion: &Motion, settings: &MaskSettings) -> Result<Clip>;
+
+    /// Finds the movement of the camera: the one that most blocks of `motion` follow, made exact
+    /// with the brightness of this clip. Things that move otherwise are left out,
+    /// if they are not most of the picture. Flat areas do not count. Black bars with captions in
+    /// them never move, so crop them before the search. For the search, blocks of 16 without
+    /// overlap are enough, and with noise a larger `scene_difference` is needed.
+    ///
+    /// # Errors
+    /// If a setting is out of range, the clip is RGB, or `motion` is of a clip with another size
+    /// or length. When rendering, if frames are interlaced.
+    fn find_camera(self, motion: &Motion, settings: &CameraSettings) -> Result<Camera>;
+
+    /// Shows another frame as the camera sees it now: shifted, turned and enlarged so that what
+    /// stands still in the scene is where it is in the current frame.
+    /// [`find_camera`](Self::find_camera) finds that movement. Where it is not known, the current
+    /// frame is shown, as at another scene or if there is no such frame.
+    ///
+    /// # Errors
+    /// If `camera` is of a clip with another size or length or does not know the frame. When
+    /// rendering, if frames are interlaced.
+    fn compensate_camera(
+        self,
+        camera: &Camera,
+        settings: &CameraCompensateSettings,
+    ) -> Result<Clip>;
 }
 
 impl MotionExt for Clip {
@@ -133,5 +162,17 @@ impl MotionExt for Clip {
 
     fn motion_mask(self, motion: &Motion, settings: &MaskSettings) -> Result<Clip> {
         moved::motion_mask(self, motion, settings)
+    }
+
+    fn find_camera(self, motion: &Motion, settings: &CameraSettings) -> Result<Camera> {
+        camera::find_camera(&self, motion, settings)
+    }
+
+    fn compensate_camera(
+        self,
+        camera: &Camera,
+        settings: &CameraCompensateSettings,
+    ) -> Result<Clip> {
+        camera::compensate_camera(self, camera, settings)
     }
 }
