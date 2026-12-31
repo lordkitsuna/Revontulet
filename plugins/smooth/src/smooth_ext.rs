@@ -115,6 +115,16 @@ pub trait SmoothExt: Sized {
     /// If a setting is out of its range.
     fn temporal_smooth(self, settings: &TemporalSmoothSettings) -> Result<Clip>;
 
+    /// Like [`temporal_smooth`](Self::temporal_smooth), but `guide` tells which
+    /// samples stay alike. With a clip that had its noise removed by other means,
+    /// noise does not stop the mean, and things that move still do.
+    ///
+    /// # Errors
+    /// If a setting is out of its range, or `guide` has another format, size or
+    /// length. Also, when rendering, if it states other colours.
+    fn temporal_smooth_guided(self, guide: Clip, settings: &TemporalSmoothSettings)
+    -> Result<Clip>;
+
     /// The mean over several frames. `weights` go from the earliest to the
     /// latest, with the current frame in the middle, and need not add up to 1.
     ///
@@ -182,6 +192,14 @@ impl SmoothExt for Clip {
 
     fn temporal_smooth(self, settings: &TemporalSmoothSettings) -> Result<Clip> {
         temporal_smooth::temporal_smooth(self, settings)
+    }
+
+    fn temporal_smooth_guided(
+        self,
+        guide: Clip,
+        settings: &TemporalSmoothSettings,
+    ) -> Result<Clip> {
+        temporal_smooth::temporal_smooth_guided(self, guide, settings)
     }
 
     fn average_frames(self, weights: &[f32]) -> Result<Clip> {

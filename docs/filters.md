@@ -112,6 +112,8 @@ On 2026-12-29, on one frame of a pattern with noise in 8 bits:
 - `repair`: equal to the original's plain C++ code, except for modes 20 and 23.
   There that code and its SSE version disagree. `repair` does what the SSE
   version does, which nearly everyone has used.
+- `temporal_smooth`, with a guide and without (on 2026-12-31, in 8 and 16 bits): equal to zsmooth's
+  `TTempSmooth` without scene detection, but for rounding.
 - `bilateral`: equal to its formula in double precision. FFmpeg's is a fast
   approximation and up to 9 steps away.
 
@@ -123,7 +125,14 @@ Differences from the originals, on purpose:
 - Mode 2 of `vertical_cleaner` also works on the two rows at the top and bottom.
 - In floats, TTempSmooth's thresholds are 1/256 for each step, here 1/255.
 - They look at most 6 frames to each side, because a shader reads 14 pictures.
-- TTempSmooth's guide clip and scene detection are missing.
+- `temporal_smooth_guided` takes TTempSmooth's guide clip (`pfclip`). It looks at most 3 frames to
+  each side, as it reads two pictures for each.
+- TTempSmooth's scene detection (`scthresh`) and `fp=False` are missing. At another scene, samples
+  that differ by `threshold` or more stop the mean, as with anything that changes. The others
+  look nearly the same, but with a high threshold some of the other scene can show. With a guide,
+  that is about the guide's samples: it has to show the other scene too.
+- With a guide, a sample of the clip that is no number spreads to the frames around, as it is not
+  compared. The original does the same.
 
 `limit_change` follows `LimitFilter` of vszip. `dark_thr`, `bright_thr`, `elast` and `ref` are
 `darker`, `brighter`, `softness` and `measured_against`. Tests on 2026-12-30 hold it to results of the

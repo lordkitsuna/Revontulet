@@ -104,7 +104,9 @@ pub(crate) struct Parts {
     pub name: &'static str,
     /// What the clips after the first are called in errors.
     pub others: &'static [&'static str],
-    /// The first has to be [`SourceFrame::CURRENT`].
+    /// The first has to be [`SourceFrame::CURRENT`]. With a frame of another
+    /// clip, the first clip's frame at that place and the other's current one
+    /// have to be there too.
     pub sources: Vec<SourceFrame>,
     pub margin: Margin,
     pub rows: Rows,
@@ -221,24 +223,26 @@ impl PointFilter {
     }
 
     /// Whether a source can be used for the frame with the properties
-    /// `current`. The current frame takes its place otherwise.
+    /// `current`. The current frame of its clip takes its place otherwise.
+    /// `beside` are those of the first clip's frame with the same number.
     ///
     /// # Errors
-    /// If it is of another clip and has other colours, or is interlaced.
+    /// If it is of another clip and is interlaced, or has other colours than
+    /// the first clip there.
     fn is_usable(
         &self,
         source: SourceFrame,
         found: &FrameProperties,
+        beside: &FrameProperties,
         current: &FrameProperties,
     ) -> Result<bool> {
-        let is_usable = found.colour == current.colour;
         if source.input > 0 {
             self.check(source.input, found)?;
-            if !is_usable {
+            if found.colour != beside.colour {
                 return Err(self.invalid(source.input, "the two clips state different colours"));
             }
         }
-        Ok(is_usable)
+        Ok(found.colour == current.colour)
     }
 
     fn invalid(&self, input: usize, reason: &str) -> Error {
@@ -322,10 +326,16 @@ impl Filter for PointFilter {
         self.check(0, current.properties())?;
         let mut frames = Vec::with_capacity(self.sources.len());
         for &source in &self.sources {
-            let mut chosen = current;
+            let mut chosen = inputs.get(source.input, n)?;
             if let Some(number) = self.number(n, source) {
                 let found = inputs.get(source.input, number)?;
-                if self.is_usable(source, found.properties(), current.properties())? {
+                let beside = inputs.get(0, number)?;
+                if self.is_usable(
+                    source,
+                    found.properties(),
+                    beside.properties(),
+                    current.properties(),
+                )? {
                     chosen = found;
                 }
             }
@@ -358,13 +368,19 @@ impl GpuFilter for PointFilter {
             let mut chosen = None;
             if let Some(number) = self.number(n, source) {
                 let found = inputs.get(source.input, number)?;
-                if self.is_usable(source, found.properties(), current.properties())? {
+                let beside = inputs.get(0, number)?;
+                if self.is_usable(
+                    source,
+                    found.properties(),
+                    beside.properties(),
+                    current.properties(),
+                )? {
                     chosen = Some(found);
                 }
             }
             frames.push(match chosen {
                 Some(found) => found,
-                None => inputs.get(0, n)?,
+                None => inputs.get(source.input, n)?,
             });
         }
         let mut work = GpuWork::new(current.properties().clone());
