@@ -944,6 +944,36 @@ On a real 1080p clip it takes 121 ms per frame on a Radeon RX 6800 XT and 484 ms
 `eedi3` runs four times at twice the size. With an `enlargement` of 1.5 it takes 68 and 302 ms, and
 with 1 it takes 34 and 147 ms.
 
+## Smoothing with a guide
+
+`guided_filter` follows the function of that name in vs-jetpack (MIT). For each sample it finds the
+line that best turns the guide into the picture around it, and takes the sample from that. So edges of
+the guide stay, and gradients stay smooth. `guidance`, `thr` and `mode` are `guide`, `strength` and
+`edges`, whose `Contrast`, `Weighted` and `Gradient` are the original, weighted and gradient mode.
+
+Tests hold it to results of the original for five mixes of settings: no sample is off by more than
+0.02 steps of 8-bit video (2026-12-31). The original had `std.BoxBlur` for that. Differences on
+purpose:
+
+- Beyond the edges the last sample repeats. The original's own blur mirrors the picture.
+- It takes whole numbers too, and works in floats inside. The original needs floats.
+- Next to perfectly flat parts, the original smooths by what rounding leaves over, which differs with
+  the brightness. Here variances that small count as none, so pictures with flat parts differ.
+- U and V, or green and blue, are measured for themselves in `Weighted` and `Gradient`. The original
+  takes the average and minimum of the first plane for all.
+- `strength` always counts as in the original's limited range. Full range there makes it 256/220 times
+  as strong for brightness, and 256/225 times for colours.
+- Whole numbers keep their range inside, so limited range has less contrast than the same clip in
+  floats. The same `strength` then acts about 1.4 times as strong: `convert` to floats first for equal
+  results.
+- `radius` and `strength` count for all planes, and all are filtered. Working at a smaller size
+  (`down_ratio`) and a Gaussian blur (`use_gauss`) are missing.
+
+A float sample that is infinite or no number spoils those around it.
+
+On a real 1080p clip it takes 10 ms per frame on a Radeon RX 6800 XT and 60 ms on an Arc A750. With
+`Contrast` it takes 8 and 50 ms.
+
 ## Small scripts
 
 These are in `crates/revontulet-scripts` too. Tests hold the masks and `fix_edge_lines` to what the

@@ -10,6 +10,7 @@ use crate::DeringSettings;
 use crate::EdgeCleanerSettings;
 use crate::EdgeLinesSettings;
 use crate::FineDehaloSettings;
+use crate::GuidedFilterSettings;
 use crate::OverlaySettings;
 use crate::QtgmcSettings;
 use crate::YahrSettings;
@@ -17,6 +18,7 @@ use crate::based_aa;
 use crate::crossfade;
 use crate::dehalo;
 use crate::edge_lines;
+use crate::guided_filter;
 use crate::masks;
 use crate::overlay;
 use crate::qtgmc;
@@ -143,6 +145,14 @@ pub trait ScriptsExt: Sized {
     /// If the clip is RGB or `blur` is out of range. When rendering, if a frame of whole numbers
     /// does not state its colour range, or is interlaced.
     fn dark_edge_mask(self, blur: f32) -> Result<Clip>;
+
+    /// Smooths noise and banding but keeps edges, in every plane. Unlike a bilateral filter, it
+    /// does not turn soft edges into steps. A guide lends its edges to the result.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or the guide has another layout, size or length. When
+    /// rendering, if a frame is interlaced, or has whole numbers and does not state its range.
+    fn guided_filter(self, settings: &GuidedFilterSettings) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -200,5 +210,9 @@ impl ScriptsExt for Clip {
 
     fn dark_edge_mask(self, blur: f32) -> Result<Clip> {
         masks::dark_edge_mask(self, blur)
+    }
+
+    fn guided_filter(self, settings: &GuidedFilterSettings) -> Result<Clip> {
+        guided_filter::guided_filter(self, settings)
     }
 }
