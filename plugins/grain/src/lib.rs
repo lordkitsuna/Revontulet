@@ -18,6 +18,7 @@
 
 mod brightness;
 mod deband;
+mod film_grain;
 mod grain;
 mod grain_ext;
 mod grain_mask;
@@ -27,5 +28,6 @@ mod step_filter;
 
 pub use deband::DebandSamples;
 pub use deband::DebandSettings;
+pub use film_grain::FilmGrainSettings;
 pub use grain::GrainSettings;
 pub use grain_ext::GrainExt;

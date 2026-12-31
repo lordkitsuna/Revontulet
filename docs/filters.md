@@ -190,7 +190,7 @@ Differences from the originals, on purpose:
 ## The grain plugin
 
 `plugins/grain` has `add_grain`, with the settings of AddGrain; `deband`, after
-neo_f3kdb (GPL-2.0-or-later); and `grain_mask`, after adaptivegrain (MIT).
+neo_f3kdb (GPL-2.0-or-later); `grain_mask`, after adaptivegrain (MIT); and `film_grain`.
 
 On 2026-12-29:
 
@@ -210,6 +210,43 @@ Differences from the originals, on purpose:
 - `deband` adds no grain, keeps the bit depth, and always dithers with the ordered
   pattern. Sample modes 5 to 7 and `keep_tv_range` are missing.
 - `grain_mask` measures the mean of the frame itself.
+
+`film_grain` draws the picture anew from grains, by the model of the paper "A Stochastic Film Grain
+Model for Resolution-Independent Rendering" (Newson, Delon and Galerne, 2017), as `FGrain` of vszip
+and vs-fgrain-cuda do. The algorithm is another one. Tests hold it to what the model predicts,
+worked out on its own: for five pairs of radius and blur, at three brightnesses each, the mean is
+right and the strength of the grain within 10 % (2026-12-31). What differs from the paper:
+
+- Points on a regular grid are looked at, and not random ones. The blur comes after that, over squares
+  of half a sample. So there is less noise that does not come from the grains.
+- All grains have the same radius. In the paper it can vary (`grain_radius_std`).
+- White counts as 99.96 % covered, as it would need endlessly many grains. The rest shows with large
+  grains and little blur: at `radius` 1 and `blur` 0.3, one of 250 samples in plain white is darker
+  than 98 %, and some are nearly black.
+- 4096 brightnesses are told apart. Floats below 0 count as black, as does what is no number, and
+  those above 1 as white.
+- In places brighter than 85 % the grain is stronger than the model says if `radius` is below about
+  0.4: 10 % at 97 % brightness. There is little grain there.
+- Brightness is taken as it is stored, and not as light.
+
+| 1080p, 8-bit 4:2:0, ms per frame | Radeon RX 6800 XT | Arc A750 |
+|---|---|---|
+| no filter | 1.1 | 2.4 |
+| `add_grain` | 0.9 | 2.5 |
+| `film_grain`, `radius` 0.05 | 57 | 68 |
+| `film_grain`, `radius` 0.1 | 20 | 25 |
+| `film_grain`, `radius` 0.3 | 6.2 | 9.6 |
+| `film_grain`, `radius` 1 | 3.8 | 7.6 |
+
+Grains reach beyond the sample whose brightness made them, as in the paper. So fine dark detail
+between bright samples gets brighter: a checkerboard of black and white samples, with a mean of 0.5,
+has one of 0.62 after `film_grain` with its defaults, and of 0.98 at `radius` 1.
+
+On the CPU it is slow: 1080p takes some seconds for each frame. A 4K frame needs about 130 MB of
+working memory on the GPU.
+
+The grain is strongest in the middle greys. Its strength grows with `radius` and falls with `blur`:
+about in step with both, as long as the grains are much smaller than the blur.
 
 ## The edges plugin
 
