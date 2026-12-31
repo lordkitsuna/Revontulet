@@ -196,7 +196,9 @@ On 2026-12-29:
 
 - `deband`, with the random distances it uses given to neo_f3kdb's plain C++ code:
   equal in sample modes 1 to 4, with both kinds of comparison, in 8 and 10 bits,
-  on a pattern with noise.
+  on a pattern with noise. So is `detail` without `is_gradual`, mode 5, on a frame of film with
+  banding (2026-12-31). For modes 6 and 7 at most 0.6 % of the samples differed there, by one step:
+  the original takes a rough shortcut for the curve on which it fades out.
 - `grain_mask`: its curve matches numbers from the original's own test.
 
 Differences from the originals, on purpose:
@@ -208,8 +210,31 @@ Differences from the originals, on purpose:
 - `add_grain` can make grain depend on brightness itself, so `grain_mask` is only
   for looking at.
 - `deband` adds no grain, keeps the bit depth, and always dithers with the ordered
-  pattern. Sample modes 5 to 7 and `keep_tv_range` are missing.
+  pattern. `keep_tv_range` is missing.
+- Modes 5 to 7 are `detail`, which works with all four ways to pick samples. With `Cross` it is
+  as in the original. Its limits count in thresholds of the plane, for all planes alike. Mode 5
+  can boost slopes too.
 - `grain_mask` measures the mean of the frame itself.
+
+`detail` keeps `deband` away from what is not banding. On 2026-12-31 it was tried on a made gradient
+in 8 bits, and on the brightness of one frame each from the ten pieces of film that the motion
+plugin was measured on. Banding is the root mean square of the difference from the true gradient, in
+steps, for means over 9 by 9 samples. The film has little banding, so there less change is better:
+
+| 8 bits | Banding left | Change to film | Samples changed |
+|---|---|---|---|
+| Before | 0.151 | | |
+| `Square`, threshold 1 (the default) | 0.031 | 0.24 | 5.6 % |
+| `Cross`, threshold 1 | 0.036 | 0.21 | 4.6 % |
+| `Cross` with `detail`, threshold 1 | 0.151 | 0 | 0 |
+| The same with `slopes` | 0.036 | 0.07 | 0.5 % |
+| `Cross`, threshold 2 | 0.036 | 0.44 | 17.9 % |
+| `Cross` with `detail`, threshold 2 | 0.036 | 0.09 | 0.8 % |
+| The same with `slopes` | 0.036 | 0.13 | 1.6 % |
+
+In 8 bits a threshold of 1 with `detail` does nothing without `slopes`, as a step of banding is 1 and
+a difference has to be smaller. `is_gradual` made no difference in this table. At 1080p `detail`
+costs no more than `deband` alone, and `slopes` 1 ms more on an Arc A750.
 
 `film_grain` draws the picture anew from grains, by the model of the paper "A Stochastic Film Grain
 Model for Resolution-Independent Rendering" (Newson, Delon and Galerne, 2017), as `FGrain` of vszip

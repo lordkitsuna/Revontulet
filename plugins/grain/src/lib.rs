@@ -26,8 +26,10 @@ mod near;
 mod random;
 mod step_filter;
 
+pub use deband::DebandDetail;
 pub use deband::DebandSamples;
 pub use deband::DebandSettings;
+pub use deband::DebandSlopes;
 pub use film_grain::FilmGrainSettings;
 pub use grain::GrainSettings;
 pub use grain_ext::GrainExt;
