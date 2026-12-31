@@ -23,6 +23,7 @@ use crate::DetailMaskSettings;
 use crate::EdgeCleanerSettings;
 use crate::EdgeLinesSettings;
 use crate::FadeStrength;
+use crate::FieldLeftoversSettings;
 use crate::FineDehalo2Settings;
 use crate::FineDehaloSettings;
 use crate::FineSharpSettings;
@@ -51,6 +52,7 @@ use crate::deblock_qed;
 use crate::dehalo;
 use crate::edge_lines;
 use crate::fades;
+use crate::field_leftovers;
 use crate::fine_sharp;
 use crate::guided_filter;
 use crate::linear_light;
@@ -498,6 +500,16 @@ pub trait ScriptsExt: Sized {
     /// If a part of `colour` is not from 0 to 255.
     fn even_out_fades(self, colour: [f32; 3], strength: FadeStrength) -> Result<Clip>;
 
+    /// Removes combs that compression made: where video was telecined before it was compressed, as on
+    /// many DVDs, coarse steps of one field show in the other, even after the frames are put
+    /// together again. Each field is held to what the other one shows. Known as mpeg2stinx. It takes
+    /// a while, as it runs `nnedi3` twice.
+    ///
+    /// # Errors
+    /// If a setting is out of its range, or the height is odd, or no multiple of 4 in 4:2:0. When
+    /// rendering, if a frame is interlaced: undo the telecine first.
+    fn remove_field_leftovers(self, settings: &FieldLeftoversSettings) -> Result<Clip>;
+
     /// Removes what is left of combing after deinterlacing or putting frames together again, and
     /// brings back some of the detail that this costs. All of the picture gets softer from row to row,
     /// so use it only where there is combing.
@@ -773,6 +785,10 @@ impl ScriptsExt for Clip {
 
     fn even_out_fades(self, colour: [f32; 3], strength: FadeStrength) -> Result<Clip> {
         fades::even_out_fades(self, colour, strength)
+    }
+
+    fn remove_field_leftovers(self, settings: &FieldLeftoversSettings) -> Result<Clip> {
+        field_leftovers::remove_field_leftovers(self, settings)
     }
 
     fn vinverse(self, settings: &VinverseSettings) -> Result<Clip> {

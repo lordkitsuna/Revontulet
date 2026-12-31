@@ -4,11 +4,11 @@
 use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Result;
-use revontulet_filters::Condition;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 
+use crate::field_rows;
 use crate::floats;
 
 /// A field whose average is this close to the colour, in steps of 8-bit video, has reached it. In floats
@@ -63,15 +63,10 @@ impl Rows {
     fn distance(self, colour: f32) -> Formula {
         let distance = (Formula::clip(1) - colour).abs();
         match self {
-            Self::Upper => is_lower().choose(0.0, distance),
-            Self::Lower => is_lower().choose(distance, 0.0),
+            Self::Upper => field_rows::is_lower().choose(0.0, distance),
+            Self::Lower => field_rows::is_lower().choose(distance, 0.0),
         }
     }
-}
-
-fn is_lower() -> Condition {
-    let half = Formula::row() / 2.0;
-    (&half - half.floor()).is_above(0.25)
 }
 
 /// Clips 1 and 2 have the average distances from the colour in the upper and lower rows, with 0 for
@@ -86,7 +81,7 @@ fn evened(colour: f32, strength: FadeStrength) -> Formula {
         FadeStrength::Average => (&upper + &lower) / 2.0,
         FadeStrength::Nearer => upper.min(&lower),
     };
-    let own = is_lower().choose(lower, upper);
+    let own = field_rows::is_lower().choose(lower, upper);
     let sample = Formula::clip(0);
     let changed = (&sample - colour) * wanted / &own + colour;
     // A field that has reached the colour stays, and so does a plane of one row.

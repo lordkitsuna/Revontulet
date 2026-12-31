@@ -1540,6 +1540,7 @@ video, the others to one.
 | `darken_lines` | `fast_line_darken` of vs-jetpack | makes lines of drawings darker, and thinner if you like |
 | `deblock_qed` | vs-jetpack | removes the edges of 8x8 blocks, and what they left inside the blocks |
 | `vinverse` | vs-jetpack | removes what is left of combing |
+| `remove_field_leftovers` | `mpeg2stinx` of vs-jetpack | removes combs that compressing telecined video made |
 | `even_out_fades` | `FixInterlacedFades` of vs-jetpack | repairs fades in which every second row is brighter |
 | `in_linear_light` | `LinearLight` of vs-jetpack | uses any filter on values proportional to light |
 | `good_resize` | `good_resize` of soifunc | resizes with methods that suit each part |
@@ -1693,6 +1694,13 @@ Differences on purpose:
   `AVERAGE` is `Average` and `MATCH` is `Nearer`. `colour` is 255 times `color`, plus 128 for U and V.
   A whole picture as the colour of the fade is missing, and so is `planes`. A sample that is infinite
   or no number spoils its whole frame.
+- `remove_field_leftovers` equals vs-jetpack's `mpeg2stinx` to 0.001 of a step in floats, away from the
+  edges of the picture, but only after a fault there is repaired (3.0.0, 2026-12-31): `BWDIF` drops a
+  clip given as `edeint`, so what `nnedi3` made is not used. `compares_frames` is `mask`. Other
+  interpolators cannot be chosen, and there is one `radius` for both directions, up to 3. Whole
+  numbers are rounded once, at the end. A sample that is infinite or no number changes others up to
+  9 rows and columns away. With generated 1080p, it takes 77 ms per frame on the Radeon and 280 ms on
+  the Arc, as `nnedi3` runs twice.
 - With generated 1080p, `vinverse` takes 0.9 ms per frame on the Radeon and 3.6 ms on the Arc, and
   `even_out_fades` 1.3 and 4.6 ms.
 - `contrasharpen` and `contrasharpen_dehaloed` repeat the last sample at the edges of the picture, where
