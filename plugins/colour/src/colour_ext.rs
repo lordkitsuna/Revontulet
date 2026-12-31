@@ -4,10 +4,12 @@ use revontulet_api::Clip;
 use revontulet_api::Result;
 
 use crate::ClaheSettings;
+use crate::HdrToSdrSettings;
 use crate::RetinexSettings;
 use crate::ToneCurve;
 use crate::TweakSettings;
 use crate::clahe;
+use crate::hdr;
 use crate::retinex;
 use crate::tone_map;
 use crate::tweak;
@@ -43,6 +45,17 @@ pub trait ColourExt: Sized {
     /// rendering, it refuses frames that state another transfer function or none.
     fn tone_map(self, curve: &ToneCurve, exposure: f32) -> Result<Clip>;
 
+    /// Makes ordinary video of HDR: a picture for screens of BT.709, whose white is as bright as that
+    /// of the HDR. The brightness of each scene is fitted into the range of the screen, and colours
+    /// that it cannot show move to near ones of about the same hue. Takes RGB in floats with the
+    /// primaries of BT.2020 and PQ or HLG, which is what `convert` makes of HDR video, and gives RGB
+    /// in floats, which `convert` turns into YUV. `docs/filters.md` shows all three steps.
+    ///
+    /// # Errors
+    /// If a setting is out of its range, or the clip has another format. When rendering, it refuses
+    /// frames that do not state those primaries and one of those curves.
+    fn hdr_to_sdr(self, settings: &HdrToSdrSettings) -> Result<Clip>;
+
     /// Brings out what hides in the dark: each place is compared with its
     /// surroundings of several sizes. Works on the brightness alone, and moves
     /// colours along. Every frame is stretched to the full range by itself, so
@@ -74,6 +87,10 @@ impl ColourExt for Clip {
 
     fn tone_map(self, curve: &ToneCurve, exposure: f32) -> Result<Clip> {
         tone_map::tone_map(self, curve, exposure)
+    }
+
+    fn hdr_to_sdr(self, settings: &HdrToSdrSettings) -> Result<Clip> {
+        hdr::hdr_to_sdr(self, settings)
     }
 
     fn retinex(self, settings: &RetinexSettings) -> Result<Clip> {

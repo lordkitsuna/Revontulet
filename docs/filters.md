@@ -335,8 +335,30 @@ Differences from the original, on purpose:
 ## The colour plugin
 
 `plugins/colour` has `tweak`, after adjust (WTFPL), `tone_map`, after tonemap
-(GPL-2.0-or-later), `retinex` and `retinex_rgb`, after MSRCP and MSRCR of
-Retinex (GPL-3.0-or-later), and `clahe`, after CLAHE of vszip (MIT).
+(GPL-2.0-or-later), `hdr_to_sdr`, after libplacebo (LGPL-2.1-or-later), `retinex`
+and `retinex_rgb`, after MSRCP and MSRCR of Retinex (GPL-3.0-or-later), and `clahe`,
+after CLAHE of vszip (MIT).
+
+`hdr_to_sdr` is the one to take for making ordinary video of HDR: it follows the
+brightness of each scene and keeps the hue of bright places. `convert` goes before it,
+to RGB in floats with the curve as it is, and after it, to YUV. `tone_map` is simpler:
+one curve for the whole clip, and for red, green and blue apart.
+
+```rust
+let mut to_rgb = Conversion::default();
+to_rgb.sample = Some(SampleFormat::F32);
+to_rgb.layout = Some(PlaneLayout::Rgb);
+let mut to_yuv = Conversion::default();
+to_yuv.sample = Some(SampleFormat::U8);
+to_yuv.layout = Some(PlaneLayout::Yuv420);
+to_yuv.colour.matrix = MatrixCoefficients::Bt709;
+to_yuv.colour.range = ColourRange::Limited;
+to_yuv.colour.chroma_location = ChromaLocation::Left;
+let sdr = hdr
+    .convert(&to_rgb)?
+    .hdr_to_sdr(&HdrToSdrSettings::default())?
+    .convert(&to_yuv)?;
+```
 
 - `tweak` and `tone_map` follow the originals' formulas, apart from what is listed
   below. Tests hold their numbers.
@@ -350,15 +372,30 @@ Retinex (GPL-3.0-or-later), and `clahe`, after CLAHE of vszip (MIT).
   at most 1 step apart with the defaults, and at most 3 with tiles of 100x102: the original spreads
   what it cuts off unevenly, which matters for small tiles.
 
+- `hdr_to_sdr` follows version 7.360.1 of libplacebo, with its `spline` curve and its `perceptual`
+  mapping, and was compared with 7.349 on 2026-12-31, on patterns of 512x512 with peaks from 60 to
+  10000 candela per square metre. They are 0.02 to 0.1 steps of 8-bit video apart on average, and up
+  to 5 where one of the three colours is nearly black. A scene with a peak below 203 is about 1 step
+  darker, as 7.360.1 changed that; with the older limit it was 0.05 apart too.
+  HLG is shown as on a screen of 1000 candela per square metre, and was 0.04 apart.
+  On five clips of real film they were 0.3 to 0.9 apart, and up to 7 in the mean where a scene slowly
+  got darker, as they average over time in another way.
+
 Differences from the originals, on purpose:
 
 - Frames in integers have to state their colour range.
+- `hdr_to_sdr` averages the brightness over a fixed number of frames before, not over all that came
+  before, so a frame is the same wherever a script starts. A frame of another scene ends that
+  average, and black bars do not make it more careful about that. As in the original, bars do
+  count for the mean in HLG, whose black is as bright as that of the screen. The peak is the brightest sample, while ffmpeg's filter leaves out the brightest 0.005 %.
+  Which colours a video uses is a setting, and is not read from its metadata. The other curves and
+  mappings, `contrast_recovery`, Dolby Vision, and going from ordinary video to HDR are missing.
 - `tweak` measures contrast from the black of that range, and holds samples to it.
   The original does so for limited range alone, and measures from 0 if `coring` is
   off. `brightness` is in steps of 8-bit video in every format, floats too.
 - `tone_map` turns negative light into 0 and holds the result to 1. It also reads PQ,
   since `convert` does not go from HDR to linear light (decision 0014). HLG is
-  missing.
+  missing there, but `hdr_to_sdr` takes it.
 - `retinex` keeps frames of one colour as they are. The original turns black of
   limited range into grey. It always looks for the ends in 4096 bins, and takes
   floats too.
@@ -368,8 +405,6 @@ Differences from the originals, on purpose:
   original counts as many as the format has, which was up to 11 steps of 8-bit video apart with
   large tiles, and 27 with a limit of 2. When a frame of one colour slowly gets brighter in more
   than 8 bits, the result goes back by a few steps now and then.
-- The tone mapping of vs-placebo, which follows each scene and the metadata, is
-  missing.
 
 ## The fields plugin
 
@@ -1716,6 +1751,12 @@ And with the sharpening plugin:
 | `contrast_adaptive_sharpen(0.5)` | 4.3 | 3.3 |
 | `warp_sharp`, chroma with its own edges | 55 | 3.4 |
 | the same with three narrow blurs | 39 | 3.4 |
+
+`hdr_to_sdr` with `convert` before and after it, from 10 bits to 8, took 2.7 ms for a frame of 1080p
+and 9.6 ms for one of 2160p on a Radeon RX 6800 XT, and 8 and 21 ms on an Arc A750.
+Without a GPU it is slow: about 1 s for a frame of 1080p and each thread.
+Starting in the middle of a clip took up to 3 GB of GPU memory in 2160p with 24 threads, whether it
+looked at 24 or 120 frames before, and 2.2 GB with 4 threads.
 
 And with the grain plugin:
 

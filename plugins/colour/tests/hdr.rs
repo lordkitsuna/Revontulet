@@ -1,0 +1,327 @@
+//! `hdr_to_sdr` against what libplacebo 7.349 makes, and what else it has to do.
+
+use revontulet_api::Clip;
+use revontulet_api::ClipInfo;
+use revontulet_api::ColourPrimaries;
+use revontulet_api::ContentLight;
+use revontulet_api::FrameProperties;
+use revontulet_api::FrameShape;
+use revontulet_api::MasteringDisplay;
+use revontulet_api::PlaneLayout;
+use revontulet_api::SampleFormat;
+use revontulet_api::TransferFunction;
+use revontulet_colour::ColourExt;
+use revontulet_colour::HdrBrightness;
+use revontulet_colour::HdrGamut;
+use revontulet_colour::HdrToSdrSettings;
+use revontulet_testkit::Position;
+
+const WIDTH: usize = 64;
+const HEIGHT: usize = 48;
+const COUNT: usize = 3 * WIDTH * HEIGHT;
+
+/// All hues with four saturations, darker and brighter, as red, green and blue in 16 bits.
+const SOURCE: &[u8] = include_bytes!("data/hdr.u16");
+/// One picture for each of `CASES`, in 8 bits.
+const MADE: &[u8] = include_bytes!("data/hdr_to_sdr.u8");
+
+const CASES: [(TransferFunction, HdrBrightness, f32); 4] = [
+    (TransferFunction::Pq, HdrBrightness::measured(0), 0.5),
+    (TransferFunction::Pq, HdrBrightness::fixed(10_000.0), 0.5),
+    (TransferFunction::Pq, HdrBrightness::measured(0), 1.2),
+    (TransferFunction::Hlg, HdrBrightness::fixed(1000.0), 0.5),
+];
+
+fn stated(transfer: TransferFunction) -> FrameProperties {
+    let mut properties = FrameProperties::default();
+    properties.colour.primaries = ColourPrimaries::Bt2020;
+    properties.colour.transfer = transfer;
+    properties.content_light = Some(ContentLight::new(1000, 400));
+    properties.mastering_display = Some(MasteringDisplay::default());
+    properties
+}
+
+fn painted(
+    [width, height]: [usize; 2],
+    frames: usize,
+    properties: FrameProperties,
+    paint: impl Fn(Position) -> f32 + Send + Sync + 'static,
+) -> Clip {
+    let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Rgb, width, height);
+    let info = ClipInfo::try_new(shape, frames).expect("a valid clip");
+    revontulet_testkit::painted_clip(info, properties, paint)
+}
+
+fn source_sample(at: Position) -> f32 {
+    let place = 2 * ((at.plane * HEIGHT + at.y) * WIDTH + at.x);
+    f32::from(u16::from_le_bytes([SOURCE[place], SOURCE[place + 1]])) / 65535.0
+}
+
+fn settings(brightness: HdrBrightness) -> HdrToSdrSettings {
+    let mut settings = HdrToSdrSettings::default();
+    settings.brightness = brightness;
+    settings
+}
+
+/// All samples of a frame in steps of 8-bit video.
+fn steps(clip: &Clip, n: usize) -> Vec<f32> {
+    let frame = revontulet_testkit::render_frame(clip, n).expect("it renders");
+    let mut samples = Vec::new();
+    for plane in 0..3 {
+        let rows = frame.rows::<f32>(plane).expect("floats");
+        samples.extend(rows.flatten().map(|sample| sample * 255.0));
+    }
+    samples
+}
+
+#[test]
+fn pictures_are_those_of_the_original() {
+    for (number, (transfer, brightness, contrast)) in CASES.into_iter().enumerate() {
+        let mut settings = settings(brightness);
+        settings.contrast = contrast;
+        settings.gamut = HdrGamut::Bt2020;
+        let clip = painted([WIDTH, HEIGHT], 1, stated(transfer), source_sample);
+        let made = clip.hdr_to_sdr(&settings).expect("valid settings");
+        // In pure colours, the rounding of floats is much of what is left in the darkest plane.
+        revontulet_testkit::check_gpu(&made, 0.005);
+        let made = steps(&made, 0);
+        let expected = &MADE[number * COUNT..][..COUNT];
+        let mut differences = Vec::with_capacity(COUNT);
+        for (made, expected) in made.iter().zip(expected) {
+            differences.push((made - f32::from(*expected)).abs());
+        }
+        differences.sort_by(f32::total_cmp);
+        let mean = differences.iter().sum::<f32>() / COUNT as f32;
+        let (most, highest) = (differences[COUNT * 99 / 100], differences[COUNT - 1]);
+        // Rounding the original to 8 bits alone makes the mean 0.25.
+        assert!(mean < 0.35, "{number}: {mean}");
+        assert!(most < 1.5, "{number}: {most}");
+        assert!(highest < 5.0, "{number}: {highest}");
+    }
+}
+
+#[test]
+fn frames_say_that_they_are_ordinary_video() {
+    let clip = painted([8, 8], 1, stated(TransferFunction::Pq), |_| 0.4);
+    let made = clip.hdr_to_sdr(&HdrToSdrSettings::default());
+    let made = made.expect("valid settings");
+    let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
+    let properties = frame.properties();
+    assert_eq!(properties.colour.transfer, TransferFunction::Bt709);
+    assert_eq!(properties.colour.primaries, ColourPrimaries::Bt709);
+    assert_eq!(properties.content_light, None, "it is not true any more");
+    assert_eq!(properties.mastering_display, None, "nor is this");
+}
+
+#[test]
+fn grey_stays_grey_and_grows_with_light() {
+    // Black, more and more light, and what no video should have.
+    let samples = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.58, 0.75, 1.0, 9.0, -1.0];
+    for gamut in [HdrGamut::DisplayP3, HdrGamut::Bt2020] {
+        for brightness in [HdrBrightness::measured(3), HdrBrightness::fixed(1000.0)] {
+            let mut settings = settings(brightness);
+            settings.gamut = gamut;
+            let pq = stated(TransferFunction::Pq);
+            let clip = painted([11, 1], 2, pq, move |at| samples[at.x]);
+            let made = clip.hdr_to_sdr(&settings).expect("valid settings");
+            revontulet_testkit::check_gpu(&made, 0.002);
+            let made = steps(&made, 1);
+            let (red, others) = made.split_at(11);
+            for (number, other) in others.iter().enumerate() {
+                let red = red[number % 11];
+                assert!((other - red).abs() < 1.0, "{number}: {other}, {red}");
+            }
+            assert!(red[0] < 0.1 && red[10] < 0.1, "black: {red:?}");
+            assert!(red[8] > 254.0 && red[9] > 254.0, "white: {red:?}");
+            assert!(red[1..9].is_sorted(), "{red:?}");
+        }
+    }
+}
+
+#[test]
+fn black_frames_stay_black() {
+    let clip = painted([40, 20], 1, stated(TransferFunction::Pq), |_| 0.0);
+    let made = clip.hdr_to_sdr(&HdrToSdrSettings::default());
+    let made = made.expect("valid settings");
+    revontulet_testkit::check_gpu(&made, 0.002);
+    let made = steps(&made, 0);
+    assert!(made.iter().all(|sample| *sample < 0.1), "{made:?}");
+}
+
+#[test]
+fn each_square_counts_the_same_for_the_mean() {
+    let made = |paint: fn(Position) -> f32| {
+        // Three squares of 16x16, the last one cut off.
+        let clip = painted([40, 16], 1, stated(TransferFunction::Pq), paint);
+        let made = clip.hdr_to_sdr(&settings(HdrBrightness::measured(0)));
+        let made = made.expect("valid settings");
+        revontulet_testkit::check_gpu(&made, 0.002);
+        steps(&made, 0)[39]
+    };
+    let whole = made(|at| if at.x < 16 { 0.6 } else { 0.3 });
+    // Only a column of the first square is not black.
+    let part = made(|at| match at.x {
+        0 => 0.6,
+        1..16 => 0.0,
+        _ => 0.3,
+    });
+    assert!((whole - part).abs() < 0.01, "{whole}, {part}");
+    let darker = made(|at| if at.x == 0 { 0.6 } else { 0.3 });
+    assert!((whole - darker).abs() > 1.0, "{whole}, {darker}");
+}
+
+#[test]
+fn black_bars_do_not_change_the_picture() {
+    let made = |bar: Option<f32>| {
+        let height = if bar.is_some() { 96 } else { 32 };
+        let pq = stated(TransferFunction::Pq);
+        let clip = painted([32, height], 1, pq, move |at| match (at.y / 32, bar) {
+            (1.., Some(bar)) => bar,
+            _ if at.x == 31 => 0.75,
+            _ => 0.4,
+        });
+        let made = clip.hdr_to_sdr(&settings(HdrBrightness::measured(0)));
+        let made = made.expect("valid settings");
+        revontulet_testkit::check_gpu(&made, 0.002);
+        steps(&made, 0)[0]
+    };
+    let without = made(None);
+    // Black, and what nobody can tell from it.
+    for bar in [0.0, 0.001] {
+        let with = made(Some(bar));
+        assert!((with - without).abs() < 0.01, "{bar}: {with}, {without}");
+    }
+}
+
+#[test]
+fn hlg_is_measured_too() {
+    // More than 256 samples a side, so that squares of squares are added up more than once.
+    let hlg = stated(TransferFunction::Hlg);
+    let clip = painted([300, 40], 2, hlg, |at| {
+        (at.x + 5 * at.y + 90 * at.plane) as f32 / 800.0
+    });
+    let made = clip.hdr_to_sdr(&settings(HdrBrightness::measured(1)));
+    revontulet_testkit::check_gpu(&made.expect("valid settings"), 0.005);
+}
+
+/// Grey that a scene shares, left of a lamp that has another brightness in each frame.
+fn lamp(grey: impl Fn(usize) -> f32 + Send + Sync + 'static, lamps: &'static [f32]) -> Clip {
+    let pq = stated(TransferFunction::Pq);
+    painted([32, 32], lamps.len(), pq, move |at| {
+        if at.x == 31 {
+            lamps[at.frame]
+        } else {
+            grey(at.frame)
+        }
+    })
+}
+
+#[test]
+fn brightness_settles_over_the_frames_before() {
+    let lamps = &[0.7, 0.8, 0.7, 0.8, 0.7, 0.8];
+    let grey = |frames| {
+        let clip = lamp(|_| 0.45, lamps);
+        let made = clip.hdr_to_sdr(&settings(HdrBrightness::measured(frames)));
+        let made = made.expect("valid settings");
+        revontulet_testkit::check_gpu(&made, 0.002);
+        [steps(&made, 4)[0], steps(&made, 5)[0]]
+    };
+    let ([own, own_after], [settled, settled_after]) = (grey(0), grey(5));
+    let (flicker, less) = ((own - own_after).abs(), (settled - settled_after).abs());
+    assert!(flicker > 1.0, "the lamp has an effect: {flicker}");
+    assert!(less < 0.3 * flicker, "{less}, {flicker}");
+    // The next to last frame counts 5 / 6, and so on: the peak is a mean.
+    let weights = [1.0, 5.0 / 6.0, 4.0 / 6.0, 3.0 / 6.0, 2.0 / 6.0, 1.0 / 6.0];
+    let of_lamp: f32 = weights.iter().step_by(2).sum();
+    let peak = 0.7 + 0.1 * of_lamp / weights.iter().sum::<f32>();
+    let same = painted([32, 32], 1, stated(TransferFunction::Pq), move |at| {
+        if at.x == 31 { peak } else { 0.45 }
+    });
+    let same = same.hdr_to_sdr(&settings(HdrBrightness::measured(0)));
+    let same = steps(&same.expect("valid settings"), 0)[0];
+    assert!(
+        (settled_after - same).abs() < 0.1,
+        "{settled_after}, {same}"
+    );
+}
+
+#[test]
+fn a_new_scene_does_not_know_the_one_before() {
+    let of = |frames| {
+        let clip = lamp(
+            |n| if n == 2 { 0.5 } else { 0.3 },
+            &[0.8, 0.8, 0.6, 0.75, 0.7],
+        );
+        let made = clip.hdr_to_sdr(&settings(HdrBrightness::measured(frames)));
+        let made = made.expect("valid settings");
+        [2, 3, 4].map(|n| steps(&made, n))
+    };
+    let (with, without) = (of(4), of(0));
+    assert_eq!(with[0], without[0], "the first frame of the second scene");
+    // Frames 0 and 1 are as bright as the third scene, but another is in between.
+    assert_eq!(with[1], without[1], "the first frame of the third scene");
+    assert_ne!(with[2], without[2], "the scene goes on");
+}
+
+#[test]
+fn colours_of_cinema_stay_stronger() {
+    // Red of cinema at half the white, in BT.2020.
+    let red = [0.5 * 0.7538, 0.5 * 0.0457, 0.0];
+    let pq = |light: f32| {
+        let power = (light * 203.0 / 10_000.0).powf(2610.0 / 16_384.0);
+        let base = (3424.0 / 4096.0 + 2413.0 / 128.0 * power) / (1.0 + 2392.0 / 128.0 * power);
+        base.powf(2523.0 / 32.0)
+    };
+    let made = |gamut| {
+        let clip = painted([8, 8], 1, stated(TransferFunction::Pq), move |at| {
+            pq(red[at.plane])
+        });
+        let mut settings = settings(HdrBrightness::fixed(1000.0));
+        settings.gamut = gamut;
+        let made = clip.hdr_to_sdr(&settings).expect("valid settings");
+        let made = steps(&made, 0);
+        [made[0], made[64], made[128]]
+    };
+    let (cinema, wide) = (made(HdrGamut::DisplayP3), made(HdrGamut::Bt2020));
+    assert!(cinema[0] > wide[0] + 1.0, "{cinema:?}, {wide:?}");
+}
+
+#[test]
+fn wrong_settings_and_clips_are_refused() {
+    let clip = || painted([8, 8], 1, stated(TransferFunction::Pq), |_| 0.4);
+    let mut contrast = HdrToSdrSettings::default();
+    contrast.contrast = 1.6;
+    for (name, settings) in [
+        ("frames_before", settings(HdrBrightness::measured(121))),
+        ("peak", settings(HdrBrightness::fixed(99.0))),
+        ("peak", settings(HdrBrightness::fixed(f32::NAN))),
+        ("contrast", contrast),
+    ] {
+        let error = clip().hdr_to_sdr(&settings).expect_err(name).to_string();
+        assert!(error.contains(name), "{error}");
+    }
+    let shape = FrameShape::new(SampleFormat::U10, PlaneLayout::Rgb, 8, 8);
+    let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
+    let whole = revontulet_testkit::generated_clip(info);
+    let error = whole.hdr_to_sdr(&HdrToSdrSettings::default());
+    let error = error.expect_err("whole numbers").to_string();
+    assert!(error.contains("RGB in floats"), "{error}");
+}
+
+#[test]
+fn frames_that_are_not_hdr_are_refused() {
+    let ordinary = stated(TransferFunction::Bt709);
+    let mut narrow = stated(TransferFunction::Pq);
+    narrow.colour.primaries = ColourPrimaries::Bt709;
+    for (part, properties) in [("Bt709, not Pq", ordinary), ("not Bt2020", narrow)] {
+        for brightness in [HdrBrightness::measured(2), HdrBrightness::fixed(1000.0)] {
+            let clip = painted([8, 8], 1, properties.clone(), |_| 0.4);
+            let made = clip.hdr_to_sdr(&settings(brightness));
+            let made = made.expect("valid settings");
+            let error = revontulet_testkit::render_frame(&made, 0);
+            let error = error.expect_err("not HDR").to_string();
+            assert!(error.contains(part), "{error}");
+            revontulet_testkit::check_gpu_refuses(&made, 0, part);
+        }
+    }
+}

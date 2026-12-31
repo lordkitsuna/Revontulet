@@ -18,6 +18,7 @@ mod balance;
 mod clahe;
 mod colour_ext;
 mod extremes;
+mod hdr;
 mod levels;
 mod near;
 mod percentile;
@@ -29,6 +30,9 @@ mod tweak;
 
 pub use clahe::ClaheSettings;
 pub use colour_ext::ColourExt;
+pub use hdr::HdrBrightness;
+pub use hdr::HdrGamut;
+pub use hdr::HdrToSdrSettings;
 pub use retinex::RetinexSettings;
 pub use tone_map::ToneCurve;
 pub use tweak::TweakSettings;

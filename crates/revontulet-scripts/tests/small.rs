@@ -1,14 +1,21 @@
 //! The small scripts: masks and edge lines against results of kagefunc and rekt, which are in
 //! `data`, and the others against what they have to be.
 
+use revontulet_api::ChromaLocation;
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
+use revontulet_api::ColourPrimaries;
 use revontulet_api::ColourRange;
 use revontulet_api::FieldOrder;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
+use revontulet_api::MatrixCoefficients;
 use revontulet_api::PlaneLayout;
 use revontulet_api::SampleFormat;
+use revontulet_api::TransferFunction;
+use revontulet_colour::ColourExt;
+use revontulet_colour::HdrToSdrSettings;
+use revontulet_filters::Conversion;
 use revontulet_filters::FiltersExt;
 use revontulet_scripts::EdgeLine;
 use revontulet_scripts::EdgeLinesSettings;
@@ -266,6 +273,49 @@ fn rectangles_that_do_not_fit_are_refused() {
         let error = error.expect_err(name).to_string();
         assert!(error.contains(name), "{error}");
     }
+}
+
+/// As docs/filters.md shows it.
+#[test]
+fn hdr_video_becomes_ordinary_video() {
+    let shape = FrameShape::new(SampleFormat::U10, PlaneLayout::Yuv420, WIDTH, HEIGHT);
+    let info = ClipInfo::try_new(shape, 3).expect("a valid clip");
+    let mut properties = FrameProperties::default();
+    properties.colour.range = ColourRange::Limited;
+    properties.colour.primaries = ColourPrimaries::Bt2020;
+    properties.colour.transfer = TransferFunction::Pq;
+    properties.colour.matrix = MatrixCoefficients::Bt2020NonConstant;
+    properties.colour.chroma_location = ChromaLocation::TopLeft;
+    // Grey from black to the brightest that PQ has.
+    let hdr = revontulet_testkit::painted_clip(info, properties, |at| match at.plane {
+        0 => 64.0 + (876 * at.x / (WIDTH - 1)) as f32,
+        _ => 512.0,
+    });
+    let mut to_rgb = Conversion::default();
+    to_rgb.sample = Some(SampleFormat::F32);
+    to_rgb.layout = Some(PlaneLayout::Rgb);
+    let mut to_yuv = Conversion::default();
+    to_yuv.sample = Some(SampleFormat::U8);
+    to_yuv.layout = Some(PlaneLayout::Yuv420);
+    to_yuv.colour.matrix = MatrixCoefficients::Bt709;
+    to_yuv.colour.range = ColourRange::Limited;
+    to_yuv.colour.chroma_location = ChromaLocation::Left;
+    let rgb = hdr.convert(&to_rgb).expect("a valid conversion");
+    let sdr = rgb.hdr_to_sdr(&HdrToSdrSettings::default());
+    let sdr = sdr.expect("valid settings").convert(&to_yuv);
+    let sdr = sdr.expect("a valid conversion");
+    revontulet_testkit::check_gpu(&sdr, 1.0);
+    let brightness = plane(&sdr, 2, 0);
+    let row = &brightness[..WIDTH];
+    assert!(row.is_sorted(), "{row:?}");
+    assert!((row[0], row[WIDTH - 1]) == (16, 235), "{row:?}");
+    let colours = plane(&sdr, 2, 1);
+    let is_grey = |sample: &u8| sample.abs_diff(128) <= 1;
+    assert!(colours.iter().all(is_grey), "{colours:?}");
+    let frame = revontulet_testkit::render_frame(&sdr, 2).expect("it renders");
+    let colour = frame.properties().colour;
+    assert_eq!(colour.primaries, ColourPrimaries::Bt709);
+    assert_eq!(colour.transfer, TransferFunction::Bt709);
 }
 
 fn ramp() -> Clip {
