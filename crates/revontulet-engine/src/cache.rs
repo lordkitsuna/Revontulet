@@ -8,14 +8,24 @@ use revontulet_api::Frame;
 
 use crate::scheduler::JobKey;
 
+/// Frames of up to so many bytes are small: such as a few numbers that a filter measured in a
+/// large frame. Making one again can take as long as making that large frame.
+const SMALL: usize = 1024;
+/// How many small frames are kept, whatever the memory budget. Letting go of them would hardly make
+/// room. On the GPU each has an allocation of its own, and a driver may stop at 4096 of those for
+/// the whole program.
+const MOST_SMALL: usize = 512;
+
 /// Finished frames that may be needed again. Only an optimisation: emptying it
-/// at any moment changes nothing but speed. The memory budget limits it.
+/// at any moment changes nothing but speed. The memory budget limits all but the small ones.
 #[derive(Debug)]
 pub(crate) struct Cache {
     mode: CacheMode,
     entries: HashMap<JobKey, Entry>,
-    /// The same entries, least recently used first.
-    by_use: BTreeMap<u64, JobKey>,
+    /// The large ones of these entries, least recently used first.
+    large: BTreeMap<u64, JobKey>,
+    /// The small ones.
+    small: BTreeMap<u64, JobKey>,
     /// Counts uses, to order them.
     clock: u64,
 }
@@ -24,6 +34,7 @@ pub(crate) struct Cache {
 struct Entry {
     frame: Frame,
     last_use: u64,
+    is_small: bool,
 }
 
 impl Cache {
@@ -31,7 +42,8 @@ impl Cache {
         Self {
             mode,
             entries: HashMap::new(),
-            by_use: BTreeMap::new(),
+            large: BTreeMap::new(),
+            small: BTreeMap::new(),
             clock: 0,
         }
     }
@@ -41,28 +53,46 @@ impl Cache {
             return;
         }
         self.clock += 1;
+        let bytes = frame.shape().byte_count();
         let entry = Entry {
             frame,
             last_use: self.clock,
+            is_small: bytes.is_some_and(|bytes| bytes <= SMALL),
         };
+        let by_use = if entry.is_small {
+            &mut self.small
+        } else {
+            &mut self.large
+        };
+        // A frame that is made again has the same size.
         if let Some(replaced) = self.entries.insert(key, entry) {
-            self.by_use.remove(&replaced.last_use);
+            by_use.remove(&replaced.last_use);
         }
-        self.by_use.insert(self.clock, key);
+        by_use.insert(self.clock, key);
+        if self.small.len() > MOST_SMALL
+            && let Some((_, oldest)) = self.small.pop_first()
+        {
+            self.entries.remove(&oldest);
+        }
     }
 
     pub(crate) fn get(&mut self, key: JobKey) -> Option<Frame> {
         let entry = self.entries.get_mut(&key)?;
         self.clock += 1;
-        self.by_use.remove(&entry.last_use);
-        self.by_use.insert(self.clock, key);
+        let by_use = if entry.is_small {
+            &mut self.small
+        } else {
+            &mut self.large
+        };
+        by_use.remove(&entry.last_use);
+        by_use.insert(self.clock, key);
         entry.last_use = self.clock;
         Some(entry.frame.clone())
     }
 
-    /// Lets go of the least recently used frame. False if there is none.
+    /// Lets go of the least recently used large frame. False if there is none.
     pub(crate) fn remove_oldest(&mut self) -> bool {
-        let Some((_, key)) = self.by_use.pop_first() else {
+        let Some((_, key)) = self.large.pop_first() else {
             return false;
         };
         self.entries.remove(&key);
@@ -71,7 +101,8 @@ impl Cache {
 
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
-        self.by_use.clear();
+        self.large.clear();
+        self.small.clear();
     }
 }
 
@@ -92,8 +123,8 @@ mod tests {
         JobKey { node: 1, frame }
     }
 
-    fn frame() -> Frame {
-        let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 1, 1);
+    fn frame(width: usize) -> Frame {
+        let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, width, 1);
         let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
         let memory = Arc::new(MemoryUse::default());
         internals::new_render_context(&info, &memory, None)
@@ -105,9 +136,9 @@ mod tests {
     fn the_least_recently_used_frame_goes_first() {
         let mut cache = Cache::new(CacheMode::On);
         for number in 0..3 {
-            cache.insert(key(number), frame());
+            cache.insert(key(number), frame(SMALL + 1));
         }
-        cache.insert(key(1), frame());
+        cache.insert(key(1), frame(SMALL + 1));
         assert!(cache.get(key(0)).is_some(), "frame 0 is cached");
         assert!(cache.remove_oldest(), "there is a frame to remove");
         assert!(cache.get(key(2)).is_none(), "frame 2 was used longest ago");
@@ -120,7 +151,29 @@ mod tests {
     #[test]
     fn a_switched_off_cache_keeps_nothing() {
         let mut cache = Cache::new(CacheMode::Off);
-        cache.insert(key(0), frame());
+        cache.insert(key(0), frame(1));
         assert!(cache.get(key(0)).is_none(), "nothing is kept");
+    }
+
+    #[test]
+    fn small_frames_stay() {
+        let mut cache = Cache::new(CacheMode::On);
+        cache.insert(key(0), frame(SMALL));
+        cache.insert(key(1), frame(SMALL + 1));
+        assert!(cache.remove_oldest(), "there is a large frame");
+        assert!(cache.get(key(1)).is_none(), "it is large");
+        assert!(!cache.remove_oldest(), "there is no other large frame");
+        assert!(cache.get(key(0)).is_some(), "it is small");
+    }
+
+    #[test]
+    fn the_number_of_small_frames_is_limited() {
+        let mut cache = Cache::new(CacheMode::On);
+        for number in 0..=MOST_SMALL {
+            cache.insert(key(number), frame(1));
+        }
+        assert!(cache.get(key(0)).is_none(), "one too many");
+        assert!(cache.get(key(1)).is_some(), "the others stay");
+        assert_eq!(cache.entries.len(), MOST_SMALL, "in both lists");
     }
 }

@@ -41,6 +41,7 @@ pub enum GpuUse {
 #[non_exhaustive]
 pub enum CacheMode {
     /// Keep them while the memory budget allows.
+    /// Some hundred small ones, of up to 1 KiB, are kept anyway.
     #[default]
     On,
     /// Make them again each time. Slow; useful for testing filters.

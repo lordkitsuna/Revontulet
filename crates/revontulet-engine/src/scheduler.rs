@@ -94,6 +94,8 @@ struct State {
     delivered: usize,
     /// Finished output frames, by position.
     finished: HashMap<usize, Result<Frame>>,
+    /// How far each node is from the output.
+    depths: Vec<usize>,
     /// Nothing may start any more, and all lists are empty.
     stopped: bool,
     /// The last frame or an error has been handed out.
@@ -111,6 +113,9 @@ struct Turn {
     knows_inputs: bool,
     /// Then those for the earliest output frame.
     position: usize,
+    /// Then those nearest to the output: they let go of frames, while those further away make
+    /// more of them.
+    depth: usize,
     arrival: u64,
 }
 
@@ -204,6 +209,7 @@ impl Scheduler {
                 wanted: Condvar::new(),
             });
         }
+        let depths = graph.depths();
         let scheduler = Self {
             graph,
             gpu,
@@ -218,6 +224,7 @@ impl Scheduler {
                 Cache::new(settings.cache),
                 wanted,
                 first_cached_node,
+                depths,
             )),
             work_ready: Condvar::new(),
             output_ready: Condvar::new(),
@@ -535,6 +542,7 @@ impl State {
         cache: Cache,
         wanted: HashMap<usize, BTreeSet<usize>>,
         first_cached_node: usize,
+        depths: Vec<usize>,
     ) -> Self {
         Self {
             jobs: HashMap::new(),
@@ -546,6 +554,7 @@ impl State {
             started: 0,
             delivered: 0,
             finished: HashMap::new(),
+            depths,
             stopped: false,
             ended: false,
             first_cached_node,
@@ -599,6 +608,7 @@ impl State {
         let turn = Turn {
             knows_inputs: !matches!(self.jobs[&key].stage, Stage::Request),
             position,
+            depth: self.depths[key.node],
             arrival: self.arrivals,
         };
         self.arrivals += 1;

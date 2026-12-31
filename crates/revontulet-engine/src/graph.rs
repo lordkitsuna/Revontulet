@@ -31,6 +31,8 @@ struct Node {
     clip: Clip,
     /// Positions of the inputs in the graph's list.
     inputs: Vec<usize>,
+    /// The most filters between it and the output.
+    depth: usize,
     gpu_role: GpuRole,
     is_read_on_gpu: bool,
 }
@@ -64,7 +66,35 @@ impl Graph {
             }
             current += 1;
         }
-        Ok(Self { nodes })
+        let mut graph = Self { nodes };
+        graph.find_depths();
+        Ok(graph)
+    }
+
+    /// Goes from the output to the sources, and to a node only after all that read it.
+    fn find_depths(&mut self) {
+        let mut readers = vec![0; self.nodes.len()];
+        for node in &self.nodes {
+            for &input in &node.inputs {
+                readers[input] += 1;
+            }
+        }
+        let mut next = vec![Self::OUTPUT];
+        while let Some(node) = next.pop() {
+            let depth = self.nodes[node].depth + 1;
+            for input in self.nodes[node].inputs.clone() {
+                self.nodes[input].depth = self.nodes[input].depth.max(depth);
+                readers[input] -= 1;
+                if readers[input] == 0 {
+                    next.push(input);
+                }
+            }
+        }
+    }
+
+    /// For each node, the most filters between it and the output.
+    pub(crate) fn depths(&self) -> Vec<usize> {
+        self.nodes.iter().map(|node| node.depth).collect()
     }
 
     /// The nodes whose frames come from a source.
@@ -147,8 +177,83 @@ impl Node {
         Ok(Self {
             clip: clip.clone(),
             inputs: Vec::new(),
+            depth: 0,
             gpu_role: GpuRole::None,
             is_read_on_gpu: false,
         })
+    }
+}
+
+#[cfg(all(test, not(loom)))]
+mod tests {
+    use revontulet_api::ClipInfo;
+    use revontulet_api::Filter;
+    use revontulet_api::Frame;
+    use revontulet_api::FrameShape;
+    use revontulet_api::Inputs;
+    use revontulet_api::PlaneLayout;
+    use revontulet_api::RenderContext;
+    use revontulet_api::Requests;
+    use revontulet_api::SampleFormat;
+
+    use super::*;
+
+    struct Empty {
+        output: ClipInfo,
+    }
+
+    impl Filter for Empty {
+        fn name(&self) -> &'static str {
+            "test.empty"
+        }
+
+        fn output(&self) -> &ClipInfo {
+            &self.output
+        }
+
+        fn request(&self, _n: usize, _requests: &mut Requests) {}
+
+        fn render(&self, _n: usize, _: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
+            Ok(context.new_frame().finish())
+        }
+    }
+
+    fn reading(inputs: &[&Clip]) -> Clip {
+        let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 1, 1);
+        let output = ClipInfo::try_new(shape, 1).expect("a valid clip");
+        let inputs = inputs.iter().map(|&clip| clip.clone()).collect();
+        Clip::from_filter(inputs, Empty { output })
+    }
+
+    /// Going down every way would take 2^64 steps.
+    #[test]
+    fn clips_that_are_read_twice_are_visited_once() {
+        let mut clip = reading(&[]);
+        for _ in 0..64 {
+            clip = reading(&[&clip, &clip]);
+        }
+        let graph = Graph::try_new(&clip).expect("a valid graph");
+        let expected: Vec<usize> = (0..=64).collect();
+        assert_eq!(graph.depths(), expected, "each is one further away");
+    }
+
+    #[test]
+    fn the_longest_way_to_the_output_counts() {
+        let first = reading(&[]);
+        let second = reading(&[&first]);
+        let third = reading(&[&second]);
+        let fourth = reading(&[&third]);
+        // It reads the second near the output, where the third reads it far away.
+        let near = reading(&[&second]);
+        for inputs in [[&near, &fourth], [&fourth, &near]] {
+            let graph = Graph::try_new(&reading(&inputs)).expect("a valid graph");
+            let depths = graph.depths();
+            for (clip, expected) in [(&first, 4), (&second, 3), (&third, 2), (&fourth, 1)] {
+                let id = internals::node_id(clip);
+                let is_it = |node: &Node| internals::node_id(&node.clip) == id;
+                let node = graph.nodes.iter().position(is_it).expect("it is read");
+                assert_eq!(depths[node], expected, "node {node} of {depths:?}");
+            }
+        }
     }
 }

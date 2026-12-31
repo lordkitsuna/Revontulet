@@ -332,6 +332,104 @@ fn the_memory_budget_limits_how_many_frames_are_started() {
     assert!(render_slowly(1000).0 > 3, "a large budget uses the threads");
 }
 
+/// Reads frame `n` and `before` more before it, and makes a frame of its own size.
+struct Gather {
+    output: ClipInfo,
+    before: usize,
+    /// How many frames it has made.
+    made: Arc<AtomicUsize>,
+}
+
+impl Filter for Gather {
+    fn name(&self) -> &'static str {
+        "test.gather"
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.output
+    }
+
+    fn request(&self, n: usize, requests: &mut Requests) {
+        for frame in n.saturating_sub(self.before)..=n {
+            requests.frame(0, frame);
+        }
+    }
+
+    fn render(&self, _n: usize, _inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
+        self.made.fetch_add(1, Ordering::SeqCst);
+        Ok(context.new_frame().finish())
+    }
+}
+
+/// Large frames, of which small ones are made, and then a few numbers from 24 of those. Returns the
+/// peak memory in large frames, and how many of them were made.
+fn measure(order: Vec<usize>, settings: &RenderSettings) -> (usize, usize) {
+    let gather = |input: Clip, info: ClipInfo, before| {
+        let made = Arc::default();
+        let filter = Gather {
+            output: info,
+            before,
+            made: Arc::clone(&made),
+        };
+        (Clip::from_filter(vec![input], filter), made)
+    };
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 8, 1);
+    let numbers = ClipInfo::try_new(shape, 60).expect("a valid clip");
+    let (large, made) = gather(generated_clip(numbers.clone()), info(60), 0);
+    let (small, _) = gather(large.clone(), numbers.clone(), 0);
+    let (all, _) = gather(small, numbers, 23);
+    // It reads the large frame too, as filters do that use what was measured.
+    let clip = Clip::from_filter(vec![all, large], TwoOfThem { output: info(60) });
+    let output = Output::start(&clip, order, settings).expect("a valid graph");
+    let memory = Arc::clone(output.memory());
+    for frame in output {
+        frame.expect("no filter fails");
+    }
+    let frame_bytes = info(1).shape().byte_count().expect("a small frame");
+    (
+        memory.peak().div_ceil(frame_bytes),
+        made.load(Ordering::SeqCst),
+    )
+}
+
+/// Hands on frame `n` of its second input, after both are ready.
+struct TwoOfThem {
+    output: ClipInfo,
+}
+
+impl Filter for TwoOfThem {
+    fn name(&self) -> &'static str {
+        "test.two"
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.output
+    }
+
+    fn request(&self, n: usize, requests: &mut Requests) {
+        requests.frame(0, n);
+        requests.frame(1, n);
+    }
+
+    fn render(&self, n: usize, inputs: &Inputs, _context: &RenderContext<'_>) -> Result<Frame> {
+        inputs.get(1, n).cloned()
+    }
+}
+
+#[test]
+fn frames_are_used_before_more_are_made() {
+    let (peak, _) = measure(vec![50], &settings(1, 0, CacheMode::On));
+    assert!(peak <= 4, "{peak} large frames at once");
+}
+
+#[test]
+fn what_was_measured_is_kept_when_memory_is_short() {
+    let frame_bytes = info(1).shape().byte_count().expect("a small frame");
+    let settings = settings(1, 4 * frame_bytes, CacheMode::On);
+    let (_, made) = measure((0..60).collect(), &settings);
+    assert_eq!(made, 60, "each large frame is made once");
+}
+
 /// Fails or panics on frame 5.
 struct Broken {
     output: ClipInfo,
