@@ -4,10 +4,12 @@
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::ColourRange;
+use revontulet_api::FieldOrder;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::SampleFormat;
+use revontulet_filters::FiltersExt;
 use revontulet_scripts::EdgeLine;
 use revontulet_scripts::EdgeLinesSettings;
 use revontulet_scripts::OverlaySettings;
@@ -199,6 +201,71 @@ fn flat_pictures_have_no_dark_edges() {
     let flat = painted(PlaneLayout::Grey, [WIDTH, HEIGHT], 1, |_| 40.0);
     let mask = plane(&flat.dark_edge_mask(1.0).expect("valid settings"), 0, 0);
     assert!(mask.iter().all(|&sample| sample == 0), "{mask:?}");
+}
+
+#[test]
+fn a_rectangle_is_white_with_soft_rims() {
+    let clip = painted(PlaneLayout::Yuv420, [WIDTH, HEIGHT], 2, clean_sample);
+    let mask = clip.clone().set_field_order(FieldOrder::TopFirst);
+    let mask = mask.area_mask(20..60, 0..30, 4.0).expect("it fits");
+    revontulet_testkit::check_gpu(&mask, 1.0);
+    let samples = plane(&mask, 1, 0);
+    let at = |x: usize, y: usize| samples[y * WIDTH + x];
+    for (x, y, expected) in [
+        (20, 0, 255),
+        (59, 29, 255),
+        (19, 5, 204),
+        (60, 5, 204),
+        (30, 30, 204),
+        (16, 5, 51),
+        (15, 5, 0),
+        // 3 to the side and 4 down are 5 away, and 1 each 1.41.
+        (62, 33, 0),
+        (60, 30, 183),
+        (95, 63, 0),
+    ] {
+        assert_eq!(at(x, y), expected, "{x}, {y}");
+    }
+    let hard = clip
+        .clone()
+        .area_mask(94..96, 63..64, 0.0)
+        .expect("it fits");
+    let samples = plane(&hard, 0, 0);
+    let count = samples.iter().filter(|&&sample| sample == 255).count();
+    assert_eq!(count, 2, "only the two samples in the corner");
+    assert!(samples.iter().all(|&sample| sample == 0 || sample == 255));
+
+    // The mask of an interlaced clip fits smaller planes too.
+    let white = painted(PlaneLayout::Yuv420, [WIDTH, HEIGHT], 2, |_| 200.0);
+    let merged = plane(&clip.merge(white, mask).expect("they fit"), 0, 1);
+    assert_eq!(merged[5 * WIDTH / 2 + 20], 200, "chroma inside");
+    let clean = plane(
+        &painted(PlaneLayout::Yuv420, [WIDTH, HEIGHT], 2, clean_sample),
+        0,
+        1,
+    );
+    assert_eq!(
+        merged[25 * WIDTH / 2 + 20],
+        clean[25 * WIDTH / 2 + 20],
+        "chroma outside"
+    );
+}
+
+#[test]
+fn rectangles_that_do_not_fit_are_refused() {
+    let clip = painted(PlaneLayout::Grey, [WIDTH, HEIGHT], 1, clean_sample);
+    for (name, columns, rows, softness) in [
+        ("columns", 5..5, 0..10, 0.0),
+        ("columns", 0..WIDTH + 1, 0..10, 0.0),
+        ("rows", 0..10, 0..HEIGHT + 1, 0.0),
+        ("softness", 0..10, 0..10, f32::NAN),
+        ("softness", 0..10, 0..10, -1.0),
+        ("softness", 0..10, 0..10, 1000.1),
+    ] {
+        let error = clip.clone().area_mask(columns, rows, softness);
+        let error = error.expect_err(name).to_string();
+        assert!(error.contains(name), "{error}");
+    }
 }
 
 fn ramp() -> Clip {
@@ -458,6 +525,7 @@ fn masks_reach_white_in_every_format() {
             clip(false).subtitle_mask(clip(true), Some(4)),
             clip(false).fading_subtitle_mask(clip(true), 20.0, 4),
             clip(false).descale_mask(clip(true), [WIDTH, HEIGHT], 13.0),
+            clip(false).area_mask(0..4, 0..4, 0.0),
         ];
         for (number, mask) in masks.into_iter().enumerate() {
             let mask = mask.expect("valid settings");

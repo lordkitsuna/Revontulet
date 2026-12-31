@@ -1472,7 +1472,7 @@ A750, and `below_grain` 1.4 and 11 ms.
 ## Small scripts
 
 These are in `crates/revontulet-scripts` too. Tests hold the masks, other than `scene_starts`,
-`combed_frames` and `comb_mask`, and `fix_edge_lines` to what the originals make in 8 bits, 16 bits
+`combed_frames`, `comb_mask` and `area_mask`, and `fix_edge_lines` to what the originals make in 8 bits, 16 bits
 or floats, inside the picture: `fading_subtitle_mask` and `dark_edge_mask` to two steps of 8-bit
 video, the others to one.
 
@@ -1485,6 +1485,7 @@ video, the others to one.
 | `fading_subtitle_mask` | `hardsubmask_fades` of kagefunc | the same for any colour, and while they fade |
 | `descale_mask` | `mask_descale` of kagefunc | finds what was not enlarged with the rest |
 | `dark_edge_mask` | `retinex_edgemask` of kagefunc | edges, also in dark scenes |
+| `area_mask` | | white in a rectangle with soft rims, to filter a part of the picture |
 | `scene_starts` | `SCDetect` of VapourSynth | marks frames where a scene begins |
 | `combed_frames` | `IsCombed` of TDeintMod | marks frames that need deinterlacing |
 | `comb_mask` | `CombMask` and `CombMaskMT` of vszip | shows where a frame needs deinterlacing |
@@ -1502,6 +1503,16 @@ video, the others to one.
 | `in_linear_light` | `LinearLight` of vs-jetpack | uses any filter on values proportional to light |
 | `good_resize` | `good_resize` of soifunc | resizes with methods that suit each part |
 | `filter_along_motion` | `MCDenoise` of soifunc | lets any filter that looks at frames in a row follow motion |
+
+Other masks take a few lines. This shows how much the samples around differ, as `range_mask` of
+vs-jetpack does with its default radius:
+
+```rust
+let largest = clip.clone().grow(2, Shape::Round)?;
+let smallest = clip.shrink(2, Shape::Round)?;
+let difference = PlaneFormulas::all(Formula::clip(0) - Formula::clip(1));
+let mask = largest.calculate([smallest], &difference)?;
+```
 
 Differences on purpose:
 

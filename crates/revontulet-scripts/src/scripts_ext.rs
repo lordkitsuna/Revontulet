@@ -1,5 +1,7 @@
 //! The trait that adds the filters to clips.
 
+use std::ops::Range;
+
 use revontulet_api::Clip;
 use revontulet_api::ColourDescription;
 use revontulet_api::ColourRange;
@@ -194,6 +196,27 @@ pub trait ScriptsExt: Sized {
     /// If the clip is RGB or `blur` is out of range. When rendering, if a frame of whole numbers
     /// does not state its colour range, or is interlaced.
     fn dark_edge_mask(self, blur: f32) -> Result<Clip>;
+
+    /// A grey picture that is white in a rectangle and black elsewhere, to filter a part of the
+    /// picture only. Around the rectangle it gets darker over `softness` samples, from 0 to 1000, so
+    /// no line shows there.
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::Result;
+    /// use revontulet_filters::FiltersExt;
+    /// use revontulet_scripts::ScriptsExt;
+    ///
+    /// fn left_half_only(clip: Clip, filtered: Clip) -> Result<Clip> {
+    ///     let (columns, rows) = (clip.info().width / 2, clip.info().height);
+    ///     let mask = clip.clone().area_mask(0..columns, 0..rows, 8.0)?;
+    ///     clip.merge(filtered, mask)
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    /// If the rectangle is empty or goes past the picture, or `softness` is out of range.
+    fn area_mask(self, columns: Range<usize>, rows: Range<usize>, softness: f32) -> Result<Clip>;
 
     /// Smooths noise and banding but keeps edges, in every plane. Unlike a bilateral filter, it
     /// does not turn soft edges into steps. A guide lends its edges to the result.
@@ -584,6 +607,10 @@ impl ScriptsExt for Clip {
 
     fn dark_edge_mask(self, blur: f32) -> Result<Clip> {
         masks::dark_edge_mask(self, blur)
+    }
+
+    fn area_mask(self, columns: Range<usize>, rows: Range<usize>, softness: f32) -> Result<Clip> {
+        masks::area_mask(self, &columns, &rows, softness)
     }
 
     fn guided_filter(self, settings: &GuidedFilterSettings) -> Result<Clip> {

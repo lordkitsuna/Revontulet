@@ -1,6 +1,7 @@
 //! Pictures that are white where something is, for `merge`. After kagefunc (MIT, kageru) and
 //! vs-jetpack (MIT).
 
+mod area;
 mod bright_text;
 mod dark_edges;
 mod descale;
@@ -10,6 +11,7 @@ mod steps;
 mod subtitles;
 mod texture;
 
+pub(crate) use area::area_mask;
 pub(crate) use bright_text::bright_text_mask;
 pub(crate) use dark_edges::dark_edge_mask;
 pub(crate) use descale::descale_mask;
