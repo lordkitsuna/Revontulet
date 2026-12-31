@@ -13,9 +13,15 @@
 
 #![forbid(unsafe_code)]
 
+mod dehalo;
 mod qtgmc;
 mod scripts_ext;
 
+pub use dehalo::DehaloAlphaSettings;
+pub use dehalo::DeringSettings;
+pub use dehalo::EdgeCleanerSettings;
+pub use dehalo::FineDehaloSettings;
+pub use dehalo::YahrSettings;
 pub use qtgmc::BackBlend;
 pub use qtgmc::Lossless;
 pub use qtgmc::QtgmcSettings;

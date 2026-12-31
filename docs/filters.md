@@ -847,6 +847,29 @@ Differences from the original, on purpose:
 - These cannot be set: all of `prefilter` and `analyze`, `scale` of `back_blend`, those of
   `mask_shimmer`, and all of `source_match` but how often.
 
+## Removing halos and ringing
+
+`dehalo_alpha`, `fine_dehalo`, `dering` (known as HQDering), `edge_cleaner` and `yahr` in
+`crates/revontulet-scripts` follow those of vs-jetpack (MIT). Tests hold them to its results
+inside the picture: `dehalo_alpha`, `fine_dehalo` and `dering` in floats, to a fifth of a step of
+8-bit video, and in 8 bits `edge_cleaner` to one step and `yahr` to two. Differences on
+purpose:
+
+- At the edges of the picture the last samples repeat, where the original mirrors them. `dering`,
+  `edge_cleaner` and `yahr` leave the outermost samples as they are.
+- They always work on the brightness alone.
+- `dehalo_alpha` and `fine_dehalo` run once. For several rounds, call them again. `edgeproc`,
+  `contra`, `pre_ss`, other edge masks, different radii across and down, and blurs of your own are
+  missing.
+- `edge_cleaner` and `yahr` move samples with `warp_sharp`, so with the edge mask and the blur of
+  aWarpSharp2. The original has others for these, and another warp. For the comparison it was given
+  all three as aWarpSharp2 has them.
+- `edge_cleaner` looks for weak detail with the same limits in every format. In the original they
+  change with the range, and with floats they do not fit.
+- `dering` follows edges from their strong parts for four samples, on the GPU, and not to their
+  end on the CPU. On a test picture, sixteen samples hardly came closer to the original.
+  `msmooth`, `minp` and `ref` are missing, as are a mask of your own and other modes of `repair`.
+
 ## On the GPU
 
 All filters work on the GPU where there is one (decisions 0015 to 0017).

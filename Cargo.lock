@@ -499,6 +499,7 @@ dependencies = [
  "revontulet-fields",
  "revontulet-filters",
  "revontulet-motion",
+ "revontulet-sharpen",
  "revontulet-smooth",
  "revontulet-testkit",
 ]

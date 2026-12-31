@@ -42,6 +42,9 @@ pub enum Blur {
     Gaussian(f32),
     /// All the same, so many samples to each side, up to 256.
     Mean(usize),
+    /// By a row of Pascal's triangle, so many samples to each side, up to 256. With 1 that is 1, 2
+    /// and 1, and with 2 it is 1, 4, 6, 4 and 1.
+    Binomial(usize),
 }
 
 impl Blur {
@@ -58,7 +61,7 @@ impl Blur {
             Self::Gaussian(deviation) if !(0.0..=64.0).contains(&deviation) => {
                 invalid(format!("it is {deviation}, and has to be from 0 to 64"))
             }
-            Self::Mean(reach) if reach > MAX_REACH => {
+            Self::Mean(reach) | Self::Binomial(reach) if reach > MAX_REACH => {
                 invalid(format!("it is {reach}, and {MAX_REACH} is the most"))
             }
             // Narrower ones leave a sample as it is, but would divide by nearly 0.
@@ -69,6 +72,15 @@ impl Blur {
                 Ok((0..=reach).map(weight).collect())
             }
             Self::Mean(reach) => Ok(vec![1.0; reach + 1]),
+            Self::Binomial(reach) => {
+                let mut weights = vec![1.0];
+                let mut weight = 1.0;
+                for distance in 0..reach {
+                    weight *= (reach - distance) as f64 / (reach + distance + 1) as f64;
+                    weights.push(weight);
+                }
+                Ok(weights)
+            }
             Self::None | Self::Gaussian(_) => Ok(vec![1.0]),
         }
     }

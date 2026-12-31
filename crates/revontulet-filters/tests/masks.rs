@@ -257,6 +257,12 @@ fn weight(blur: Blur, distance: isize) -> f64 {
         Blur::Gaussian(deviation) if distance.abs() as f64 <= 4.0 * f64::from(deviation) + 1.0 => {
             (-0.5 * (distance as f64 / f64::from(deviation)).powi(2)).exp()
         }
+        Blur::Binomial(2) if distance.unsigned_abs() <= 2 => {
+            [6.0, 4.0, 1.0][distance.unsigned_abs()]
+        }
+        Blur::Binomial(3) if distance.unsigned_abs() <= 3 => {
+            [20.0, 15.0, 6.0, 1.0][distance.unsigned_abs()]
+        }
         _ if distance == 0 => 1.0,
         _ => 0.0,
     }
@@ -269,6 +275,8 @@ fn blurring_mixes_samples_around() {
         ([41, 23], Blur::Mean(2), Blur::Mean(1)),
         ([41, 23], Blur::Gaussian(1.5), Blur::Gaussian(0.4)),
         ([41, 23], Blur::Gaussian(2.0), Blur::None),
+        ([41, 23], Blur::Binomial(3), Blur::Binomial(2)),
+        ([41, 23], Blur::Binomial(0), Blur::Mean(1)),
         ([41, 23], Blur::None, Blur::Mean(4)),
         ([5, 3], Blur::Mean(9), Blur::Gaussian(3.0)),
         ([1, 1], Blur::Mean(256), Blur::Gaussian(64.0)),
@@ -320,6 +328,7 @@ fn blurring_works_in_each_plane() {
         (Blur::Gaussian(f32::NAN), Blur::None, "across"),
         (Blur::None, Blur::Gaussian(64.5), "down"),
         (Blur::None, Blur::Mean(257), "down"),
+        (Blur::None, Blur::Binomial(257), "down"),
     ] {
         let error = failure(clip.clone().blur(across, down));
         assert!(error.contains(argument), "{error}");

@@ -22,7 +22,7 @@ licence file but without email addresses.
 | DPIR | `dpir` | Copyright (c) 2020 Kai Zhang |
 | vs-dpir | `dpir` | Copyright (c) 2021 HolyWu |
 | vs-ffdnet | `ffdnet` | Copyright (c) 2021 HolyWu |
-| vs-jetpack | `qtgmc` | Copyright (c) 2020 - 2025 Jaded-Encoding-Thaumaturgy |
+| vs-jetpack | `qtgmc`, `dehalo_alpha`, `fine_dehalo`, `dering`, `edge_cleaner`, `yahr` | Copyright (c) 2020 - 2025 Jaded-Encoding-Thaumaturgy |
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
