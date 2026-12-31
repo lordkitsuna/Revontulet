@@ -1038,11 +1038,11 @@ Differences from the original, on purpose:
 
 ## Removing halos and ringing
 
-`dehalo_alpha`, `fine_dehalo`, `fine_dehalo2`, `dering` (known as HQDering), `edge_cleaner` and `yahr` in
-`crates/revontulet-scripts` follow those of vs-jetpack (MIT). Tests hold them to its results
-inside the picture: `dehalo_alpha`, `fine_dehalo` and `dering` in floats, to a fifth of a step of
-8-bit video, and in 8 bits `edge_cleaner` to one step and `yahr` to two. Differences on
-purpose:
+`dehalo_alpha`, `fine_dehalo`, `fine_dehalo2`, `vine_dehalo`, `dering` (known as HQDering),
+`edge_cleaner` and `yahr` in `crates/revontulet-scripts` follow those of vs-jetpack (MIT). Tests
+hold them to its results inside the picture: `dehalo_alpha`, `fine_dehalo` and `dering` in floats,
+to a fifth of a step of 8-bit video, and in 8 bits `edge_cleaner` to one step and `yahr` to two.
+Differences on purpose:
 
 - At the edges of the picture the last samples repeat, where the original mirrors them. `dering`,
   `edge_cleaner` and `yahr` leave the outermost samples as they are.
@@ -1053,6 +1053,15 @@ purpose:
   5 to 10 %. Tests hold it to the original with these two changes, in 16 bits. In floats the
   original does not limit its masks to black and white, and this one does. `mask_radius` is
   missing, as it changes nothing there. So are `mode` and `attach_masks`.
+- `vine_dehalo` removes more noise than halos: on drawn lines, the original took away about 60 % of
+  the noise, but 7 % of a halo of 5 steps, 5 % of one of 10 steps and 2 % of one of 28. Three
+  things differ from the original, which move samples by up to half a step: its blur leaves out one
+  weight on one side, it enlarges down before across, and it puts the enlarged picture in place
+  with another kernel. With these changed, tests hold it to the original in floats to a twentieth
+  of a step. Its `sharp` made the picture softer the higher it was, so here is `enlarged_part`
+  instead: `sharp` 0.5 is 0.645, and 1 is 0.503. It works in floats and rounds once. A sample that
+  is no number spreads to those around it. Other kernels, other ways to enlarge, several strengths
+  and the settings of `nl_means` are missing.
 - `dehalo_alpha` and `fine_dehalo` run once. For several rounds, call them again. `edgeproc`,
   `contra`, `pre_ss`, other edge masks, different radii across and down, and blurs of your own are
   missing.

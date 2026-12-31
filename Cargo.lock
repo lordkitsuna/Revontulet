@@ -502,6 +502,7 @@ dependencies = [
  "revontulet-filters",
  "revontulet-grain",
  "revontulet-motion",
+ "revontulet-nl-means",
  "revontulet-sharpen",
  "revontulet-smooth",
  "revontulet-testkit",

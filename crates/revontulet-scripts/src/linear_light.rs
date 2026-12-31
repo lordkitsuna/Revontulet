@@ -212,7 +212,7 @@ pub(crate) fn good_resize(
         let mut enlarge = EnlargeSettings::default();
         enlarge.times = growth.next_power_of_two().min(8);
         enlarge.sides = sides;
-        enlarge.method = Enlarger::Nnedi3(network());
+        enlarge.method = Enlarger::Nnedi3(strong_network());
         detail = detail.convert(&exact)?.enlarge(&enlarge)?;
     }
     let settings = LinearLightSettings {
@@ -227,8 +227,8 @@ pub(crate) fn good_resize(
     }
 }
 
-/// As the original has it.
-fn network() -> Nnedi3Settings {
+/// As vs-jetpack has it by default, and `good_resize`.
+pub(crate) fn strong_network() -> Nnedi3Settings {
     let mut settings = Nnedi3Settings::default();
     settings.window = Window::W8H6;
     settings.neurons = Neurons::N256;

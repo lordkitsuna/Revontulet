@@ -37,6 +37,7 @@ pub use dehalo::DeringSettings;
 pub use dehalo::EdgeCleanerSettings;
 pub use dehalo::FineDehalo2Settings;
 pub use dehalo::FineDehaloSettings;
+pub use dehalo::VineDehaloSettings;
 pub use dehalo::YahrSettings;
 pub use edge_lines::EdgeLine;
 pub use edge_lines::EdgeLinesSettings;

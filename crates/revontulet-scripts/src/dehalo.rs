@@ -6,6 +6,7 @@ mod fine;
 mod parts;
 mod second;
 mod settings;
+mod vine;
 mod warped;
 
 pub(crate) use alpha::dehalo_alpha;
@@ -20,6 +21,8 @@ pub use settings::DehaloAlphaSettings;
 pub use settings::FineDehaloSettings;
 pub(crate) use settings::check;
 pub(crate) use settings::check_layout;
+pub use vine::VineDehaloSettings;
+pub(crate) use vine::vine_dehalo;
 pub use warped::EdgeCleanerSettings;
 pub use warped::YahrSettings;
 pub(crate) use warped::edge_cleaner;

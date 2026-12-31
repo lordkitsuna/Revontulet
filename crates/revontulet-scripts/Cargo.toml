@@ -20,6 +20,7 @@ revontulet-fields.workspace = true
 revontulet-filters.workspace = true
 revontulet-grain.workspace = true
 revontulet-motion.workspace = true
+revontulet-nl-means.workspace = true
 revontulet-sharpen.workspace = true
 revontulet-smooth.workspace = true
 

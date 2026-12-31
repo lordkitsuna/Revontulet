@@ -22,6 +22,7 @@ use crate::OverlaySettings;
 use crate::QtgmcSettings;
 use crate::RemoveBandingSettings;
 use crate::ReplaceRepeatedSettings;
+use crate::VineDehaloSettings;
 use crate::YahrSettings;
 use crate::along_motion;
 use crate::based_aa;
@@ -373,6 +374,16 @@ pub trait ScriptsExt: Sized {
     /// If a setting is out of range, or the clip is in RGB. When rendering, if a frame is
     /// interlaced.
     fn fine_dehalo2(self, settings: &FineDehalo2Settings) -> Result<Clip>;
+
+    /// Averages samples that look alike, which removes noise and a little of weak halos and ringing.
+    /// What this took away comes back where it repeats, so textures and lines stay. Only the
+    /// brightness changes. For clear halos, use [`dehalo_alpha`](Self::dehalo_alpha) or
+    /// [`fine_dehalo`](Self::fine_dehalo).
+    ///
+    /// # Errors
+    /// If a setting is out of range, or the clip is in RGB. When rendering, if a frame is
+    /// interlaced.
+    fn vine_dehalo(self, settings: &VineDehaloSettings) -> Result<Clip>;
 }
 
 impl ScriptsExt for Clip {
@@ -498,5 +509,9 @@ impl ScriptsExt for Clip {
 
     fn fine_dehalo2(self, settings: &FineDehalo2Settings) -> Result<Clip> {
         dehalo::fine_dehalo2(self, settings)
+    }
+
+    fn vine_dehalo(self, settings: &VineDehaloSettings) -> Result<Clip> {
+        dehalo::vine_dehalo(self, settings)
     }
 }
