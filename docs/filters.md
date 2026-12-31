@@ -244,7 +244,7 @@ measured. At full strength, fine lines suffer.
 |---|---|---|---|---|
 | SSIMULACRA2 (more is better) | 35.85 | 35.94 | 35.98 | 35.66 |
 | Butteraugli (less is better) | 2.808 | 2.799 | 2.791 | 2.800 |
-| XPSNR in dB (more is better) | 35.07 | 35.03 | 34.96 | 34.76 |
+| XPSNR in dB (more is better) | 37.00 | 37.06 | 37.09 | 37.00 |
 | PSNR in dB (more is better) | 36.42 | 36.49 | 36.49 | 36.22 |
 
 ## The descale plugin
@@ -499,7 +499,7 @@ and blocks of 8 samples that share 4. These are the means:
 |---|---|---|---|---|---|
 | SSIMULACRA2 (more is better) | 58.9 | 69.7 | 70.6 | 73.8 | 74.0 |
 | Butteraugli, 3-norm (less is better) | 2.06 | 1.53 | 1.44 | 1.28 | 1.24 |
-| XPSNR in dB (more is better) | 38.8 | 40.6 | 40.9 | 41.6 | 41.9 |
+| XPSNR in dB (more is better) | 35.6 | 38.5 | 39.2 | 40.4 | 41.2 |
 | PSNR of the brightness in dB | 36.1 | 38.7 | 39.4 | 40.4 | 41.1 |
 
 SSIMULACRA2 and Butteraugli are those of libjxl 0.13, and XPSNR that of FFmpeg, with the
@@ -564,7 +564,7 @@ those came to the real frames, for blocks of 8 that share 4:
 |---|---|---|---|
 | SSIMULACRA2 (more is better) | 2.2 | 1.3 | 3.8 |
 | Butteraugli, 3-norm (less is better) | 13.6 | 13.8 | 13.9 |
-| XPSNR in dB (more is better) | 35.4 | 35.4 | 35.9 |
+| XPSNR in dB (more is better) | 35.8 | 35.8 | 36.6 |
 | PSNR of the brightness in dB | 32.3 | 32.2 | 32.9 |
 
 These numbers are low for all of them, as the clips have much motion and only 12 to 25 frames
@@ -599,14 +599,14 @@ frames of each, with blocks of 8 and of 16. "Repeated" shows the last good frame
 |---|---|---|---|---|---|
 | SSIMULACRA2, more is better | -71.5 | 2.2 | -1.2 | 3.8 | 2.4 |
 | Butteraugli, less is better | 24.2 | 13.6 | 14.4 | 13.9 | 14.1 |
-| XPSNR, more is better | 30.2 | 35.4 | 35.1 | 35.9 | 35.8 |
+| XPSNR, more is better | 30.3 | 35.8 | 35.6 | 36.6 | 36.6 |
 | PSNR, more is better | 25.1 | 32.3 | 32.0 | 32.9 | 32.9 |
 
 | Middle of three in a row | Repeated | `FlowInter`, 8 | `FlowInter`, 16 | `rebuild_frames`, 8 | `rebuild_frames`, 16 |
 |---|---|---|---|---|---|
 | SSIMULACRA2, more is better | -188.6 | -31.1 | -31.4 | -27.6 | -22.8 |
 | Butteraugli, less is better | 33.5 | 18.7 | 18.2 | 20.4 | 18.2 |
-| XPSNR, more is better | 27.1 | 32.3 | 32.3 | 32.8 | 32.7 |
+| XPSNR, more is better | 27.4 | 32.9 | 32.9 | 33.6 | 33.6 |
 | PSNR, more is better | 22.4 | 28.9 | 28.8 | 29.2 | 29.3 |
 
 For one frame, Butteraugli prefers `FlowInter` with blocks of 8. For frames in a row, blocks of
@@ -625,7 +625,7 @@ frames around them:
 |---|---|---|---|
 | SSIMULACRA2 (more is better) | -24.7 | -6.7 | 10.3 |
 | Butteraugli, 3-norm (less is better) | 16.9 | 11.9 | 9.8 |
-| XPSNR in dB (more is better) | 34.4 | 35.7 | 37.6 |
+| XPSNR in dB (more is better) | 32.7 | 35.6 | 37.9 |
 | PSNR of the brightness in dB | 29.6 | 33.4 | 35.5 |
 
 Again the numbers are low because so much time is between those frames. Both used blocks of 8
@@ -740,19 +740,19 @@ got the noise itself, as far as they have a setting for it.
 
 | Filter | SSIMULACRA2 | Butteraugli | XPSNR | PSNR |
 |---|---|---|---|---|
-| `dfttest`, twice the noise's power | 74.2 | 1.11 | 42.3 | 42.0 |
-| `degrain`, 3 frames | 74.0 | 1.24 | 41.9 | 41.1 |
-| `dfttest` | 72.4 | 1.29 | 41.7 | 40.5 |
-| `bm3d`, `frames` 1, twice | 71.5 | 1.30 | 41.8 | 40.6 |
-| `nl_means` | 71.1 | 1.24 | 41.3 | 41.0 |
-| `degrain`, 1 frame | 70.6 | 1.44 | 40.9 | 39.4 |
-| `bm3d` | 70.3 | 1.31 | 41.5 | 40.4 |
-| `bilateral`, 1.5 and 12 | 65.5 | 1.33 | 40.1 | 40.2 |
-| `flux_smooth`, 7 and 7 | 64.8 | 1.70 | 40.0 | 37.7 |
-| `temporal_smooth` | 59.4 | 2.05 | 38.9 | 36.1 |
-| none | 58.9 | 2.06 | 38.8 | 36.1 |
-| `median`, 1 | 51.6 | 2.13 | 37.7 | 36.9 |
-| `temporal_median`, 1 | -3.1 | 11.6 | 35.2 | 31.7 |
+| `dfttest`, twice the noise's power | 74.2 | 1.11 | 42.5 | 42.0 |
+| `degrain`, 3 frames | 74.0 | 1.24 | 41.2 | 41.1 |
+| `dfttest` | 72.4 | 1.29 | 40.5 | 40.5 |
+| `bm3d`, `frames` 1, twice | 71.5 | 1.30 | 40.9 | 40.6 |
+| `nl_means` | 71.1 | 1.24 | 42.0 | 41.0 |
+| `degrain`, 1 frame | 70.6 | 1.44 | 39.2 | 39.4 |
+| `bm3d` | 70.3 | 1.31 | 40.6 | 40.4 |
+| `bilateral`, 1.5 and 12 | 65.5 | 1.33 | 40.9 | 40.2 |
+| `flux_smooth`, 7 and 7 | 64.8 | 1.70 | 37.9 | 37.7 |
+| `temporal_smooth` | 59.4 | 2.05 | 35.8 | 36.1 |
+| none | 58.9 | 2.06 | 35.6 | 36.1 |
+| `median`, 1 | 51.6 | 2.13 | 38.0 | 36.9 |
+| `temporal_median`, 1 | -3.1 | 11.6 | 33.5 | 31.7 |
 
 `temporal_median` has nothing against motion, so it only suits still pictures. The clips have
 even noise, which is kind to `dfttest` and `bm3d`. Film grain is not like that.
@@ -769,20 +769,18 @@ searched with blocks of 16, and refined with blocks of 8:
 
 | Filter | SSIMULACRA2 | Butteraugli | XPSNR | PSNR |
 |---|---|---|---|---|
-| `dfttest`, twice the noise's power, 2 frames, along motion | 76.0 | 1.05 | 41.9 | 42.4 |
-| the same without motion | 74.2 | 1.12 | 42.3 | 41.9 |
-| `bm3d`, `frames` 1, `basic` from `degrain` | 75.0 | 1.16 | 42.2 | 41.4 |
-| the same with `basic` from `bm3d` | 71.5 | 1.30 | 41.8 | 40.6 |
-| `dfttest`, along motion | 74.9 | 1.12 | 42.1 | 42.1 |
-| the same without motion | 72.4 | 1.29 | 41.7 | 40.5 |
-| `nl_means`, along motion | 72.2 | 1.20 | 41.1 | 41.7 |
-| the same without motion | 71.1 | 1.24 | 41.3 | 41.0 |
-| `flux_smooth`, along motion | 67.5 | 1.56 | 40.5 | 38.4 |
-| the same without motion | 64.8 | 1.70 | 40.0 | 37.7 |
-| `temporal_smooth`, along motion | 59.9 | 2.03 | 39.1 | 36.2 |
-| the same without motion | 59.4 | 2.05 | 38.9 | 36.1 |
-
-XPSNR alone is a little lower along the motion for `dfttest` with 2 frames and for `nl_means`.
+| `dfttest`, twice the noise's power, 2 frames, along motion | 76.0 | 1.05 | 43.2 | 42.4 |
+| the same without motion | 74.2 | 1.12 | 42.6 | 41.9 |
+| `bm3d`, `frames` 1, `basic` from `degrain` | 75.0 | 1.16 | 41.6 | 41.4 |
+| the same with `basic` from `bm3d` | 71.5 | 1.30 | 40.9 | 40.6 |
+| `dfttest`, along motion | 74.9 | 1.12 | 42.3 | 42.1 |
+| the same without motion | 72.4 | 1.29 | 40.5 | 40.5 |
+| `nl_means`, along motion | 72.2 | 1.20 | 42.5 | 41.7 |
+| the same without motion | 71.1 | 1.24 | 42.0 | 41.0 |
+| `flux_smooth`, along motion | 67.5 | 1.56 | 38.6 | 38.4 |
+| the same without motion | 64.8 | 1.70 | 37.9 | 37.7 |
+| `temporal_smooth`, along motion | 59.9 | 2.03 | 35.9 | 36.2 |
+| the same without motion | 59.4 | 2.05 | 35.8 | 36.1 |
 
 For all but `dfttest` with 1 frame and `bm3d`, the motion was searched in a clip that `dfttest` had
 cleaned. For `degrain` itself that was worse than searching in the noisy clip.
@@ -798,10 +796,10 @@ again to 1080p. The means over all:
 
 | Enlarged with | SSIMULACRA2 | Butteraugli | XPSNR | PSNR |
 |---|---|---|---|---|
-| `resize` with Lanczos, 3 taps | 74.6 | 1.47 | 38.9 | 38.3 |
-| `resize` with Spline36 | 73.9 | 1.50 | 38.7 | 38.2 |
-| `enlarge` with `nnedi3` as in `good_resize` | 72.8 | 1.68 | 38.7 | 38.1 |
-| `enlarge` with its default settings | 72.3 | 1.72 | 38.6 | 38.0 |
+| `resize` with Lanczos, 3 taps | 74.6 | 1.47 | 40.8 | 38.3 |
+| `resize` with Spline36 | 73.9 | 1.50 | 40.7 | 38.2 |
+| `enlarge` with `nnedi3` as in `good_resize` | 72.8 | 1.68 | 40.6 | 38.1 |
+| `enlarge` with its default settings | 72.3 | 1.72 | 40.5 | 38.0 |
 
 So `nnedi3` is no gain for footage from a camera. It is made for clean slanted lines, where a kernel
 leaves steps.
@@ -814,14 +812,14 @@ are animated:
 
 | Filter | SSIMULACRA2 | Butteraugli | XPSNR | PSNR |
 |---|---|---|---|---|
-| `dfttest`, twice the noise's power, 2 frames, along motion | 74.9 | 1.11 | 41.2 | 41.3 |
-| then `contrasharpen` | 74.6 | 1.20 | 41.4 | 40.8 |
-| `degrain`, 3 frames, `strength` 400 | 72.8 | 1.30 | 41.7 | 40.4 |
-| then `contrasharpen` | 72.1 | 1.38 | 41.6 | 39.8 |
-| `flux_smooth`, along motion | 68.2 | 1.54 | 40.7 | 38.2 |
-| then `contrasharpen` | 66.0 | 1.68 | 40.5 | 37.5 |
-| `degrain`, 3 frames, `strength` 800, which is too much | 66.7 | 1.85 | 40.9 | 39.8 |
-| then `contrasharpen` | 67.5 | 1.88 | 41.1 | 39.6 |
+| `dfttest`, twice the noise's power, 2 frames, along motion | 74.9 | 1.11 | 42.9 | 41.3 |
+| then `contrasharpen` | 74.6 | 1.20 | 42.6 | 40.8 |
+| `degrain`, 3 frames, `strength` 400 | 72.8 | 1.30 | 41.9 | 40.4 |
+| then `contrasharpen` | 72.1 | 1.38 | 41.4 | 39.8 |
+| `flux_smooth`, along motion | 68.2 | 1.54 | 39.8 | 38.2 |
+| then `contrasharpen` | 66.0 | 1.68 | 39.3 | 37.5 |
+| `degrain`, 3 frames, `strength` 800, which is too much | 66.7 | 1.85 | 41.5 | 39.8 |
+| then `contrasharpen` | 67.5 | 1.88 | 41.3 | 39.6 |
 
 So it suits clips that were cleaned too much. By the first two measures, `radius` 2 was worse than 1.
 
@@ -1100,7 +1098,7 @@ These are the means:
 |---|---|---|---|---|---|---|---|---|
 | SSIMULACRA2 (more is better) | 68.7 | 67.0 | 67.5 | 68.5 | 72.0 | 71.7 | 73.3 | 72.9 |
 | Butteraugli, 3-norm (less is better) | 1.93 | 2.18 | 2.30 | 2.10 | 1.71 | 1.70 | 1.75 | 1.74 |
-| XPSNR in dB (more is better) | 41.8 | 41.1 | 41.0 | 41.1 | 41.9 | 41.8 | 42.9 | 42.9 |
+| XPSNR in dB (more is better) | 42.2 | 41.7 | 41.4 | 41.7 | 42.5 | 42.7 | 43.2 | 43.3 |
 | PSNR of the brightness in dB | 39.7 | 39.5 | 39.1 | 39.4 | 40.5 | 40.5 | 40.8 | 40.9 |
 
 They compare single frames, so they do not show how much less a clip shimmers. By default both
