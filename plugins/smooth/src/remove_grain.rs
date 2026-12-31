@@ -70,6 +70,7 @@ pub(crate) fn remove_grain(clip: Clip, modes: &[u8]) -> Result<Clip> {
     }
     let parts = Parts {
         name: NAME,
+        others: &[],
         sources: vec![SourceFrame::CURRENT],
         margin: Margin {
             columns: 1,

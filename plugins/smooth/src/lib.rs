@@ -16,6 +16,7 @@ mod average_frames;
 mod bilateral;
 mod clense;
 mod flux_smooth;
+mod limit_change;
 mod median;
 mod near;
 mod neighbours;
@@ -28,5 +29,6 @@ mod temporal_smooth;
 mod vertical_cleaner;
 
 pub use clense::ClenseFrames;
+pub use limit_change::LimitChangeSettings;
 pub use smooth_ext::SmoothExt;
 pub use temporal_smooth::TemporalSmoothSettings;

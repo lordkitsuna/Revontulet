@@ -97,7 +97,7 @@ Differences, on purpose:
 
 `plugins/smooth` rebuilds filters known from VapourSynth. Licences of what it
 follows: RemoveGrain (WTFPL), FluxSmooth (public domain), TemporalMedian (ISC),
-TTempSmooth (GPL-3.0-or-later). `bilateral` and `median` follow the textbook.
+TTempSmooth (GPL-3.0-or-later), vszip (MIT). `bilateral` and `median` follow the textbook.
 
 On 2026-12-29, on one frame of a pattern with noise in 8 bits:
 
@@ -117,6 +117,16 @@ Differences from the originals, on purpose:
 - In floats, TTempSmooth's thresholds are 1/256 for each step, here 1/255.
 - They look at most 6 frames to each side, because a shader reads 14 pictures.
 - TTempSmooth's guide clip and scene detection are missing.
+
+`limit_change` follows `LimitFilter` of vszip. `dark_thr`, `bright_thr`, `elast` and `ref` are
+`darker`, `brighter`, `softness` and `measured_against`. Tests on 2026-12-30 hold it to results of the
+original on ramps: equal in 8 and 10 bits, and in floats but for rounding. Differences on purpose:
+
+- With more than 8 bits, the original rounds thresholds to whole steps of the format. So 1.1 counts as
+  1 in 10 bits there, and as 1.1 here.
+- A step of 8-bit video is 4 in 10 bits and 256 in 16 bits here. In the original it is 1023/255 and
+  257 for full range, which RGB nearly always has.
+- All planes get the same settings, and a `softness` below 1 is refused.
 
 ## The sharpening plugin
 

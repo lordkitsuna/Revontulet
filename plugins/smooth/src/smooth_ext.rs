@@ -4,11 +4,13 @@ use revontulet_api::Clip;
 use revontulet_api::Result;
 
 use crate::ClenseFrames;
+use crate::LimitChangeSettings;
 use crate::TemporalSmoothSettings;
 use crate::average_frames;
 use crate::bilateral;
 use crate::clense;
 use crate::flux_smooth;
+use crate::limit_change;
 use crate::median;
 use crate::remove_grain;
 use crate::repair;
@@ -142,6 +144,15 @@ pub trait SmoothExt: Sized {
     /// As for [`bilateral`](Self::bilateral), and if the clips differ in format, size or length.
     /// Also, when rendering, if they state different colours or one is interlaced.
     fn joint_bilateral(self, reference: Clip, spatial: f32, range: f32) -> Result<Clip>;
+
+    /// Takes back what a filter changed too much: give the filtered clip here and the one before
+    /// it as `original`. Small changes stay, large ones go, and between both the clips are mixed.
+    /// So a strong filter against banding or noise leaves lines and detail alone.
+    ///
+    /// # Errors
+    /// If a setting is out of range, or the clips differ in format, size or length. Also, when
+    /// rendering, if they state different colours.
+    fn limit_change(self, original: Clip, settings: &LimitChangeSettings) -> Result<Clip>;
 }
 
 impl SmoothExt for Clip {
@@ -187,5 +198,9 @@ impl SmoothExt for Clip {
 
     fn joint_bilateral(self, reference: Clip, spatial: f32, range: f32) -> Result<Clip> {
         bilateral::joint_bilateral(self, reference, spatial, range)
+    }
+
+    fn limit_change(self, original: Clip, settings: &LimitChangeSettings) -> Result<Clip> {
+        limit_change::limit_change(self, original, settings)
     }
 }

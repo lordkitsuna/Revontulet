@@ -58,6 +58,7 @@ pub(crate) fn flux_smooth(clip: Clip, temporal: f32, spatial: Option<f32>) -> Re
     };
     let parts = Parts {
         name: NAME,
+        others: &[],
         sources: vec![
             SourceFrame::CURRENT,
             SourceFrame::later(-1),

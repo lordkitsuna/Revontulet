@@ -57,6 +57,7 @@ pub(crate) fn average_frames(clip: Clip, weights: &[f32]) -> Result<Clip> {
     }
     let parts = Parts {
         name: NAME,
+        others: &[],
         sources,
         margin: Margin::default(),
         rows: Rows::Apart,

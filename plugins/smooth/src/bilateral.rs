@@ -74,6 +74,7 @@ fn apply(name: &'static str, clips: Vec<Clip>, spatial: f32, range: f32) -> Resu
     }
     let parts = Parts {
         name,
+        others: &["reference"],
         sources: (0..clips.len())
             .map(|input| SourceFrame { input, offset: 0 })
             .collect(),

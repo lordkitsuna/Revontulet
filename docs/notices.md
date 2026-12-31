@@ -24,7 +24,7 @@ licence file but without email addresses.
 | vs-ffdnet | `ffdnet` | Copyright (c) 2021 HolyWu |
 | kagefunc | `crossfade`, `subtitle_mask`, `fading_subtitle_mask`, `descale_mask`, `dark_edge_mask` | Copyright (c) 2017 kageru |
 | rekt | `fix_edge_lines` | Copyright (c) 2023 OpusGang |
-| vszip | `eedi3` | Copyright (c) 2024 Julek |
+| vszip | `eedi3`, `limit_change` | Copyright (c) 2024 Julek |
 | vs-jetpack | `qtgmc`, `dehalo_alpha`, `fine_dehalo`, `dering`, `edge_cleaner`, `yahr`, `based_aa` | Copyright (c) 2020 - 2025 Jaded-Encoding-Thaumaturgy |
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

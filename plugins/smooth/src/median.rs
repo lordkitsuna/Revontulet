@@ -37,6 +37,7 @@ pub(crate) fn median(clip: Clip, radius: usize) -> Result<Clip> {
     }
     let parts = Parts {
         name: NAME,
+        others: &[],
         sources: vec![SourceFrame::CURRENT],
         margin: Margin::default(),
         rows: Rows::Mixed,

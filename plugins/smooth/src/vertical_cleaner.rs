@@ -33,6 +33,7 @@ pub(crate) fn vertical_cleaner(clip: Clip, modes: &[u8]) -> Result<Clip> {
     }
     let parts = Parts {
         name: NAME,
+        others: &[],
         sources: vec![SourceFrame::CURRENT],
         margin: Margin::default(),
         rows: Rows::Mixed,

@@ -36,6 +36,7 @@ pub(crate) fn repair(clip: Clip, reference: Clip, modes: &[u8]) -> Result<Clip> 
     }
     let parts = Parts {
         name: NAME,
+        others: &["reference"],
         sources: vec![
             SourceFrame::CURRENT,
             SourceFrame {

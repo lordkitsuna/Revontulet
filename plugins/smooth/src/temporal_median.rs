@@ -51,6 +51,7 @@ pub(crate) fn temporal_median(clip: Clip, radius: usize) -> Result<Clip> {
     }
     let parts = Parts {
         name: NAME,
+        others: &[],
         sources: sources(radius),
         margin: Margin::default(),
         rows: Rows::Apart,

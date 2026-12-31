@@ -98,6 +98,7 @@ pub(crate) fn temporal_smooth(clip: Clip, settings: &TemporalSmoothSettings) -> 
     }
     let parts = Parts {
         name: NAME,
+        others: &[],
         sources: temporal_median::sources(settings.radius),
         margin: Margin::default(),
         rows: Rows::Apart,

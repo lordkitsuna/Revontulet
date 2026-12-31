@@ -46,6 +46,7 @@ pub(crate) fn clense(clip: Clip, frames: ClenseFrames) -> Result<Clip> {
     }
     let parts = Parts {
         name: "clense",
+        others: &[],
         sources: vec![
             SourceFrame::CURRENT,
             SourceFrame::later(offsets[0]),
