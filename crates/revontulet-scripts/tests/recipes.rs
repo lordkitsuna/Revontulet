@@ -2,6 +2,7 @@
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
+use revontulet_api::ColourRange;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
@@ -11,9 +12,12 @@ use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
+use revontulet_grain::DebandSettings;
+use revontulet_grain::GrainExt;
 use revontulet_motion::CompensateSettings;
 use revontulet_motion::MotionExt;
 use revontulet_motion::SearchSettings;
+use revontulet_scripts::ScriptsExt;
 use revontulet_testkit::Position;
 
 const SIDE: usize = 64;
@@ -104,4 +108,55 @@ fn a_filter_is_held_to_what_moves() {
         painted(move |at| picture(at) + if at.x.is_multiple_of(3) { 30.0 } else { -9.0 });
     let made = held_to_motion(source, filtered).expect("valid settings");
     check(&made, picture);
+}
+
+fn without_banding(clip: Clip) -> Result<Clip> {
+    let mut settings = DebandSettings::default();
+    settings.luma_threshold = 1.5;
+    settings.chroma_threshold = 1.5;
+    let is_edge = Formula::clip(0).is_above(31.0).choose(255.0, 0.0);
+    let edges = clip.clone().dark_edge_mask(1.0)?;
+    let edges = edges.calculate([], &PlaneFormulas::all(is_edge))?;
+    clip.clone().deband(&settings)?.merge(clip, edges)
+}
+
+/// Bands of 8 rows, one step apart, on the left, and a bright area on the right.
+#[test]
+fn bands_go_and_edges_stay() {
+    const BRIGHT: usize = 40;
+    let picture = |at: Position| {
+        let band = (at.y / 8) as f32;
+        100.0 + band + if at.x >= BRIGHT { 80.0 } else { 0.0 }
+    };
+    let shape = FrameShape::new(SampleFormat::U16, PlaneLayout::Yuv420, SIDE, SIDE);
+    let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
+    let mut properties = FrameProperties::default();
+    properties.colour.range = ColourRange::Limited;
+    let paint = move |at: Position| 256.0 * if at.plane == 0 { picture(at) } else { 128.0 };
+    let clip = revontulet_testkit::painted_clip(info, properties, paint);
+    let made = without_banding(clip).expect("valid settings");
+    let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
+    let mut smoothed = 0;
+    for (y, row) in frame.rows::<u16>(0).expect("16 bits").enumerate() {
+        for (x, &found) in row.iter().enumerate() {
+            let at = Position {
+                frame: 0,
+                plane: 0,
+                x,
+                y,
+            };
+            let off = (f32::from(found) / 256.0 - picture(at)).abs();
+            assert!(off < 1.0, "{x}, {y}: {off} steps off");
+            if x.abs_diff(BRIGHT) <= 1 {
+                assert!(off == 0.0, "{x}, {y} is at the edge: {off} steps off");
+            } else if off > 0.1 {
+                smoothed += 1;
+            }
+        }
+    }
+    assert!(
+        smoothed > SIDE * SIDE / 8,
+        "only {smoothed} samples changed"
+    );
+    revontulet_testkit::check_gpu(&made, 256.0);
 }

@@ -628,8 +628,14 @@ Differences from the original:
   of the search. No motion is looked for between fields.
 - `shares` sets how much blocks count by how many frames away they are, for which the original
   has no setting. vs-jetpack expects a build that has one, `weights`.
-- `compensate` always moves blocks all the way, and has no `time`.
-- Other filters of MVTools are missing: `Finest` and `Flow`.
+- `compensate` always moves blocks all the way, and has no `time`. To move the frames of another clip,
+  as with a `Super` of it, call it on that one: `motion` only has to be of a clip with the same size
+  and length. Blocks that differ too much are then that clip's own.
+- Soft patterns that repeat, such as waves, can mislead the search more than the original's: it can
+  take the next crest for the same one. Blocks of 16 or 32 help. To try the movement that most of the
+  frame has, as the original does, changed nothing (2026-12-31).
+- `Flow` is missing, and so is `Finest`, which writes down the enlarged picture that the original
+  searches in. There is none here.
 
 `refine_motion` looks again for motion that is known already, as `Recalculate` does, but in its
 own way. The known vectors take the place of what the search finds in smaller pictures. Each
@@ -1588,7 +1594,21 @@ filtered.calculate(
 )
 ```
 
-`tests/recipes.rs` runs the last two.
+This removes banding, but not where there are edges, also in dark scenes. `retinex_deband` of soifunc
+does the same with `clahe` in place of `retinex` inside the mask. Here 1.5 is its default `threshold`
+of 24, and the clip has to state its colour range:
+
+```rust
+let mut settings = DebandSettings::default();
+settings.luma_threshold = 1.5;
+settings.chroma_threshold = 1.5;
+let is_edge = Formula::clip(0).is_above(31.0).choose(255.0, 0.0);
+let edges = clip.clone().dark_edge_mask(1.0)?;
+let edges = edges.calculate([], &PlaneFormulas::all(is_edge))?;
+clip.clone().deband(&settings)?.merge(clip, edges)
+```
+
+`tests/recipes.rs` runs the last three.
 
 Differences on purpose:
 
