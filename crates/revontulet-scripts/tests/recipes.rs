@@ -163,6 +163,54 @@ fn bands_go_and_edges_stay() {
     revontulet_testkit::check_gpu(&made, 256.0);
 }
 
+fn smoothed_in_passes(clip: Clip) -> Result<Clip> {
+    let mut smooth = clip;
+    for pass in 1..=3 {
+        let mut settings = DebandSettings::default();
+        settings.range = 16 * pass;
+        settings.luma_threshold = 0.77 / f32::from(pass);
+        settings.chroma_threshold = settings.luma_threshold;
+        settings.seed = u32::from(pass);
+        smooth = smooth.deband(&settings)?;
+    }
+    Ok(smooth)
+}
+
+#[test]
+fn more_passes_leave_less_banding() {
+    // A slope of one step of 8 bits in 32 samples, in steps of 10 bits.
+    let slope = |at: Position| 100.0 + (at.x + at.y) as f32 / 32.0;
+    let clip = painted(move |at| (slope(at) * 4.0).floor() / 4.0 + 0.125);
+    let error = |clip: &Clip| {
+        let frame = revontulet_testkit::render_frame(clip, 1).expect("it renders");
+        let (mut sum, mut count) = (0.0, 0.0);
+        for (y, row) in frame.rows::<f32>(0).expect("floats").enumerate() {
+            for (x, &found) in row.iter().enumerate() {
+                let at = Position {
+                    frame: 1,
+                    plane: 0,
+                    x,
+                    y,
+                };
+                sum += (found * 255.0 - slope(at)).powi(2);
+                count += 1.0;
+            }
+        }
+        (sum / count).sqrt()
+    };
+    let mut once = DebandSettings::default();
+    once.range = 16;
+    once.luma_threshold = 0.77;
+    let once = clip.clone().deband(&once).expect("valid settings");
+    let made = smoothed_in_passes(clip.clone()).expect("valid settings");
+    let (before, once, after) = (error(&clip), error(&once), error(&made));
+    assert!(
+        once < 0.8 * before && after < 0.8 * once,
+        "{before}, {once}, {after}"
+    );
+    revontulet_testkit::check_gpu(&made, 0.0001);
+}
+
 fn in_false_colours(mask: Clip) -> Result<Clip> {
     let colour = |middle: f32| {
         let apart = (Formula::clip(0) * 4.0 / 255.0 - middle).abs();

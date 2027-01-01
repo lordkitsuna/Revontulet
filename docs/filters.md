@@ -209,8 +209,9 @@ Differences from the originals, on purpose:
   as it is, and stops at 0.9.
 - `add_grain` can make grain depend on brightness itself, so `grain_mask` is only
   for looking at.
-- `deband` adds no grain, keeps the bit depth, and always dithers with the ordered
-  pattern. `keep_tv_range` is missing.
+- `deband` keeps the bit depth, and always dithers with the ordered pattern. It adds no grain:
+  `add_grain` after it does. Without grain the result never leaves the range of the samples around,
+  so `keep_tv_range` would change nothing in video that keeps to it.
 - Modes 5 to 7 are `detail`, which works with all four ways to pick samples. With `Cross` it is
   as in the original. Its limits count in thresholds of the plane, for all planes alike. Mode 5
   can boost slopes too.
@@ -1617,6 +1618,24 @@ let edges = edges.calculate([], &PlaneFormulas::all(is_edge))?;
 clip.clone().deband(&settings)?.merge(clip, edges)
 ```
 
+This removes banding in three passes, each further away and with less change, as `Deband` of
+vs-placebo does with `iterations` set to 3. Its `threshold` is 3.9 times as large as these. The
+clip should have more than 8 bits, or be in floats, as little else comes of the later passes. On
+a slope in 10 bits the error went from 0.073 steps of 8 bits to 0.045 with the first pass alone, and
+to 0.028 with all three (2026-12-31):
+
+```rust
+let mut smooth = clip;
+for pass in 1..=3 {
+    let mut settings = DebandSettings::default();
+    settings.range = 16 * pass;
+    settings.luma_threshold = 0.77 / f32::from(pass);
+    settings.chroma_threshold = settings.luma_threshold;
+    settings.seed = u32::from(pass);
+    smooth = smooth.deband(&settings)?;
+}
+```
+
 This shows a mask in false colours, from dark blue for black over green to dark red for white, as
 `ColorMap` of vszip does with `jet`:
 
@@ -1634,7 +1653,7 @@ let picture = colour(3.0)?.join_planes([colour(2.0)?, colour(1.0)?], PlaneLayout
 Ok(picture.set_colour(shown))
 ```
 
-`tests/recipes.rs` runs the last four. `ImageRead` of vszip has no counterpart, as `open` opens
+`tests/recipes.rs` runs the last five. `ImageRead` of vszip has no counterpart, as `open` opens
 pictures too.
 
 Differences on purpose:
