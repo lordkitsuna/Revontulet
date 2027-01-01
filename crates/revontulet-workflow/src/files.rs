@@ -12,6 +12,7 @@ use std::time::SystemTime;
 
 use revontulet::Clip;
 use revontulet::source;
+use revontulet_networks::NetworkWeights;
 
 use crate::child;
 
@@ -90,6 +91,9 @@ const SELF_CONTAINED: [&str; 67] = [
 /// What the names of workflow files end in.
 pub const ENDING: &str = "workflow";
 
+/// The largest file with what a network has learned.
+const MOST_WEIGHTS: u64 = 1 << 30;
+
 /// How many clips stay open.
 const MOST_OPEN: usize = 8;
 
@@ -99,14 +103,29 @@ const MOST_OPEN: usize = 8;
 pub struct Files {
     /// Where it may read and write. `None` if anywhere.
     allowed: Option<Vec<PathBuf>>,
-    open: Mutex<VecDeque<OpenFile>>,
+    open: Mutex<VecDeque<(Version, Clip)>>,
+    /// What networks have learned. The last one only, as it may be large.
+    weights: Mutex<Option<(Version, NetworkWeights)>>,
 }
 
-struct OpenFile {
+/// A file, with when it was written and how long it is, to notice another one of the same name.
+#[derive(Clone, PartialEq, Eq)]
+struct Version {
     file: PathBuf,
-    /// When it was written and how long it is, to notice another one of the same name.
-    state: (Option<SystemTime>, u64),
-    clip: Clip,
+    written: Option<SystemTime>,
+    size: u64,
+}
+
+impl Version {
+    /// `path` is the true place, and `file` what the user calls it.
+    fn of(path: PathBuf, file: &Path) -> Result<Self, String> {
+        let about = fs::metadata(&path).map_err(|error| format!("{}: {error}", file.display()))?;
+        Ok(Self {
+            file: path,
+            written: about.modified().ok(),
+            size: about.len(),
+        })
+    }
 }
 
 impl Files {
@@ -126,7 +145,7 @@ impl Files {
             folders.iter().map(|folder| true_path(folder)).collect();
         Ok(Self {
             allowed: Some(folders?),
-            open: Mutex::default(),
+            ..Self::default()
         })
     }
 
@@ -200,28 +219,51 @@ impl Files {
 
     /// Opens a video or picture, or gives the clip from when it was opened before.
     pub(crate) fn open(&self, file: &Path) -> Result<Clip, String> {
-        let path = self.existing(file)?;
-        let about = fs::metadata(&path).map_err(|error| format!("{}: {error}", file.display()))?;
-        let state = (about.modified().ok(), about.len());
-        let is_it = |open: &OpenFile| open.file == path && open.state == state;
+        let version = Version::of(self.existing(file)?, file)?;
         {
             let open = self.open.lock().expect("nothing panics while it is locked");
-            if let Some(found) = open.iter().find(|open| is_it(open)) {
-                return Ok(found.clip.clone());
+            if let Some((_, clip)) = open.iter().find(|(known, _)| *known == version) {
+                return Ok(clip.clone());
             }
         }
-        self.media(&path)?;
+        self.media(&version.file)?;
         // Without the lock, as this may take long. Two may open the same one, which does no harm.
-        let clip = source::open(&path).map_err(|error| error.to_string())?;
+        let clip = source::open(&version.file).map_err(|error| error.to_string())?;
         let mut open = self.open.lock().expect("nothing panics while it is locked");
-        open.retain(|open| open.file != path);
+        open.retain(|(known, _)| known.file != version.file);
         open.truncate(MOST_OPEN - 1);
-        open.push_front(OpenFile {
-            file: path,
-            state,
-            clip: clip.clone(),
-        });
+        open.push_front((version, clip.clone()));
         Ok(clip)
+    }
+
+    /// Reads what a network has learned, or gives it from before.
+    pub(crate) fn weights(&self, file: &Path) -> Result<NetworkWeights, String> {
+        let version = Version::of(self.existing(file)?, file)?;
+        {
+            let last = self
+                .weights
+                .lock()
+                .expect("nothing panics while it is locked");
+            if let Some((known, weights)) = &*last
+                && *known == version
+            {
+                return Ok(weights.clone());
+            }
+        }
+        // Before reading that much. The largest networks have a tenth of it.
+        if version.size > MOST_WEIGHTS {
+            return Err(format!(
+                "{} is too large for what a network has learned",
+                file.display()
+            ));
+        }
+        let weights = NetworkWeights::open(&version.file).map_err(|error| error.to_string())?;
+        let mut last = self
+            .weights
+            .lock()
+            .expect("nothing panics while it is locked");
+        *last = Some((version, weights.clone()));
+        Ok(weights)
     }
 
     fn allows(&self, path: &Path) -> bool {

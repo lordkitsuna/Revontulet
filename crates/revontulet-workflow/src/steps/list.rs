@@ -77,7 +77,11 @@ mod tests {
                         Input::YesNo => ["yes", "no"].contains(&default.as_str()),
                         Input::Range => default.contains(".."),
                         Input::Clip => false,
-                        Input::File | Input::Text | Input::List(_) | Input::OrNone(_) => true,
+                        Input::File
+                        | Input::Phrase(_)
+                        | Input::Text
+                        | Input::List(_)
+                        | Input::OrNone(_) => !default.contains("cannot name"),
                     };
                 if !is_fine {
                     wrong.push(format!("{} {}={default}", step.name, setting.name));

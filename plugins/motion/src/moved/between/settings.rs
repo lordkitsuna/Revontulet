@@ -86,10 +86,7 @@ impl InterpolateSettings {
             Some(times) => Ok(times),
             None => invalid(
                 "rate",
-                format!(
-                    "{:?} must give more than 0 and at most 100 times as many frames",
-                    self.rate
-                ),
+                "it must give more than 0 and at most 100 times as many frames".to_owned(),
             ),
         }
     }

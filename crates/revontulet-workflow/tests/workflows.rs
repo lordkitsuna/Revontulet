@@ -536,3 +536,181 @@ fn steps_can_be_looked_at() {
     let problem = revontulet_workflow::preview(&workflow, &folder.0, &files, 3, 0);
     assert_eq!(problem.expect_err("that step is wrong").line, 3, "where");
 }
+
+/// The size and the number of frames that the steps make of 6 frames of a clip.
+fn made(folder: &Folder, steps: &str) -> String {
+    let text = format!(
+        "open h264_bframes.mkv\ntrim to=6\n{steps}\n\
+         save made.mkv codec=ffv1 audio=none overwrite=yes"
+    );
+    if let Err(problem) = folder.run(&text) {
+        panic!("{steps}: {problem}");
+    }
+    folder.streams("made.mkv", "width,height,nb_read_packets")
+}
+
+/// The sums of what they make. The file itself has a number of its own each time.
+fn sums(folder: &Folder, steps: &str) -> String {
+    made(folder, steps);
+    let sums = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(folder.0.join("made.mkv"))
+        .args(["-f", "framemd5", "-"])
+        .output()
+        .expect("ffmpeg runs");
+    assert!(sums.status.success() && !sums.stdout.is_empty(), "{steps}");
+    String::from_utf8_lossy(&sums.stdout).into_owned()
+}
+
+/// Every one of these makes another picture, so no setting is lost on the way.
+fn all_differ(folder: &Folder, all: &[&str]) {
+    let mut seen: Vec<(String, &str)> = vec![(sums(folder, ""), "the clip")];
+    for steps in all {
+        let sums = sums(folder, steps);
+        if let Some((_, other)) = seen.iter().find(|(known, _)| *known == sums) {
+            panic!("the same: {steps} and {other}");
+        }
+        seen.push((sums, steps));
+    }
+}
+
+#[test]
+fn steps_that_follow_motion_find_it_themselves() {
+    let folder = Folder::new("motion");
+    let same = made(&folder, "");
+    for steps in [
+        "degrain frames=2 block_size=16 overlap=8",
+        "as film\nblur gaussian:1 gaussian:1\nas calm\nuse film\ndegrain search_in=calm",
+        "compensate offset=-2",
+        "rebuild_frames numbers=2,3",
+        "motion_blur shutter=0.5",
+        "motion_mask kind=difference:300",
+        "steady_camera frames=3 moves=shift",
+    ] {
+        assert_eq!(made(&folder, steps), same, "{steps}");
+    }
+    let calm = |search: &str| {
+        format!("as film\nblur mean:8 mean:8\nas calm\nuse film\ndegrain frames=1 {search}")
+    };
+    all_differ(
+        &folder,
+        &[
+            &calm(""),
+            &calm("search_in=calm"),
+            "degrain frames=2",
+            "degrain frames=1 smoothness=0",
+            "compensate offset=-1",
+            "compensate offset=2",
+            "rebuild_frames numbers=2,3",
+            "rebuild_frames numbers=0,1",
+            "motion_blur shutter=0.5",
+            "motion_blur shutter=1",
+            "motion_mask kind=difference:300",
+            "motion_mask kind=length:3",
+            "steady_camera frames=3 moves=shift",
+            "steady_camera frames=3",
+        ],
+    );
+    let text = "open h264_bframes.mkv\ncompensate offset=-7\nsave o.mkv";
+    let problem = folder.run(text).expect_err("too far");
+    assert!(
+        problem.text.contains("compensate: invalid offset"),
+        "{problem}"
+    );
+    let size = same.strip_suffix(",6").expect("6 frames");
+    assert_eq!(
+        made(&folder, "interpolate"),
+        format!("{size},12"),
+        "twice as many"
+    );
+}
+
+#[test]
+fn words_can_have_numbers() {
+    let folder = Folder::new("words");
+    let same = made(&folder, "");
+    let size: Vec<usize> = same
+        .split(',')
+        .map(|number| number.parse().expect("a number"))
+        .collect();
+    let high = format!("{},{},6", size[0], 2 * size[1]);
+    assert_eq!(made(&folder, "nnedi3 twice_height"), high, "nnedi3");
+    assert_eq!(made(&folder, "eedi3 keep_top"), same, "eedi3");
+    assert_eq!(made(&folder, "blur mean:2 none"), same, "blur");
+    all_differ(
+        &folder,
+        &[
+            "blur mean:2 none",
+            "blur none mean:2",
+            "blur gaussian:2 none",
+            "nnedi3 keep_top",
+            "nnedi3 keep_bottom",
+            "eedi3 keep_top",
+        ],
+    );
+    let text = "open h264_bframes.mkv\nblur gaussian none\nsave o.mkv";
+    let problem = folder.run(text).expect_err("no number");
+    assert_eq!(problem.line, 2, "{problem}");
+    assert!(problem.text.contains("gaussian:1.5"), "{problem}");
+}
+
+/// One that is named, or has settings, is on.
+#[test]
+fn settings_can_have_settings() {
+    let folder = Folder::new("nested");
+    let picture = |steps: &str| sums(&folder, steps);
+    let without = picture("deband threshold=20");
+    let with = picture("deband threshold=20 detail=yes");
+    assert!(with != without, "it changes the picture");
+    let set = "deband threshold=20 detail_most_difference=1";
+    assert!(picture(set) == with, "setting a part turns it on");
+    let off = "deband threshold=20 detail=no detail_most_difference=1";
+    assert!(picture(off) == without, "no is no");
+}
+
+#[test]
+fn networks_read_their_weights_from_the_folder() {
+    let folder = Folder::new("networks");
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/networks/tests/data");
+    fs::copy(data.join("ffdnet_color.pth"), folder.0.join("w.pth"))
+        .expect("the test data is there");
+    let before = "set_colour matrix=bt709 primaries=bt709 transfer=bt709 range=limited\n\
+                  convert layout=rgb bits=float";
+    let after = "convert layout=yuv420 bits=8 matrix=bt709 range=limited chroma_location=left";
+    let same = made(&folder, "");
+    let steps = format!("{before}\nffdnet w.pth strength=3\n{after}");
+    assert_eq!(made(&folder, &steps), same, "it runs");
+    let plain = format!("{before}\n{after}");
+    let strong = format!("{before}\nffdnet w.pth strength=30\n{after}");
+    all_differ(&folder, &[&plain, &steps, &strong]);
+    let many = format!(
+        "open h264_bframes.mkv\n{before}\n{}",
+        "ffdnet w.pth\n".repeat(9)
+    );
+    let problem = folder.run(&many).expect_err("too many");
+    assert!(problem.text.contains("more than 8"), "{problem}");
+
+    let inside = folder.0.join("inside");
+    fs::create_dir(&inside).expect("a folder");
+    fs::copy(folder.0.join("h264_bframes.mkv"), inside.join("a.mkv")).expect("a copy");
+    let files = Files::within(std::slice::from_ref(&inside)).expect("it is there");
+    // Under a name that videos have, or it would be refused for that.
+    let weights = folder.0.join("w.mkv");
+    fs::copy(data.join("ffdnet_color.pth"), &weights).expect("the test data is there");
+    let text = format!("open a.mkv\n{before}\nffdnet ../w.pth\nsave b.mkv");
+    let refused = revontulet_workflow::check(&parsed(&text), &inside, &files);
+    let problem = refused.expect_err("it lies outside");
+    assert!(
+        problem.text.contains("no folder that may be used"),
+        "{problem}"
+    );
+
+    let text =
+        format!("open h264_bframes.mkv\n{before}\nffdnet w.mkv\n{after}\nsave w.mkv overwrite=yes");
+    let problem = folder.run(&text).expect_err("it would destroy the weights");
+    assert!(
+        problem.text.contains("which this workflow reads"),
+        "{problem}"
+    );
+    assert!(weights.exists(), "they are still there");
+}

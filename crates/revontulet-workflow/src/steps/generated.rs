@@ -2,7 +2,9 @@
 //! file: change that or the filters' comments, not this.
 
 use std::ops::Range;
+use std::path::PathBuf;
 
+use revontulet::Blur;
 use revontulet::ChromaLocation;
 use revontulet::Clip;
 use revontulet::ColourPrimaries;
@@ -23,13 +25,24 @@ use revontulet_colour::HdrGamutMapping;
 use revontulet_colour::HdrToSdrSettings;
 use revontulet_colour::RetinexRgbSettings;
 use revontulet_colour::RetinexSettings;
+use revontulet_colour::ToneCurve;
 use revontulet_colour::TweakSettings;
 use revontulet_descale::DescaleEdges;
 use revontulet_descale::DescaleExt;
 use revontulet_descale::DescaleSettings;
 use revontulet_doubling::DoublingExt;
+use revontulet_doubling::Eedi2Settings;
+use revontulet_doubling::Eedi3Settings;
+use revontulet_doubling::Eedi3Strictness;
 use revontulet_doubling::EnlargeSettings;
 use revontulet_doubling::EnlargeSides;
+use revontulet_doubling::FilledRows;
+use revontulet_doubling::Nnedi3Neurons;
+use revontulet_doubling::Nnedi3Prescreen;
+use revontulet_doubling::Nnedi3Settings;
+use revontulet_doubling::Nnedi3TrainedFor;
+use revontulet_doubling::Nnedi3Window;
+use revontulet_doubling::SangnomSettings;
 use revontulet_edges::CannySettings;
 use revontulet_edges::DeblockSettings;
 use revontulet_edges::EdgeMaskSettings;
@@ -59,12 +72,31 @@ use revontulet_grain::DebandSettings;
 use revontulet_grain::FilmGrainSettings;
 use revontulet_grain::GrainExt;
 use revontulet_grain::GrainSettings;
+use revontulet_motion::CameraCompensateSettings;
+use revontulet_motion::CameraEdges;
+use revontulet_motion::CameraMoves;
+use revontulet_motion::CameraSettings;
+use revontulet_motion::CompensateSettings;
+use revontulet_motion::DegrainSettings;
+use revontulet_motion::InterpolateSettings;
+use revontulet_motion::MotionBlurSettings;
+use revontulet_motion::MotionExt;
+use revontulet_motion::MotionMaskSettings;
+use revontulet_motion::MotionPrecision;
+use revontulet_motion::RebuildReason;
+use revontulet_motion::RebuildSettings;
+use revontulet_motion::SteadySettings;
+use revontulet_networks::DpirSettings;
+use revontulet_networks::DpirTask;
+use revontulet_networks::FfdnetSettings;
+use revontulet_networks::NetworksExt;
 use revontulet_nl_means::NlMeansExt;
 use revontulet_nl_means::NlMeansSettings;
 use revontulet_nl_means::NlMeansWeighting;
 use revontulet_scripts::BandingMethod;
 use revontulet_scripts::BasedAaSettings;
 use revontulet_scripts::ColourDistanceWeight;
+use revontulet_scripts::ColourFalloff;
 use revontulet_scripts::ColourNoiseSettings;
 use revontulet_scripts::ColoursOverTimeSettings;
 use revontulet_scripts::CombMaskSettings;
@@ -89,6 +121,7 @@ use revontulet_scripts::GuidedFilterSettings;
 use revontulet_scripts::OverlaySettings;
 use revontulet_scripts::QtgmcBackBlend;
 use revontulet_scripts::QtgmcLossless;
+use revontulet_scripts::QtgmcNoiseRows;
 use revontulet_scripts::QtgmcSettings;
 use revontulet_scripts::QtgmcSharpenLimit;
 use revontulet_scripts::QtgmcSourceMatch;
@@ -123,6 +156,7 @@ use crate::setting::Choose;
 use crate::setting_info::Choice;
 use crate::step_info::Apply;
 use crate::step_info::StepInfo;
+use crate::steps::motion;
 
 pub(crate) const STEPS: &[StepInfo] = &[
     StepInfo {
@@ -180,6 +214,13 @@ pub(crate) const STEPS: &[StepInfo] = &[
         about: "Fills each plane with the average of its samples. In whole numbers that is rounded. See `plane_minimum`.",
         describe: describe_plane_average,
         apply: Apply::Filter(plane_average),
+    },
+    StepInfo {
+        name: "blur",
+        group: "basics",
+        about: "Mixes each sample with those around it, along rows and columns. Beyond the edges the last sample repeats. U and V are blurred by as many of their own samples, which is twice as far in 4:2:0.",
+        describe: describe_blur,
+        apply: Apply::Filter(blur),
     },
     StepInfo {
         name: "pick_by",
@@ -504,6 +545,34 @@ pub(crate) const STEPS: &[StepInfo] = &[
         apply: Apply::Filter(weave_fields),
     },
     StepInfo {
+        name: "sangnom",
+        group: "size",
+        about: "Fills in rows along the direction in which the rows above and below differ least, out of nine. Fast, and known for smoothing jagged edges.",
+        describe: describe_sangnom,
+        apply: Apply::Filter(sangnom),
+    },
+    StepInfo {
+        name: "nnedi3",
+        group: "size",
+        about: "Fills in rows with small neural networks. Slower, and the best at keeping fine detail and straight edges.",
+        describe: describe_nnedi3,
+        apply: Apply::Filter(nnedi3),
+    },
+    StepInfo {
+        name: "eedi2",
+        group: "size",
+        about: "Fills in rows along edges whose directions it finds and tidies up first, and takes the mean of the rows above and below everywhere else. Good at long and flat edges.",
+        describe: describe_eedi2,
+        apply: Apply::Filter(eedi2),
+    },
+    StepInfo {
+        name: "eedi3",
+        group: "size",
+        about: "Fills in rows along the cheapest path of directions through each row. The best at long and nearly flat edges, and slow. `nnedi3` makes a good `fallback` for the places without edges.",
+        describe: describe_eedi3,
+        apply: Apply::Filter(eedi3),
+    },
+    StepInfo {
         name: "enlarge",
         group: "size",
         about: "Makes a picture 2, 4 or 8 times as wide and as high, or one of both, with one of these filters, and keeps everything in its place, the chroma too. For other sizes use `resize` after it.",
@@ -518,6 +587,90 @@ pub(crate) const STEPS: &[StepInfo] = &[
         apply: Apply::Filter(descale),
     },
     StepInfo {
+        name: "ffdnet",
+        group: "neural networks",
+        about: "Removes noise with FFDNet, which is small and fast. The settings say how strong the noise is.\nThe weights are in `ffdnet_color.pth` for RGB and in `ffdnet_gray.pth` for grey clips. Those with `clip` in their names are for noise that was cut off at black and white.",
+        describe: describe_ffdnet,
+        apply: Apply::Filter(ffdnet),
+    },
+    StepInfo {
+        name: "dpir",
+        group: "neural networks",
+        about: "Removes noise or blocks with the network of DPIR, DRUNet. It is a little better than `ffdnet` and takes about ten times as long.",
+        describe: describe_dpir,
+        apply: Apply::Filter(dpir),
+    },
+    StepInfo {
+        name: "artcnn",
+        group: "neural networks",
+        about: "Doubles the width and height with ArtCNN, which was trained on drawn animation. Only for grey clips: take the brightness with `plane 0`, and enlarge U and V with `resize`.\nThe weights are in files such as `ArtCNN_R8F64.onnx`. `C4F16` is the fastest and `R16F96` the best. `DS` in a name stands for one that also sharpens, and `DN` for one that softens; both remove noise.",
+        describe: describe_artcnn,
+        apply: Apply::Filter(artcnn),
+    },
+    StepInfo {
+        name: "degrain",
+        group: "motion",
+        about: "Removes noise: each block becomes a mean of itself and of where it was in the frames around. The more a block differs there, the less it counts. Frames that are interlaced or state other colours do not count at all.",
+        describe: describe_degrain,
+        apply: Apply::Filter(degrain),
+    },
+    StepInfo {
+        name: "degrain_from",
+        group: "motion",
+        about: "Does the same as `degrain`, but takes the frames around from another clip, such as this one after another filter. If that is sharper, so becomes what can be followed.\nHow much a block counts depends on the clip that is searched for motion, not on `around`. Nothing checks whether `around` shows the same things. Frames of it that are interlaced or state other colours than the clip do not count. A sample of it that is no number can get into the result.",
+        describe: describe_degrain_from,
+        apply: Apply::Filter(degrain_from),
+    },
+    StepInfo {
+        name: "compensate",
+        group: "motion",
+        about: "Shows an earlier or later frame, with each block moved to where it is in this one. Where there is no such frame, or only another scene, it shows this frame.",
+        describe: describe_compensate,
+        apply: Apply::Filter(compensate),
+    },
+    StepInfo {
+        name: "interpolate",
+        group: "motion",
+        about: "Changes the frame rate, and makes the frames in between from the two around them, with everything moved to where it is at that time. Between two scenes, or frames that do not go together, it shows the nearer one, or the earlier one halfway. After the last frame it shows that one.",
+        describe: describe_interpolate,
+        apply: Apply::Filter(interpolate),
+    },
+    StepInfo {
+        name: "rebuild_frames",
+        group: "motion",
+        about: "Makes single frames anew, such as damaged ones, from the nearest others before and after, with everything moved to where it is at that time. The frames to make are never looked at, nor is motion to them. Between two scenes, or frames that do not go together, it shows the nearer one, or the earlier one halfway. At the start and the end of the clip it shows the nearest one. Frames that only repeat another can be made too: see `reason`. Up to 5 in a row can be made.",
+        describe: describe_rebuild_frames,
+        apply: Apply::Filter(rebuild_frames),
+    },
+    StepInfo {
+        name: "motion_blur",
+        group: "motion",
+        about: "Blurs things along their motion, as a shutter that stays open for longer does. A frame stays as it is if the one before or after is not there, shows another scene, is interlaced or states other colours.",
+        describe: describe_motion_blur,
+        apply: Apply::Filter(motion_blur),
+    },
+    StepInfo {
+        name: "motion_mask",
+        group: "motion",
+        about: "Shows the motion as a grey picture with the sample format of this clip, of which nothing else is used.",
+        describe: describe_motion_mask,
+        apply: Apply::Filter(motion_mask),
+    },
+    StepInfo {
+        name: "compensate_camera",
+        group: "motion",
+        about: "Shows another frame as the camera sees it now: shifted, turned and enlarged so that what stands still in the scene is where it is in the current frame. Where it is not known, the current frame is shown, as at another scene or if there is no such frame.",
+        describe: describe_compensate_camera,
+        apply: Apply::Filter(compensate_camera),
+    },
+    StepInfo {
+        name: "steady_camera",
+        group: "motion",
+        about: "Steadies a picture that shakes: takes the movement of the camera over some frames, finds the even movement that comes nearest to it, and moves each frame there. Scenes, and stretches between frames whose movement is not known, are steadied by themselves.\nWith `moves=shift`, turns are left alone.",
+        describe: describe_steady_camera,
+        apply: Apply::Filter(steady_camera),
+    },
+    StepInfo {
         name: "tweak",
         group: "colour",
         about: "Changes hue, saturation, brightness and contrast of YUV, or the last two of grey.",
@@ -530,6 +683,13 @@ pub(crate) const STEPS: &[StepInfo] = &[
         about: "Brings out contrast tile by tile, such as details in fog or in the dark. Each tile gets a curve after how often each level of brightness occurs in it, and in between the curves blend. Works on the brightness alone, or on red, green and blue each. Every frame gets its own curves, so brightness may flicker, and noise grows with contrast.",
         describe: describe_clahe,
         apply: Apply::Filter(clahe),
+    },
+    StepInfo {
+        name: "tone_map",
+        group: "colour",
+        about: "Fits light that is brighter than white into the range from 0 to 1. Takes RGB in floats, with linear light or PQ, the curve of HDR10: `convert` makes that. Gives linear light, which `convert` takes to any other curve. First it multiplies all light by `exposure`, from 0.001 to 1000. Each colour is mapped by itself, so very bright ones get paler.",
+        describe: describe_tone_map,
+        apply: Apply::Filter(tone_map),
     },
     StepInfo {
         name: "hdr_to_sdr",
@@ -928,6 +1088,17 @@ fn describe_plane_average(_list: &mut Description) {}
 
 fn plane_average(clip: Clip, _given: &mut Given<'_>) -> Result<Clip, String> {
     Ok(clip.plane_average())
+}
+
+fn describe_blur(list: &mut Description) {
+    list.needs::<Blur>("across", "How much from left to right.");
+    list.needs::<Blur>("down", "How much from top to bottom.");
+}
+
+fn blur(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let across: Blur = given.need("across")?;
+    let down: Blur = given.need("down")?;
+    clip.blur(across, down).map_err(|error| error.to_string())
 }
 
 fn describe_pick_by(list: &mut Description) {
@@ -1533,6 +1704,11 @@ fn describe_deband(list: &mut Description) {
         &settings.samples,
     );
     list.has("compares_mean", "Whether the mean of the samples has to be close, rather than each of them. That smooths more, and loses more detail. On by default.", &settings.compares_mean);
+    list.has("detail", "More conditions that keep detail. With them all samples are averaged at once, and `compares_mean` does nothing. In 8 bits it needs thresholds above 1.", &settings.detail.is_some());
+    let detail = settings.detail.unwrap_or_default();
+    list.has("detail_most_difference", "Each sample has to differ by less, in thresholds of the plane, from 0.01 to 100. Smaller keeps more edges. 1 by default.", &detail.most_difference);
+    list.has("detail_most_bend", "How much a line may bend that goes from a sample through the middle to the one across: the sum of the two less twice the middle has to be smaller, in thresholds of the plane, from 0.01 to 100. Smaller keeps more texture. 1 by default.", &detail.most_bend);
+    list.has("detail_is_gradual", "Whether smoothing fades out over the last third of each limit, instead of stopping at once at the limit. On by default, which is mode 6. Off is mode 5.", &detail.is_gradual);
     list.has(
         "seed",
         "Another number picks other samples. 0 by default.",
@@ -1547,6 +1723,13 @@ fn deband(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     given.set("chroma_threshold", &mut settings.chroma_threshold)?;
     given.set("samples", &mut settings.samples)?;
     given.set("compares_mean", &mut settings.compares_mean)?;
+    let mut has_detail = settings.detail.is_some() || given.has_any("detail_");
+    given.set("detail", &mut has_detail)?;
+    let mut detail = settings.detail.take().unwrap_or_default();
+    given.set("detail_most_difference", &mut detail.most_difference)?;
+    given.set("detail_most_bend", &mut detail.most_bend)?;
+    given.set("detail_is_gradual", &mut detail.is_gradual)?;
+    settings.detail = has_detail.then_some(detail);
     given.set("seed", &mut settings.seed)?;
     clip.deband(&settings).map_err(|error| error.to_string())
 }
@@ -1710,6 +1893,17 @@ fn edge_mask(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 
 fn describe_canny(list: &mut Description) {
     let settings = CannySettings::default();
+    list.has("edges_blur", "How much to blur first, against noise: the standard deviation in luma samples, from 0 to 20. 1.5 by default.", &settings.edges.blur);
+    list.has(
+        "edges_operator",
+        "How to measure edges. `prewitt` by default.",
+        &settings.edges.operator,
+    );
+    list.has(
+        "edges_scale",
+        "Multiplies what the operator finds, above 0 and up to 1000. 1 by default.",
+        &settings.edges.scale,
+    );
     list.has(
         "high",
         "An edge starts where it is at least this strong, in steps of 8-bit video. 8 by default.",
@@ -1724,6 +1918,9 @@ fn describe_canny(list: &mut Description) {
 
 fn canny(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = CannySettings::default();
+    given.set("edges_blur", &mut settings.edges.blur)?;
+    given.set("edges_operator", &mut settings.edges.operator)?;
+    given.set("edges_scale", &mut settings.edges.scale)?;
     given.set("high", &mut settings.high)?;
     given.set("low", &mut settings.low)?;
     clip.canny(&settings).map_err(|error| error.to_string())
@@ -1972,6 +2169,154 @@ fn weave_fields(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     clip.weave_fields(order).map_err(|error| error.to_string())
 }
 
+fn describe_sangnom(list: &mut Description) {
+    list.needs::<FilledRows>("rows", "Which rows to make.");
+    let settings = SangnomSettings::default();
+    list.has("threshold", "How much the rows above and below may differ along an edge, for each plane, in steps of 8-bit video from 0 to 128. Where they differ more in every direction, the mean of the samples right above and below is taken. By default 48 each.", &settings.threshold);
+}
+
+fn sangnom(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let rows: FilledRows = given.need("rows")?;
+    let mut settings = SangnomSettings::default();
+    given.set("threshold", &mut settings.threshold)?;
+    clip.sangnom(rows, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_nnedi3(list: &mut Description) {
+    list.needs::<FilledRows>("rows", "Which rows to make.");
+    let settings = Nnedi3Settings::default();
+    list.has(
+        "window",
+        "How much of the picture around a sample the network looks at. 32 by 4 by default.",
+        &settings.window,
+    );
+    list.has(
+        "neurons",
+        "How many neurons the network has. More are slower and a little better. 32 by default.",
+        &settings.neurons,
+    );
+    list.has("both_networks", "Takes the mean of two networks that learned from different pictures. It costs twice the time, and is advised to double the height. Off by default.", &settings.both_networks);
+    list.has(
+        "trained_for",
+        "What the network was trained for. `absolute_error` by default.",
+        &settings.trained_for,
+    );
+    list.has(
+        "prescreen",
+        "Where to use the network at all. `level0` by default.",
+        &settings.prescreen,
+    );
+}
+
+fn nnedi3(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let rows: FilledRows = given.need("rows")?;
+    let mut settings = Nnedi3Settings::default();
+    given.set("window", &mut settings.window)?;
+    given.set("neurons", &mut settings.neurons)?;
+    given.set("both_networks", &mut settings.both_networks)?;
+    given.set("trained_for", &mut settings.trained_for)?;
+    given.set("prescreen", &mut settings.prescreen)?;
+    clip.nnedi3(rows, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_eedi2(list: &mut Description) {
+    list.needs::<FilledRows>("rows", "Which rows to make.");
+    let settings = Eedi2Settings::default();
+    list.has(
+        "steepness",
+        "How steep an edge has to be, up to 510. 10 by default. Lower values find weaker edges.",
+        &settings.steepness,
+    );
+    list.has("line_contrast", "How much a line has to stand out from both sides, up to 1020. 20 by default. Lower values find weaker lines.", &settings.line_contrast);
+    list.has("variance", "How much 3 by 3 samples have to vary to be on an edge, up to 20000. This is the variance. 20 by default.", &settings.variance);
+    list.has(
+        "erode_below",
+        "Samples with fewer edges than this around them are not edges. 2 by default.",
+        &settings.erode_below,
+    );
+    list.has(
+        "dilate_from",
+        "Samples with at least this many edges around them become edges. 4 by default.",
+        &settings.dilate_from,
+    );
+    list.has("most_reach", "How far to look for the direction of an edge, from 1 to 29 samples. 24 by default. In 4:2:0 and 4:2:2 it is half as far for the colours. More follows flatter edges, and makes more mistakes.", &settings.most_reach);
+    list.has("tolerance", "How much samples along an edge can differ, up to 256. 50 by default. More finds more directions, and makes more mistakes.", &settings.tolerance);
+    list.has("checks_directions", "Whether to drop directions that do not fit those around them, after the rows are made. On by default.", &settings.checks_directions);
+    list.has(
+        "checks_corners",
+        "Whether to look for corners and junctions, and drop the directions there. Off by default.",
+        &settings.checks_corners,
+    );
+}
+
+fn eedi2(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let rows: FilledRows = given.need("rows")?;
+    let mut settings = Eedi2Settings::default();
+    given.set("steepness", &mut settings.steepness)?;
+    given.set("line_contrast", &mut settings.line_contrast)?;
+    given.set("variance", &mut settings.variance)?;
+    given.set("erode_below", &mut settings.erode_below)?;
+    given.set("dilate_from", &mut settings.dilate_from)?;
+    given.set("most_reach", &mut settings.most_reach)?;
+    given.set("tolerance", &mut settings.tolerance)?;
+    given.set("checks_directions", &mut settings.checks_directions)?;
+    given.set("checks_corners", &mut settings.checks_corners)?;
+    clip.eedi2(rows, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_eedi3(list: &mut Description) {
+    list.needs::<FilledRows>("rows", "Which rows to make.");
+    let settings = Eedi3Settings::default();
+    list.has("connects", "How much it counts that the samples around fit along a direction, from 0 to 1: `alpha` of the original. More connects more lines, and makes more mistakes. 0.2 by default.", &settings.connects);
+    list.has("steepens", "How much flat directions cost, from 0 to 1: `beta`. More keeps to steep ones. With `connects` it is at most 1 together. What is left of 1 counts how much the made sample differs from those above and below. 0.25 by default.", &settings.steepens);
+    list.has("straightens", "How much it costs to change the direction by one sample, from 0 to 10000: `gamma`. 20 by default.", &settings.straightens);
+    list.has(
+        "radius",
+        "How many samples on each side count for `connects`, up to 3: `nrad`. 2 by default.",
+        &settings.radius,
+    );
+    list.has("most_reach", "How many samples to the side a direction may reach, from 1 to 40: `mdis`. More takes more time and memory. 20 by default.", &settings.most_reach);
+    list.has(
+        "check",
+        "How to check the directions that were found. On by default.",
+        &settings.check.is_some(),
+    );
+    let check = settings.check.unwrap_or_default();
+    list.has(
+        "check_strictness",
+        "Which of the two sides counts: `vcheck`. `mean` by default.",
+        &check.strictness,
+    );
+    list.has("check_difference", "From which difference to the samples right above and below on only the `fallback` is taken, in steps of 8-bit video: `vthresh0`. 32 by default.", &check.difference);
+    list.has("check_change", "The same for how much more the picture changes along the direction than straight down: `vthresh1`. 64 by default.", &check.change);
+    list.has("check_reach", "Directions that reach less far to the side than this are mixed with the `fallback`: `vthresh2`. 4 by default.", &check.reach);
+    list.has("fallback", "What to take where a direction fails the check, or goes straight down: `sclip`. This clip has the format, size and length of the result, such as that of `nnedi3`. By default the samples above and below are taken. Without a check it is not used.", &settings.fallback);
+}
+
+fn eedi3(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let rows: FilledRows = given.need("rows")?;
+    let mut settings = Eedi3Settings::default();
+    given.set("connects", &mut settings.connects)?;
+    given.set("steepens", &mut settings.steepens)?;
+    given.set("straightens", &mut settings.straightens)?;
+    given.set("radius", &mut settings.radius)?;
+    given.set("most_reach", &mut settings.most_reach)?;
+    let mut has_check = settings.check.is_some() || given.has_any("check_");
+    given.set("check", &mut has_check)?;
+    let mut check = settings.check.take().unwrap_or_default();
+    given.set("check_strictness", &mut check.strictness)?;
+    given.set("check_difference", &mut check.difference)?;
+    given.set("check_change", &mut check.change)?;
+    given.set("check_reach", &mut check.reach)?;
+    settings.check = has_check.then_some(check);
+    given.set("fallback", &mut settings.fallback)?;
+    clip.eedi3(rows, &settings)
+        .map_err(|error| error.to_string())
+}
+
 fn describe_enlarge(list: &mut Description) {
     let settings = EnlargeSettings::default();
     list.has(
@@ -2012,6 +2357,495 @@ fn descale(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     given.set("kernel", &mut settings.kernel)?;
     given.set("beyond_edges", &mut settings.beyond_edges)?;
     clip.descale(width, height, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_ffdnet(list: &mut Description) {
+    list.needs::<PathBuf>(
+        "weights",
+        "The file with what the network has learned, which you have to get yourself.",
+    );
+    let settings = FfdnetSettings::default();
+    list.has("strength", "How far samples usually are from the true ones, in steps of 8-bit video, from 0 to 100. 5 by default.", &settings.strength);
+}
+
+fn ffdnet(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let weights = given.weights("weights")?;
+    let mut settings = FfdnetSettings::default();
+    given.set("strength", &mut settings.strength)?;
+    clip.ffdnet(&weights, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_dpir(list: &mut Description) {
+    list.needs::<PathBuf>(
+        "weights",
+        "The file with what the network has learned, which you have to get yourself.",
+    );
+    let settings = DpirSettings::default();
+    list.has(
+        "removes",
+        "What the weights were trained to remove. Noise by default.",
+        &settings.removes,
+    );
+    list.has("strength", "How strong the damage is, from 0 to 100. For noise, it is how far samples usually are from the true ones, in steps of 8-bit video. For blocks, it is about 100 less the quality of a JPEG picture that looks as bad. 5 by default.", &settings.strength);
+}
+
+fn dpir(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let weights = given.weights("weights")?;
+    let mut settings = DpirSettings::default();
+    given.set("removes", &mut settings.removes)?;
+    given.set("strength", &mut settings.strength)?;
+    clip.dpir(&weights, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_artcnn(list: &mut Description) {
+    list.needs::<PathBuf>(
+        "weights",
+        "The file with what the network has learned, which you have to get yourself.",
+    );
+}
+
+fn artcnn(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let weights = given.weights("weights")?;
+    clip.artcnn(&weights).map_err(|error| error.to_string())
+}
+
+fn describe_degrain(list: &mut Description) {
+    let settings = DegrainSettings::default();
+    list.has("most_difference", "For each plane: a block that differs this much does not count, and one that differs less counts more. This is a sum over 64 samples of all planes, in steps of 8-bit video. From 0 to 16384, and 400 by default. 0 leaves a plane as it is.", &settings.most_difference);
+    list.has("frames", "How many frames before and after each one to use at most, of those that the motion is known for. 6 by default, so all of them.", &settings.frames);
+    list.has("shares", "How much a block that does not differ at all counts, first for the frames next to this one, then for those after them, and so on. The block itself counts 1. From 0 to 100, and 1 by default, which removes the most noise. With smaller numbers farther away, moving things stay clearer: `0.667,0.167,0,0,0,0` is a binomial blur over five frames.", &settings.shares);
+    list.has("most_change", "How much a sample may change at most, in steps of 8-bit video. 255, the default, allows everything.", &settings.most_change);
+    let search = motion::search();
+    list.has(
+        "search_in",
+        "A clip in which to look for motion instead of this one, such as one with less noise.",
+        &None::<Clip>,
+    );
+    list.has("block_size", "How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. Large ones are surer, and small ones follow small things.", &search.block_size);
+    list.has("overlap", "How many of those samples the next block shares, up to half of them. An even number, 4 by default. More hides the borders between blocks, and takes longer.", &search.overlap);
+    list.has(
+        "precision",
+        "How exact the vectors are. `half` by default.",
+        &search.precision,
+    );
+    list.has("smoothness", "How much a block should move as those around it, from 0 to 256. 16 by default: a vector that is one sample off costs as much as a difference of 16 steps of 8-bit video, added up over 64 samples.", &search.smoothness);
+    list.has("scene_difference", "Blocks that differ by more than this count as changed, up to 16384. This is a sum over 64 samples, in steps of 8-bit video. 400 by default.", &search.scene_difference);
+    list.has("scene_share", "If more than this share of the blocks has changed, the frames show different scenes, and there is no motion between them. From 0 to 1, and 0.5 by default.", &search.scene_share);
+}
+
+fn degrain(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let mut settings = DegrainSettings::default();
+    given.set("most_difference", &mut settings.most_difference)?;
+    given.set("frames", &mut settings.frames)?;
+    given.set("shares", &mut settings.shares)?;
+    given.set("most_change", &mut settings.most_change)?;
+    let mut search = motion::search();
+    search.frames = settings.frames;
+    let mut search_in = None::<Clip>;
+    given.set("search_in", &mut search_in)?;
+    given.set("block_size", &mut search.block_size)?;
+    given.set("overlap", &mut search.overlap)?;
+    given.set("precision", &mut search.precision)?;
+    given.set("smoothness", &mut search.smoothness)?;
+    given.set("scene_difference", &mut search.scene_difference)?;
+    given.set("scene_share", &mut search.scene_share)?;
+    let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;
+    clip.degrain(&motion, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_degrain_from(list: &mut Description) {
+    list.needs::<Clip>("around", "The clip to take the frames around from.");
+    let settings = DegrainSettings::default();
+    list.has("most_difference", "For each plane: a block that differs this much does not count, and one that differs less counts more. This is a sum over 64 samples of all planes, in steps of 8-bit video. From 0 to 16384, and 400 by default. 0 leaves a plane as it is.", &settings.most_difference);
+    list.has("frames", "How many frames before and after each one to use at most, of those that the motion is known for. 6 by default, so all of them.", &settings.frames);
+    list.has("shares", "How much a block that does not differ at all counts, first for the frames next to this one, then for those after them, and so on. The block itself counts 1. From 0 to 100, and 1 by default, which removes the most noise. With smaller numbers farther away, moving things stay clearer: `0.667,0.167,0,0,0,0` is a binomial blur over five frames.", &settings.shares);
+    list.has("most_change", "How much a sample may change at most, in steps of 8-bit video. 255, the default, allows everything.", &settings.most_change);
+    let search = motion::search();
+    list.has(
+        "search_in",
+        "A clip in which to look for motion instead of this one, such as one with less noise.",
+        &None::<Clip>,
+    );
+    list.has("block_size", "How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. Large ones are surer, and small ones follow small things.", &search.block_size);
+    list.has("overlap", "How many of those samples the next block shares, up to half of them. An even number, 4 by default. More hides the borders between blocks, and takes longer.", &search.overlap);
+    list.has(
+        "precision",
+        "How exact the vectors are. `half` by default.",
+        &search.precision,
+    );
+    list.has("smoothness", "How much a block should move as those around it, from 0 to 256. 16 by default: a vector that is one sample off costs as much as a difference of 16 steps of 8-bit video, added up over 64 samples.", &search.smoothness);
+    list.has("scene_difference", "Blocks that differ by more than this count as changed, up to 16384. This is a sum over 64 samples, in steps of 8-bit video. 400 by default.", &search.scene_difference);
+    list.has("scene_share", "If more than this share of the blocks has changed, the frames show different scenes, and there is no motion between them. From 0 to 1, and 0.5 by default.", &search.scene_share);
+}
+
+fn degrain_from(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let around: Clip = given.need("around")?;
+    let mut settings = DegrainSettings::default();
+    given.set("most_difference", &mut settings.most_difference)?;
+    given.set("frames", &mut settings.frames)?;
+    given.set("shares", &mut settings.shares)?;
+    given.set("most_change", &mut settings.most_change)?;
+    let mut search = motion::search();
+    search.frames = settings.frames;
+    let mut search_in = None::<Clip>;
+    given.set("search_in", &mut search_in)?;
+    given.set("block_size", &mut search.block_size)?;
+    given.set("overlap", &mut search.overlap)?;
+    given.set("precision", &mut search.precision)?;
+    given.set("smoothness", &mut search.smoothness)?;
+    given.set("scene_difference", &mut search.scene_difference)?;
+    given.set("scene_share", &mut search.scene_share)?;
+    let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;
+    clip.degrain_from(around, &motion, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_compensate(list: &mut Description) {
+    let settings = CompensateSettings::default();
+    list.has("offset", "Which frame to move, counted from this one: -1, the default, is the one before, and 1 is the next one.", &settings.offset);
+    list.has("most_difference", "Blocks that differ this much or more are taken from this frame instead. This is a sum over 64 samples of all planes, in steps of 8-bit video, from 0 to 16384. 10000 by default.", &settings.most_difference);
+    let search = motion::search();
+    list.has(
+        "search_in",
+        "A clip in which to look for motion instead of this one, such as one with less noise.",
+        &None::<Clip>,
+    );
+    list.has("block_size", "How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. Large ones are surer, and small ones follow small things.", &search.block_size);
+    list.has("overlap", "How many of those samples the next block shares, up to half of them. An even number, 4 by default. More hides the borders between blocks, and takes longer.", &search.overlap);
+    list.has(
+        "precision",
+        "How exact the vectors are. `half` by default.",
+        &search.precision,
+    );
+    list.has("smoothness", "How much a block should move as those around it, from 0 to 256. 16 by default: a vector that is one sample off costs as much as a difference of 16 steps of 8-bit video, added up over 64 samples.", &search.smoothness);
+    list.has("scene_difference", "Blocks that differ by more than this count as changed, up to 16384. This is a sum over 64 samples, in steps of 8-bit video. 400 by default.", &search.scene_difference);
+    list.has("scene_share", "If more than this share of the blocks has changed, the frames show different scenes, and there is no motion between them. From 0 to 1, and 0.5 by default.", &search.scene_share);
+}
+
+fn compensate(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let mut settings = CompensateSettings::default();
+    given.set("offset", &mut settings.offset)?;
+    given.set("most_difference", &mut settings.most_difference)?;
+    let mut search = motion::search();
+    search.frames = motion::as_far_as(settings.offset);
+    let mut search_in = None::<Clip>;
+    given.set("search_in", &mut search_in)?;
+    given.set("block_size", &mut search.block_size)?;
+    given.set("overlap", &mut search.overlap)?;
+    given.set("precision", &mut search.precision)?;
+    given.set("smoothness", &mut search.smoothness)?;
+    given.set("scene_difference", &mut search.scene_difference)?;
+    given.set("scene_share", &mut search.scene_share)?;
+    let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;
+    clip.compensate(&motion, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_interpolate(list: &mut Description) {
+    let settings = InterpolateSettings::default();
+    list.has(
+        "rate",
+        "The new frame rate. Twice that of the clip by default.",
+        &settings.rate,
+    );
+    let search = motion::search();
+    list.has(
+        "search_in",
+        "A clip in which to look for motion instead of this one, such as one with less noise.",
+        &None::<Clip>,
+    );
+    list.has("block_size", "How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. Large ones are surer, and small ones follow small things.", &search.block_size);
+    list.has("overlap", "How many of those samples the next block shares, up to half of them. An even number, 4 by default. More hides the borders between blocks, and takes longer.", &search.overlap);
+    list.has(
+        "precision",
+        "How exact the vectors are. `half` by default.",
+        &search.precision,
+    );
+    list.has("smoothness", "How much a block should move as those around it, from 0 to 256. 16 by default: a vector that is one sample off costs as much as a difference of 16 steps of 8-bit video, added up over 64 samples.", &search.smoothness);
+    list.has("scene_difference", "Blocks that differ by more than this count as changed, up to 16384. This is a sum over 64 samples, in steps of 8-bit video. 400 by default.", &search.scene_difference);
+    list.has("scene_share", "If more than this share of the blocks has changed, the frames show different scenes, and there is no motion between them. From 0 to 1, and 0.5 by default.", &search.scene_share);
+}
+
+fn interpolate(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let mut settings = InterpolateSettings::default();
+    given.set("rate", &mut settings.rate)?;
+    let mut search = motion::search();
+    search.frames = 1;
+    let mut search_in = None::<Clip>;
+    given.set("search_in", &mut search_in)?;
+    given.set("block_size", &mut search.block_size)?;
+    given.set("overlap", &mut search.overlap)?;
+    given.set("precision", &mut search.precision)?;
+    given.set("smoothness", &mut search.smoothness)?;
+    given.set("scene_difference", &mut search.scene_difference)?;
+    given.set("scene_share", &mut search.scene_share)?;
+    let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;
+    clip.interpolate(&motion, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_rebuild_frames(list: &mut Description) {
+    let settings = RebuildSettings::default();
+    list.has(
+        "numbers",
+        "Their numbers, counted from 0, in any order. None by default.",
+        &settings.numbers,
+    );
+    list.has(
+        "reason",
+        "What is wrong with them. `damaged` by default.",
+        &settings.reason,
+    );
+    let search = motion::search();
+    list.has(
+        "search_in",
+        "A clip in which to look for motion instead of this one, such as one with less noise.",
+        &None::<Clip>,
+    );
+    list.has("block_size", "How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. Large ones are surer, and small ones follow small things.", &search.block_size);
+    list.has("overlap", "How many of those samples the next block shares, up to half of them. An even number, 4 by default. More hides the borders between blocks, and takes longer.", &search.overlap);
+    list.has(
+        "precision",
+        "How exact the vectors are. `half` by default.",
+        &search.precision,
+    );
+    list.has("smoothness", "How much a block should move as those around it, from 0 to 256. 16 by default: a vector that is one sample off costs as much as a difference of 16 steps of 8-bit video, added up over 64 samples.", &search.smoothness);
+    list.has("scene_difference", "Blocks that differ by more than this count as changed, up to 16384. This is a sum over 64 samples, in steps of 8-bit video. 400 by default.", &search.scene_difference);
+    list.has("scene_share", "If more than this share of the blocks has changed, the frames show different scenes, and there is no motion between them. From 0 to 1, and 0.5 by default.", &search.scene_share);
+}
+
+fn rebuild_frames(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let mut settings = RebuildSettings::default();
+    given.set("numbers", &mut settings.numbers)?;
+    given.set("reason", &mut settings.reason)?;
+    let mut search = motion::search();
+    search.frames = motion::in_a_row(&settings.numbers, clip.info().frame_count);
+    let mut search_in = None::<Clip>;
+    given.set("search_in", &mut search_in)?;
+    given.set("block_size", &mut search.block_size)?;
+    given.set("overlap", &mut search.overlap)?;
+    given.set("precision", &mut search.precision)?;
+    given.set("smoothness", &mut search.smoothness)?;
+    given.set("scene_difference", &mut search.scene_difference)?;
+    given.set("scene_share", &mut search.scene_share)?;
+    let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;
+    clip.rebuild_frames(&motion, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_motion_blur(list: &mut Description) {
+    let settings = MotionBlurSettings::default();
+    list.has("shutter", "How long the shutter is open, as a share of the time from one frame to the next. From 0 to 2, and 0.5 by default, as is common for films.", &settings.shutter);
+    list.has("step", "How far apart the samples are at most that are read along the way, from 0.25 to 16. 1 by default. More is faster, and rougher. Ways longer than 64 times this have 64 reads.", &settings.step);
+    let search = motion::search();
+    list.has(
+        "search_in",
+        "A clip in which to look for motion instead of this one, such as one with less noise.",
+        &None::<Clip>,
+    );
+    list.has("block_size", "How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. Large ones are surer, and small ones follow small things.", &search.block_size);
+    list.has("overlap", "How many of those samples the next block shares, up to half of them. An even number, 4 by default. More hides the borders between blocks, and takes longer.", &search.overlap);
+    list.has(
+        "precision",
+        "How exact the vectors are. `half` by default.",
+        &search.precision,
+    );
+    list.has("smoothness", "How much a block should move as those around it, from 0 to 256. 16 by default: a vector that is one sample off costs as much as a difference of 16 steps of 8-bit video, added up over 64 samples.", &search.smoothness);
+    list.has("scene_difference", "Blocks that differ by more than this count as changed, up to 16384. This is a sum over 64 samples, in steps of 8-bit video. 400 by default.", &search.scene_difference);
+    list.has("scene_share", "If more than this share of the blocks has changed, the frames show different scenes, and there is no motion between them. From 0 to 1, and 0.5 by default.", &search.scene_share);
+}
+
+fn motion_blur(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let mut settings = MotionBlurSettings::default();
+    given.set("shutter", &mut settings.shutter)?;
+    given.set("step", &mut settings.step)?;
+    let mut search = motion::search();
+    search.frames = 1;
+    let mut search_in = None::<Clip>;
+    given.set("search_in", &mut search_in)?;
+    given.set("block_size", &mut search.block_size)?;
+    given.set("overlap", &mut search.overlap)?;
+    given.set("precision", &mut search.precision)?;
+    given.set("smoothness", &mut search.smoothness)?;
+    given.set("scene_difference", &mut search.scene_difference)?;
+    given.set("scene_share", &mut search.scene_share)?;
+    let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;
+    clip.motion_blur(&motion, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_motion_mask(list: &mut Description) {
+    let settings = MotionMaskSettings::default();
+    list.has(
+        "kind",
+        "What makes the mask bright. `length:100` by default.",
+        &settings.kind,
+    );
+    list.has(
+        "offset",
+        "The motion to which frame, counted from this one. -1, the default, is the one before.",
+        &settings.offset,
+    );
+    list.has("gamma", "A curve: below 1 small numbers get brighter, and above 1 darker. From 0.01 to 100, and 1 by default.", &settings.gamma);
+    list.has("other_scene", "How bright the mask is if the other frame shows another scene or is not there, from 0 to 1. 0 by default. `other_scene` does not use it.", &settings.other_scene);
+    let search = motion::search();
+    list.has(
+        "search_in",
+        "A clip in which to look for motion instead of this one, such as one with less noise.",
+        &None::<Clip>,
+    );
+    list.has("block_size", "How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. Large ones are surer, and small ones follow small things.", &search.block_size);
+    list.has("overlap", "How many of those samples the next block shares, up to half of them. An even number, 4 by default. More hides the borders between blocks, and takes longer.", &search.overlap);
+    list.has(
+        "precision",
+        "How exact the vectors are. `half` by default.",
+        &search.precision,
+    );
+    list.has("smoothness", "How much a block should move as those around it, from 0 to 256. 16 by default: a vector that is one sample off costs as much as a difference of 16 steps of 8-bit video, added up over 64 samples.", &search.smoothness);
+    list.has("scene_difference", "Blocks that differ by more than this count as changed, up to 16384. This is a sum over 64 samples, in steps of 8-bit video. 400 by default.", &search.scene_difference);
+    list.has("scene_share", "If more than this share of the blocks has changed, the frames show different scenes, and there is no motion between them. From 0 to 1, and 0.5 by default.", &search.scene_share);
+}
+
+fn motion_mask(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let mut settings = MotionMaskSettings::default();
+    given.set("kind", &mut settings.kind)?;
+    given.set("offset", &mut settings.offset)?;
+    given.set("gamma", &mut settings.gamma)?;
+    given.set("other_scene", &mut settings.other_scene)?;
+    let mut search = motion::search();
+    search.frames = motion::as_far_as(settings.offset);
+    let mut search_in = None::<Clip>;
+    given.set("search_in", &mut search_in)?;
+    given.set("block_size", &mut search.block_size)?;
+    given.set("overlap", &mut search.overlap)?;
+    given.set("precision", &mut search.precision)?;
+    given.set("smoothness", &mut search.smoothness)?;
+    given.set("scene_difference", &mut search.scene_difference)?;
+    given.set("scene_share", &mut search.scene_share)?;
+    let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;
+    clip.motion_mask(&motion, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_compensate_camera(list: &mut Description) {
+    let settings = CameraCompensateSettings::default();
+    list.has(
+        "offset",
+        "The frame to show, counted from this one. -1, the default, is the one before.",
+        &settings.offset,
+    );
+    list.has(
+        "beyond_edges",
+        "What to show where that frame has nothing. `repeat` by default.",
+        &settings.beyond_edges,
+    );
+    let search = motion::search_for_camera();
+    list.has(
+        "search_in",
+        "A clip in which to look for motion instead of this one, such as one with less noise.",
+        &None::<Clip>,
+    );
+    list.has("block_size", "How many samples a block has along each side: 4, 8, 16 or 32. Large ones are surer, and small ones follow small things.", &search.block_size);
+    list.has("overlap", "How many of those samples the next block shares, up to half of them. An even number. More hides the borders between blocks, and takes longer.", &search.overlap);
+    list.has(
+        "precision",
+        "How exact the vectors are. `half` by default.",
+        &search.precision,
+    );
+    list.has("smoothness", "How much a block should move as those around it, from 0 to 256. 16 by default: a vector that is one sample off costs as much as a difference of 16 steps of 8-bit video, added up over 64 samples.", &search.smoothness);
+    list.has("scene_difference", "Blocks that differ by more than this count as changed, up to 16384. This is a sum over 64 samples, in steps of 8-bit video. 400 by default.", &search.scene_difference);
+    list.has("scene_share", "If more than this share of the blocks has changed, the frames show different scenes, and there is no motion between them. From 0 to 1, and 0.5 by default.", &search.scene_share);
+    let camera = CameraSettings::default();
+    list.has(
+        "moves",
+        "What the camera can do. `all` by default.",
+        &camera.moves,
+    );
+    list.has("share", "If less than this share of the blocks moves with the camera, its movement is not known. From 0 to 1, and 0.25 by default.", &camera.share);
+}
+
+fn compensate_camera(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let mut settings = CameraCompensateSettings::default();
+    given.set("offset", &mut settings.offset)?;
+    given.set("beyond_edges", &mut settings.beyond_edges)?;
+    let mut search = motion::search_for_camera();
+    search.frames = motion::as_far_as(settings.offset);
+    let mut search_in = None::<Clip>;
+    given.set("search_in", &mut search_in)?;
+    given.set("block_size", &mut search.block_size)?;
+    given.set("overlap", &mut search.overlap)?;
+    given.set("precision", &mut search.precision)?;
+    given.set("smoothness", &mut search.smoothness)?;
+    given.set("scene_difference", &mut search.scene_difference)?;
+    given.set("scene_share", &mut search.scene_share)?;
+    let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;
+    let mut camera = CameraSettings::default();
+    given.set("moves", &mut camera.moves)?;
+    given.set("share", &mut camera.share)?;
+    let camera = motion::find_camera(&clip, &motion, &camera)?;
+    clip.compensate_camera(&camera, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_steady_camera(list: &mut Description) {
+    let settings = SteadySettings::default();
+    list.has("frames", "How many frames before and after each one say how the camera would move if it did not shake, from 1 to 60. 7 by default. More frames also take away slower shaking. But they change even zooms and turns, and need more memory.", &settings.frames);
+    list.has("most_shift", "How many samples any place of the picture is moved at most, from 0 to 1000. 16 by default. Where more is needed, some of the shaking stays.", &settings.most_shift);
+    list.has(
+        "beyond_edges",
+        "What to show where a moved frame has nothing. `repeat` by default.",
+        &settings.beyond_edges,
+    );
+    let search = motion::search_for_camera();
+    list.has(
+        "search_in",
+        "A clip in which to look for motion instead of this one, such as one with less noise.",
+        &None::<Clip>,
+    );
+    list.has("block_size", "How many samples a block has along each side: 4, 8, 16 or 32. Large ones are surer, and small ones follow small things.", &search.block_size);
+    list.has("overlap", "How many of those samples the next block shares, up to half of them. An even number. More hides the borders between blocks, and takes longer.", &search.overlap);
+    list.has(
+        "precision",
+        "How exact the vectors are. `half` by default.",
+        &search.precision,
+    );
+    list.has("smoothness", "How much a block should move as those around it, from 0 to 256. 16 by default: a vector that is one sample off costs as much as a difference of 16 steps of 8-bit video, added up over 64 samples.", &search.smoothness);
+    list.has("scene_difference", "Blocks that differ by more than this count as changed, up to 16384. This is a sum over 64 samples, in steps of 8-bit video. 400 by default.", &search.scene_difference);
+    list.has("scene_share", "If more than this share of the blocks has changed, the frames show different scenes, and there is no motion between them. From 0 to 1, and 0.5 by default.", &search.scene_share);
+    let camera = CameraSettings::default();
+    list.has(
+        "moves",
+        "What the camera can do. `all` by default.",
+        &camera.moves,
+    );
+    list.has("share", "If less than this share of the blocks moves with the camera, its movement is not known. From 0 to 1, and 0.25 by default.", &camera.share);
+}
+
+fn steady_camera(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let mut settings = SteadySettings::default();
+    given.set("frames", &mut settings.frames)?;
+    given.set("most_shift", &mut settings.most_shift)?;
+    given.set("beyond_edges", &mut settings.beyond_edges)?;
+    let mut search = motion::search_for_camera();
+    search.frames = 1;
+    let mut search_in = None::<Clip>;
+    given.set("search_in", &mut search_in)?;
+    given.set("block_size", &mut search.block_size)?;
+    given.set("overlap", &mut search.overlap)?;
+    given.set("precision", &mut search.precision)?;
+    given.set("smoothness", &mut search.smoothness)?;
+    given.set("scene_difference", &mut search.scene_difference)?;
+    given.set("scene_share", &mut search.scene_share)?;
+    let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;
+    let mut camera = CameraSettings::default();
+    given.set("moves", &mut camera.moves)?;
+    given.set("share", &mut camera.share)?;
+    let camera = motion::find_camera(&clip, &motion, &camera)?;
+    clip.steady_camera(&camera, &settings)
         .map_err(|error| error.to_string())
 }
 
@@ -2065,6 +2899,21 @@ fn clahe(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     clip.clahe(&settings).map_err(|error| error.to_string())
 }
 
+fn describe_tone_map(list: &mut Description) {
+    list.needs::<ToneCurve>("curve", "Which curve to squeeze light with, and up to which light. 1 is the white of ordinary video, and HDR made for 1000 candela per square metre has its peak at 4.9.");
+    list.needs::<f32>(
+        "exposure",
+        "What to multiply all light by first. 1 leaves it.",
+    );
+}
+
+fn tone_map(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let curve: ToneCurve = given.need("curve")?;
+    let exposure: f32 = given.need("exposure")?;
+    clip.tone_map(curve, exposure)
+        .map_err(|error| error.to_string())
+}
+
 fn describe_hdr_to_sdr(list: &mut Description) {
     let settings = HdrToSdrSettings::default();
     list.has(
@@ -2077,12 +2926,30 @@ fn describe_hdr_to_sdr(list: &mut Description) {
         "Where colours go that ordinary video cannot show. `perceptual` by default.",
         &settings.mapping,
     );
+    list.has(
+        "detail",
+        "Keeps contrast in small details.",
+        &settings.detail.is_some(),
+    );
+    let detail = settings.detail.unwrap_or_default();
+    list.has("detail_strength", "How much of the contrast to keep, from 0 to 2. 1 is all of it. Much can leave halos around edges. 0.3 by default.", &detail.strength);
+    list.has(
+        "detail_size",
+        "How large details are, in samples from 1 to 10. 3.5 by default.",
+        &detail.size,
+    );
 }
 
 fn hdr_to_sdr(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = HdrToSdrSettings::default();
     given.set("gamut", &mut settings.gamut)?;
     given.set("mapping", &mut settings.mapping)?;
+    let mut has_detail = settings.detail.is_some() || given.has_any("detail_");
+    given.set("detail", &mut has_detail)?;
+    let mut detail = settings.detail.take().unwrap_or_default();
+    given.set("detail_strength", &mut detail.strength)?;
+    given.set("detail_size", &mut detail.size)?;
+    settings.detail = has_detail.then_some(detail);
     clip.hdr_to_sdr(&settings)
         .map_err(|error| error.to_string())
 }
@@ -2154,7 +3021,7 @@ fn describe_dehalo_alpha(list: &mut Description) {
     );
     list.has(
         "dark",
-        "How much of dark halos to remove, from 0 to 1. 0 by default, as that often thins lines.",
+        "How much of dark halos to remove, from 0 to 1. That often thins lines.",
         &settings.dark,
     );
     list.has(
@@ -2178,6 +3045,24 @@ fn dehalo_alpha(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 
 fn describe_fine_dehalo(list: &mut Description) {
     let settings = FineDehaloSettings::default();
+    list.has("alpha_blur", "About how wide halos are: the standard deviation of a blur in samples, from 0.01 to 16. 1.4 by default.", &settings.alpha.blur);
+    list.has("alpha_low_sensitivity", "How much of its height an edge has to lose by the blur before some of it is kept, in 255ths, from 0 to 100. More removes more. 50 by default.", &settings.alpha.low_sensitivity);
+    list.has("alpha_high_sensitivity", "How fast the original comes back beyond that, from 0 to 100. More removes less. 50 by default.", &settings.alpha.high_sensitivity);
+    list.has(
+        "alpha_enlargement",
+        "How much larger to work, from 1 to 4. More leaves fewer jagged edges. 1.5 by default.",
+        &settings.alpha.enlargement,
+    );
+    list.has(
+        "alpha_dark",
+        "How much of dark halos to remove, from 0 to 1. That often thins lines.",
+        &settings.alpha.dark,
+    );
+    list.has(
+        "alpha_bright",
+        "How much of bright halos to remove, from 0 to 1. 1 by default.",
+        &settings.alpha.bright,
+    );
     list.has(
         "radius",
         "How far from an edge its halo reaches, from 1 to 16 samples. 2 by default.",
@@ -2194,6 +3079,15 @@ fn describe_fine_dehalo(list: &mut Description) {
 
 fn fine_dehalo(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = FineDehaloSettings::default();
+    given.set("alpha_blur", &mut settings.alpha.blur)?;
+    given.set("alpha_low_sensitivity", &mut settings.alpha.low_sensitivity)?;
+    given.set(
+        "alpha_high_sensitivity",
+        &mut settings.alpha.high_sensitivity,
+    )?;
+    given.set("alpha_enlargement", &mut settings.alpha.enlargement)?;
+    given.set("alpha_dark", &mut settings.alpha.dark)?;
+    given.set("alpha_bright", &mut settings.alpha.bright)?;
     given.set("radius", &mut settings.radius)?;
     given.set("strong_edges", &mut settings.strong_edges)?;
     given.set("all_edges", &mut settings.all_edges)?;
@@ -2297,6 +3191,19 @@ fn yahr(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 fn describe_based_aa(list: &mut Description) {
     let settings = BasedAaSettings::default();
     list.has("enlargement", "How much larger to work, from 1 to 4: `rfactor` of the original. More keeps more detail and takes longer. 2 by default. Above 2 the picture is first made 4 times as wide and high.", &settings.enlargement);
+    list.has("directions_connects", "How much it counts that the samples around fit along a direction, from 0 to 1: `alpha` of the original. More connects more lines, and makes more mistakes.", &settings.directions.connects);
+    list.has("directions_steepens", "How much flat directions cost, from 0 to 1: `beta`. More keeps to steep ones. With `directions_connects` it is at most 1 together. What is left of 1 counts how much the made sample differs from those above and below.", &settings.directions.steepens);
+    list.has(
+        "directions_straightens",
+        "How much it costs to change the direction by one sample, from 0 to 10000: `gamma`.",
+        &settings.directions.straightens,
+    );
+    list.has(
+        "directions_radius",
+        "How many samples on each side count for `directions_connects`, up to 3: `nrad`.",
+        &settings.directions.radius,
+    );
+    list.has("directions_most_reach", "How many samples to the side a direction may reach, from 1 to 40: `mdis`. More takes more time and memory.", &settings.directions.most_reach);
     list.has("edge_strength", "From which strength on edges are smoothed, from 0 to 255: `mask_thr`. 60 by default. `none` smooths everywhere.", &settings.edge_strength);
     list.has("scaling", "How much of what enlarging and shrinking alone change to keep, from 0 to 1: `pscale`. 0 by default.", &settings.scaling);
     list.has(
@@ -2309,6 +3216,14 @@ fn describe_based_aa(list: &mut Description) {
 fn based_aa(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = BasedAaSettings::default();
     given.set("enlargement", &mut settings.enlargement)?;
+    given.set("directions_connects", &mut settings.directions.connects)?;
+    given.set("directions_steepens", &mut settings.directions.steepens)?;
+    given.set(
+        "directions_straightens",
+        &mut settings.directions.straightens,
+    )?;
+    given.set("directions_radius", &mut settings.directions.radius)?;
+    given.set("directions_most_reach", &mut settings.directions.most_reach)?;
     given.set("edge_strength", &mut settings.edge_strength)?;
     given.set("scaling", &mut settings.scaling)?;
     given.set("cleans_halos", &mut settings.cleans_halos)?;
@@ -2322,6 +3237,39 @@ fn describe_qtgmc(list: &mut Description) {
     );
     let settings = QtgmcSettings::default();
     list.has("range", "Whether whole numbers use the full range, for the motion search. `limited` by default, as in nearly all video. It makes no difference for floats.", &settings.range);
+    list.has(
+        "interpolation_window",
+        "How much of the picture around a sample the network looks at.",
+        &settings.interpolation.window,
+    );
+    list.has(
+        "interpolation_neurons",
+        "How many neurons the network has. More are slower and a little better.",
+        &settings.interpolation.neurons,
+    );
+    list.has("interpolation_both_networks", "Takes the mean of two networks that learned from different pictures. It costs twice the time, and is advised to double the height.", &settings.interpolation.both_networks);
+    list.has(
+        "interpolation_trained_for",
+        "What the network was trained for.",
+        &settings.interpolation.trained_for,
+    );
+    list.has(
+        "interpolation_prescreen",
+        "Where to use the network at all.",
+        &settings.interpolation.prescreen,
+    );
+    list.has("noise", "What to do with the noise of the source. The means take a part of it away. Without this, it stays at that.", &settings.noise.is_some());
+    let noise = settings.noise.unwrap_or_default();
+    list.has("noise_is_along_motion", "Whether the denoiser sees the frames around as if nothing had moved. Better where there is motion, and slower. On by default.", &noise.is_along_motion);
+    list.has("noise_cleans_source", "Whether all else is made from the source without its noise. Off by default: then the noise is only looked for to give it back.", &noise.cleans_source);
+    list.has("noise_rows", "Where the noise of the missing rows comes from. Only `qtgmc` takes other than the default, as full frames have noise in all rows. This and `noise_is_steady` only count if a part is given back.", &noise.rows);
+    list.has(
+        "noise_is_steady",
+        "Whether to mix the noise with that of the next frame, so it flickers less. On by default.",
+        &noise.is_steady,
+    );
+    list.has("noise_part_before_last_mean", "How much of the noise to give back before the last mean, from 0 to 2. That keeps what is the same in frames in a row. 0 by default. `lossless=at_the_end` takes it out of the source's rows again.", &noise.part_before_last_mean);
+    list.has("noise_part_at_the_end", "How much of it to give back at the end, from 0 to 2. 0.3 by default, with which grain is about as strong as in the source. With `noise_cleans_source` it takes 1 for that. Without that, `lossless=at_the_end` leaves the source's rows as they are: they have all their noise.", &noise.part_at_the_end);
     list.has("smooth_frames", "How many frames before and after to use for the first mean along the motion, from 0 to 3. More remove more shimmer, and can blur. 2 by default. The weights are those of a binomial blur.", &settings.smooth_frames);
     list.has("smooth_difference", "The `most_difference` of that mean, as for `degrain`. 320 by default, which does what 640 does in the original: that counts differences about twice.", &settings.smooth_difference);
     list.has(
@@ -2362,6 +3310,33 @@ fn qtgmc(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let order: FieldOrder = given.need("order")?;
     let mut settings = QtgmcSettings::default();
     given.set("range", &mut settings.range)?;
+    given.set("interpolation_window", &mut settings.interpolation.window)?;
+    given.set("interpolation_neurons", &mut settings.interpolation.neurons)?;
+    given.set(
+        "interpolation_both_networks",
+        &mut settings.interpolation.both_networks,
+    )?;
+    given.set(
+        "interpolation_trained_for",
+        &mut settings.interpolation.trained_for,
+    )?;
+    given.set(
+        "interpolation_prescreen",
+        &mut settings.interpolation.prescreen,
+    )?;
+    let mut has_noise = settings.noise.is_some() || given.has_any("noise_");
+    given.set("noise", &mut has_noise)?;
+    let mut noise = settings.noise.take().unwrap_or_default();
+    given.set("noise_is_along_motion", &mut noise.is_along_motion)?;
+    given.set("noise_cleans_source", &mut noise.cleans_source)?;
+    given.set("noise_rows", &mut noise.rows)?;
+    given.set("noise_is_steady", &mut noise.is_steady)?;
+    given.set(
+        "noise_part_before_last_mean",
+        &mut noise.part_before_last_mean,
+    )?;
+    given.set("noise_part_at_the_end", &mut noise.part_at_the_end)?;
+    settings.noise = has_noise.then_some(noise);
     given.set("smooth_frames", &mut settings.smooth_frames)?;
     given.set("smooth_difference", &mut settings.smooth_difference)?;
     given.set("source_match", &mut settings.source_match)?;
@@ -2386,12 +3361,71 @@ fn describe_repair_deinterlaced(list: &mut Description) {
         "Which field was filmed first. Most DVDs and broadcasts have the top one first.",
     );
     let settings = RepairDeinterlacedSettings::default();
+    list.has("qtgmc_range", "Whether whole numbers use the full range, for the motion search. `limited` by default, as in nearly all video. It makes no difference for floats.", &settings.qtgmc.range);
+    list.has("qtgmc_smooth_frames", "How many frames before and after to use for the first mean along the motion, from 0 to 3. More remove more shimmer, and can blur. 2 by default. The weights are those of a binomial blur.", &settings.qtgmc.smooth_frames);
+    list.has("qtgmc_smooth_difference", "The `most_difference` of that mean, as for `degrain`. 320 by default, which does what 640 does in the original: that counts differences about twice.", &settings.qtgmc.smooth_difference);
+    list.has(
+        "qtgmc_source_match",
+        "How often to bring the result back to what the source shows. `off` by default.",
+        &settings.qtgmc.source_match,
+    );
+    list.has(
+        "qtgmc_lossless",
+        "Where to put the rows of the source back. `off` by default.",
+        &settings.qtgmc.lossless,
+    );
+    list.has("qtgmc_sharpness", "How much to sharpen what the means have blurred, from 0 to 10. `none`, the default, is 1, or 0 with a `qtgmc_source_match`.", &settings.qtgmc.sharpness);
+    list.has("qtgmc_sharpness_margin", "Makes edges between rows stronger, as the means over time blur those the most. Smaller is stronger, from 0 to 255 in steps of 8-bit video. 1 by default, and `none` is not at all.", &settings.qtgmc.sharpness_margin);
+    list.has(
+        "qtgmc_thinning",
+        "How much thinner to make horizontal edges, from 0 to 1. 0 by default.",
+        &settings.qtgmc.thinning,
+    );
+    list.has(
+        "qtgmc_back_blend",
+        "When to take large, soft changes by sharpening back. `both` by default.",
+        &settings.qtgmc.back_blend,
+    );
+    list.has("qtgmc_limit", "How to keep sharpening from going too far. Without sharpening it does nothing. `none`, the default, is `over_time`, or `off` with a `qtgmc_source_match`.", &settings.qtgmc.limit);
+    list.has("qtgmc_limits_last", "Whether to limit after the last mean instead of before it. That is sharper, but can show more faults. Off by default.", &settings.qtgmc.limits_last);
+    list.has("qtgmc_limit_radius", "How far the limit looks, in samples or frames, from 1 to 3. More allows more sharpening. 1 by default.", &settings.qtgmc.limit_radius);
+    list.has("qtgmc_limit_margin", "How far to let samples go beyond the limit, from 0 to 255 in steps of 8-bit video. 0 by default.", &settings.qtgmc.limit_margin);
+    list.has("qtgmc_final_frames", "How many frames before and after to use for the last mean, from 0 to 3. More clean more, and can blur. 1 by default.", &settings.qtgmc.final_frames);
+    list.has(
+        "qtgmc_final_difference",
+        "The `most_difference` of that mean. 128 by default, for 256 in the original.",
+        &settings.qtgmc.final_difference,
+    );
     list.has("difference", "How much a frame has to differ from the next one, along the motion, for the rows that are filled in to take the place of its own completely. Below that they are mixed. At the end of a scene the frame before counts. In the measure of `difference`, 0 or from 0.001 to 16384. 0 always takes the filled in ones. 80 by default, which does about what 10 does in the original.", &settings.difference);
 }
 
 fn repair_deinterlaced(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let order: FieldOrder = given.need("order")?;
     let mut settings = RepairDeinterlacedSettings::default();
+    given.set("qtgmc_range", &mut settings.qtgmc.range)?;
+    given.set("qtgmc_smooth_frames", &mut settings.qtgmc.smooth_frames)?;
+    given.set(
+        "qtgmc_smooth_difference",
+        &mut settings.qtgmc.smooth_difference,
+    )?;
+    given.set("qtgmc_source_match", &mut settings.qtgmc.source_match)?;
+    given.set("qtgmc_lossless", &mut settings.qtgmc.lossless)?;
+    given.set("qtgmc_sharpness", &mut settings.qtgmc.sharpness)?;
+    given.set(
+        "qtgmc_sharpness_margin",
+        &mut settings.qtgmc.sharpness_margin,
+    )?;
+    given.set("qtgmc_thinning", &mut settings.qtgmc.thinning)?;
+    given.set("qtgmc_back_blend", &mut settings.qtgmc.back_blend)?;
+    given.set("qtgmc_limit", &mut settings.qtgmc.limit)?;
+    given.set("qtgmc_limits_last", &mut settings.qtgmc.limits_last)?;
+    given.set("qtgmc_limit_radius", &mut settings.qtgmc.limit_radius)?;
+    given.set("qtgmc_limit_margin", &mut settings.qtgmc.limit_margin)?;
+    given.set("qtgmc_final_frames", &mut settings.qtgmc.final_frames)?;
+    given.set(
+        "qtgmc_final_difference",
+        &mut settings.qtgmc.final_difference,
+    )?;
     given.set("difference", &mut settings.difference)?;
     clip.repair_deinterlaced(order, &settings)
         .map_err(|error| error.to_string())
@@ -2400,6 +3434,39 @@ fn repair_deinterlaced(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String
 fn describe_remove_shimmer(list: &mut Description) {
     let settings = QtgmcSettings::default();
     list.has("range", "Whether whole numbers use the full range, for the motion search. `limited` by default, as in nearly all video. It makes no difference for floats.", &settings.range);
+    list.has(
+        "interpolation_window",
+        "How much of the picture around a sample the network looks at.",
+        &settings.interpolation.window,
+    );
+    list.has(
+        "interpolation_neurons",
+        "How many neurons the network has. More are slower and a little better.",
+        &settings.interpolation.neurons,
+    );
+    list.has("interpolation_both_networks", "Takes the mean of two networks that learned from different pictures. It costs twice the time, and is advised to double the height.", &settings.interpolation.both_networks);
+    list.has(
+        "interpolation_trained_for",
+        "What the network was trained for.",
+        &settings.interpolation.trained_for,
+    );
+    list.has(
+        "interpolation_prescreen",
+        "Where to use the network at all.",
+        &settings.interpolation.prescreen,
+    );
+    list.has("noise", "What to do with the noise of the source. The means take a part of it away. Without this, it stays at that.", &settings.noise.is_some());
+    let noise = settings.noise.unwrap_or_default();
+    list.has("noise_is_along_motion", "Whether the denoiser sees the frames around as if nothing had moved. Better where there is motion, and slower. On by default.", &noise.is_along_motion);
+    list.has("noise_cleans_source", "Whether all else is made from the source without its noise. Off by default: then the noise is only looked for to give it back.", &noise.cleans_source);
+    list.has("noise_rows", "Where the noise of the missing rows comes from. Only `qtgmc` takes other than the default, as full frames have noise in all rows. This and `noise_is_steady` only count if a part is given back.", &noise.rows);
+    list.has(
+        "noise_is_steady",
+        "Whether to mix the noise with that of the next frame, so it flickers less. On by default.",
+        &noise.is_steady,
+    );
+    list.has("noise_part_before_last_mean", "How much of the noise to give back before the last mean, from 0 to 2. That keeps what is the same in frames in a row. 0 by default. `lossless=at_the_end` takes it out of the source's rows again.", &noise.part_before_last_mean);
+    list.has("noise_part_at_the_end", "How much of it to give back at the end, from 0 to 2. 0.3 by default, with which grain is about as strong as in the source. With `noise_cleans_source` it takes 1 for that. Without that, `lossless=at_the_end` leaves the source's rows as they are: they have all their noise.", &noise.part_at_the_end);
     list.has("smooth_frames", "How many frames before and after to use for the first mean along the motion, from 0 to 3. More remove more shimmer, and can blur. 2 by default. The weights are those of a binomial blur.", &settings.smooth_frames);
     list.has("smooth_difference", "The `most_difference` of that mean, as for `degrain`. 320 by default, which does what 640 does in the original: that counts differences about twice.", &settings.smooth_difference);
     list.has(
@@ -2439,6 +3506,33 @@ fn describe_remove_shimmer(list: &mut Description) {
 fn remove_shimmer(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = QtgmcSettings::default();
     given.set("range", &mut settings.range)?;
+    given.set("interpolation_window", &mut settings.interpolation.window)?;
+    given.set("interpolation_neurons", &mut settings.interpolation.neurons)?;
+    given.set(
+        "interpolation_both_networks",
+        &mut settings.interpolation.both_networks,
+    )?;
+    given.set(
+        "interpolation_trained_for",
+        &mut settings.interpolation.trained_for,
+    )?;
+    given.set(
+        "interpolation_prescreen",
+        &mut settings.interpolation.prescreen,
+    )?;
+    let mut has_noise = settings.noise.is_some() || given.has_any("noise_");
+    given.set("noise", &mut has_noise)?;
+    let mut noise = settings.noise.take().unwrap_or_default();
+    given.set("noise_is_along_motion", &mut noise.is_along_motion)?;
+    given.set("noise_cleans_source", &mut noise.cleans_source)?;
+    given.set("noise_rows", &mut noise.rows)?;
+    given.set("noise_is_steady", &mut noise.is_steady)?;
+    given.set(
+        "noise_part_before_last_mean",
+        &mut noise.part_before_last_mean,
+    )?;
+    given.set("noise_part_at_the_end", &mut noise.part_at_the_end)?;
+    settings.noise = has_noise.then_some(noise);
     given.set("smooth_frames", &mut settings.smooth_frames)?;
     given.set("smooth_difference", &mut settings.smooth_difference)?;
     given.set("source_match", &mut settings.source_match)?;
@@ -2723,6 +3817,11 @@ fn describe_texture_mask(list: &mut Description) {
         "The same for an edge within 2 samples. 20 by default.",
         &settings.near_edge_strength,
     );
+    list.has(
+        "blur",
+        "How soft the mask is. It also spreads that far over edges. `mean:8` by default.",
+        &settings.blur,
+    );
 }
 
 fn texture_mask(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
@@ -2732,6 +3831,7 @@ fn texture_mask(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     given.set("strongest", &mut settings.strongest)?;
     given.set("far_edge_strength", &mut settings.far_edge_strength)?;
     given.set("near_edge_strength", &mut settings.near_edge_strength)?;
+    given.set("blur", &mut settings.blur)?;
     clip.texture_mask(&settings)
         .map_err(|error| error.to_string())
 }
@@ -2821,6 +3921,21 @@ fn comb_mask(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 fn describe_remove_colour_noise(list: &mut Description) {
     let settings = ColourNoiseSettings::default();
     list.has("threshold", "How far apart two colours may be to be mixed, from 0 to 255. 4 by default, which suits very weak noise. About 7 times the standard deviation of the noise, in steps of 8-bit video, removes most of it: 15 for noise of 2 steps, 40 for 6.\nIt is not a difference in one plane. The squares of the differences in Y, U and V are added, the one in Y four times, and the sum has to be below a third of the square of this. So 25 allows 14 steps in U alone, and 7 in Y alone. In RGB all planes count once.", &settings.threshold);
+    list.has(
+        "places_near",
+        "Four places about 6 samples away.",
+        &settings.places.near,
+    );
+    list.has(
+        "places_middle",
+        "Eight places 8 to 11 samples away.",
+        &settings.places.middle,
+    );
+    list.has(
+        "places_far",
+        "Twelve places 13 to 17 samples away.",
+        &settings.places.far,
+    );
     list.has("scale", "Moves the places apart, from 1 to 100. `none`, the default, takes the rows of the plane that is cleaned divided by 240, but at least 1.", &settings.scale);
     list.has("frames", "How many frames before and after to compare as well, 0 or 1. 0 by default. The place in all three frames is compared with the current sample, and the differences are averaged. Only samples of the current frame are mixed. That removes more noise where the picture stands still, but smears the edges of colours that move.", &settings.frames);
     list.has("guide", "A clip of the same format, size and length in which the colours are compared, such as one whose noise was removed by other means. That helps a lot, with a lower threshold. `none`, the default, is the clip itself. Samples of the clip that are no number spread to the ones around them if the guide has numbers there.", &settings.guide);
@@ -2829,6 +3944,9 @@ fn describe_remove_colour_noise(list: &mut Description) {
 fn remove_colour_noise(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = ColourNoiseSettings::default();
     given.set("threshold", &mut settings.threshold)?;
+    given.set("places_near", &mut settings.places.near)?;
+    given.set("places_middle", &mut settings.places.middle)?;
+    given.set("places_far", &mut settings.places.far)?;
     given.set("scale", &mut settings.scale)?;
     given.set("frames", &mut settings.frames)?;
     given.set("guide", &mut settings.guide)?;
@@ -2843,6 +3961,34 @@ fn describe_smooth_colours_over_time(list: &mut Description) {
         "How many frames before and after to mix in, from 1 to 10. 2 by default.",
         &settings.frames,
     );
+    list.has("brightness_most_difference", "The difference from which on it does not count, above 0 and up to 255, in steps of 8-bit video. It has to be well above the noise, but colours that move fade and leave traces if they differ by less from what is around them.", &settings.brightness.most_difference);
+    list.has(
+        "brightness_strength",
+        "How much it counts without a difference, from 0 to 1.",
+        &settings.brightness.strength,
+    );
+    list.has(
+        "brightness_falloff",
+        "What happens in between.",
+        &settings.brightness.falloff,
+    );
+    list.has("brightness_power", "Above 1, differences in between count for more, which removes more noise, and below 1 for less, which leaves fewer traces. From 0.1 to 10.", &settings.brightness.power);
+    list.has("u_most_difference", "The difference from which on it does not count, above 0 and up to 255, in steps of 8-bit video. It has to be well above the noise, but colours that move fade and leave traces if they differ by less from what is around them.", &settings.u.most_difference);
+    list.has(
+        "u_strength",
+        "How much it counts without a difference, from 0 to 1.",
+        &settings.u.strength,
+    );
+    list.has("u_falloff", "What happens in between.", &settings.u.falloff);
+    list.has("u_power", "Above 1, differences in between count for more, which removes more noise, and below 1 for less, which leaves fewer traces. From 0.1 to 10.", &settings.u.power);
+    list.has("v_most_difference", "The difference from which on it does not count, above 0 and up to 255, in steps of 8-bit video. It has to be well above the noise, but colours that move fade and leave traces if they differ by less from what is around them.", &settings.v.most_difference);
+    list.has(
+        "v_strength",
+        "How much it counts without a difference, from 0 to 1.",
+        &settings.v.strength,
+    );
+    list.has("v_falloff", "What happens in between.", &settings.v.falloff);
+    list.has("v_power", "Above 1, differences in between count for more, which removes more noise, and below 1 for less, which leaves fewer traces. From 0.1 to 10.", &settings.v.power);
     list.has(
         "distance",
         "How much less frames count that are farther away. By default all count alike.",
@@ -2855,6 +4001,21 @@ fn describe_smooth_colours_over_time(list: &mut Description) {
 fn smooth_colours_over_time(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = ColoursOverTimeSettings::default();
     given.set("frames", &mut settings.frames)?;
+    given.set(
+        "brightness_most_difference",
+        &mut settings.brightness.most_difference,
+    )?;
+    given.set("brightness_strength", &mut settings.brightness.strength)?;
+    given.set("brightness_falloff", &mut settings.brightness.falloff)?;
+    given.set("brightness_power", &mut settings.brightness.power)?;
+    given.set("u_most_difference", &mut settings.u.most_difference)?;
+    given.set("u_strength", &mut settings.u.strength)?;
+    given.set("u_falloff", &mut settings.u.falloff)?;
+    given.set("u_power", &mut settings.u.power)?;
+    given.set("v_most_difference", &mut settings.v.most_difference)?;
+    given.set("v_strength", &mut settings.v.strength)?;
+    given.set("v_falloff", &mut settings.v.falloff)?;
+    given.set("v_power", &mut settings.v.power)?;
     given.set("distance", &mut settings.distance)?;
     given.set("scene_threshold", &mut settings.scene_threshold)?;
     given.set("guide", &mut settings.guide)?;
@@ -2920,11 +4081,49 @@ fn contrasharpen_dehaloed(clip: Clip, given: &mut Given<'_>) -> Result<Clip, Str
 
 fn describe_deblock_qed(list: &mut Description) {
     let settings = DeblockQedSettings::default();
+    list.has("borders_strength", "How strong to filter, from 0 to 60. Nothing happens if this and one of the offsets add up to less than 16.", &settings.borders.strength);
+    list.has("borders_alpha_offset", "Added to the strength where it decides how large a step to filter, and how much. The sum is held to 0 to 60.", &settings.borders.alpha_offset);
+    list.has(
+        "borders_beta_offset",
+        "Added to the strength where it decides how smooth both sides have to be.",
+        &settings.borders.beta_offset,
+    );
+    list.has(
+        "borders_filters_chroma",
+        "Whether to filter U and V too.",
+        &settings.borders.filters_chroma,
+    );
+    list.has("insides_strength", "How strong to filter, from 0 to 60. Nothing happens if this and one of the offsets add up to less than 16.", &settings.insides.strength);
+    list.has("insides_alpha_offset", "Added to the strength where it decides how large a step to filter, and how much. The sum is held to 0 to 60.", &settings.insides.alpha_offset);
+    list.has(
+        "insides_beta_offset",
+        "Added to the strength where it decides how smooth both sides have to be.",
+        &settings.insides.beta_offset,
+    );
+    list.has(
+        "insides_filters_chroma",
+        "Whether to filter U and V too.",
+        &settings.insides.filters_chroma,
+    );
     list.has("colours", "What happens to U and V. This alone decides about them: `filters_chroma` of `borders` and `insides` has to stay on. `like_brightness` by default.", &settings.colours);
 }
 
 fn deblock_qed(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = DeblockQedSettings::default();
+    given.set("borders_strength", &mut settings.borders.strength)?;
+    given.set("borders_alpha_offset", &mut settings.borders.alpha_offset)?;
+    given.set("borders_beta_offset", &mut settings.borders.beta_offset)?;
+    given.set(
+        "borders_filters_chroma",
+        &mut settings.borders.filters_chroma,
+    )?;
+    given.set("insides_strength", &mut settings.insides.strength)?;
+    given.set("insides_alpha_offset", &mut settings.insides.alpha_offset)?;
+    given.set("insides_beta_offset", &mut settings.insides.beta_offset)?;
+    given.set(
+        "insides_filters_chroma",
+        &mut settings.insides.filters_chroma,
+    )?;
     given.set("colours", &mut settings.colours)?;
     clip.deblock_qed(&settings)
         .map_err(|error| error.to_string())
@@ -3121,6 +4320,50 @@ impl Choose for BandingMethod {
     }
 }
 
+impl Choose for CameraEdges {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "repeat",
+            about: "Its last samples again.",
+        },
+        Choice {
+            name: "current",
+            about: "The current frame, in `steady_camera` as it was.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::Repeat, Self::Current];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::Repeat => Some(0),
+            Self::Current => Some(1),
+            _ => None,
+        }
+    }
+}
+
+impl Choose for CameraMoves {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "shift",
+            about: "The whole picture shifts. This is surer for small shaking.",
+        },
+        Choice {
+            name: "all",
+            about: "The picture shifts, turns and gets larger or smaller.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::Shift, Self::All];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::Shift => Some(0),
+            Self::All => Some(1),
+            _ => None,
+        }
+    }
+}
+
 impl Choose for ChromaLocation {
     const CHOICES: &'static [Choice] = &[
         Choice {
@@ -3230,6 +4473,28 @@ impl Choose for ColourDistanceWeight {
             Self::Root => Some(1),
             Self::Fraction => Some(2),
             Self::Sine => Some(3),
+            _ => None,
+        }
+    }
+}
+
+impl Choose for ColourFalloff {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "even",
+            about: "Half at half of `most_difference`.",
+        },
+        Choice {
+            name: "late",
+            about: "Still 85 % at half of it, which removes more noise.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::Even, Self::Late];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::Even => Some(0),
+            Self::Late => Some(1),
             _ => None,
         }
     }
@@ -3615,6 +4880,28 @@ impl Choose for Dither {
     }
 }
 
+impl Choose for DpirTask {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "noise",
+            about: "Noise, with `drunet_color.pth` or `drunet_gray.pth`.",
+        },
+        Choice {
+            name: "blocks",
+            about: "The edges of blocks and the other damage of strong compression, with `drunet_deblocking_color.pth` or `drunet_deblocking_grayscale.pth`.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::Noise, Self::Blocks];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::Noise => Some(0),
+            Self::Blocks => Some(1),
+            _ => None,
+        }
+    }
+}
+
 impl Choose for EdgeOperator {
     const CHOICES: &'static [Choice] = &[
         Choice {
@@ -3665,6 +4952,33 @@ impl Choose for EdgeOperator {
             Self::Kroon => Some(4),
             Self::Kirsch => Some(5),
             Self::Fdog => Some(6),
+            _ => None,
+        }
+    }
+}
+
+impl Choose for Eedi3Strictness {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "least",
+            about: "The better one, so that most directions stay: 1 in the original.",
+        },
+        Choice {
+            name: "mean",
+            about: "The mean of both: 2.",
+        },
+        Choice {
+            name: "most",
+            about: "The worse one: 3.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::Least, Self::Mean, Self::Most];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::Least => Some(0),
+            Self::Mean => Some(1),
+            Self::Most => Some(2),
             _ => None,
         }
     }
@@ -4018,6 +5332,33 @@ impl Choose for MatrixCoefficients {
     }
 }
 
+impl Choose for MotionPrecision {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "whole",
+            about: "Whole samples. The fastest.",
+        },
+        Choice {
+            name: "half",
+            about: "Halves of a sample.",
+        },
+        Choice {
+            name: "quarter",
+            about: "Quarters of a sample.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::Whole, Self::Half, Self::Quarter];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::Whole => Some(0),
+            Self::Half => Some(1),
+            Self::Quarter => Some(2),
+            _ => None,
+        }
+    }
+}
+
 impl Choose for NlMeansWeighting {
     const CHOICES: &'static [Choice] = &[
         Choice {
@@ -4035,6 +5376,163 @@ impl Choose for NlMeansWeighting {
         match self {
             Self::Compact => Some(0),
             Self::Gaussian => Some(1),
+            _ => None,
+        }
+    }
+}
+
+impl Choose for Nnedi3Neurons {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "n16",
+            about: "16 of each kind.",
+        },
+        Choice {
+            name: "n32",
+            about: "32 of each kind.",
+        },
+        Choice {
+            name: "n64",
+            about: "64 of each kind.",
+        },
+        Choice {
+            name: "n128",
+            about: "128 of each kind.",
+        },
+        Choice {
+            name: "n256",
+            about: "256 of each kind.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::N16, Self::N32, Self::N64, Self::N128, Self::N256];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::N16 => Some(0),
+            Self::N32 => Some(1),
+            Self::N64 => Some(2),
+            Self::N128 => Some(3),
+            Self::N256 => Some(4),
+            _ => None,
+        }
+    }
+}
+
+impl Choose for Nnedi3Prescreen {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "off",
+            about: "All of them. Slow.",
+        },
+        Choice {
+            name: "older",
+            about: "The older prescreener. It uses the network more often than the newer ones.",
+        },
+        Choice {
+            name: "level0",
+            about: "The newer prescreener where it uses the network least often. The fastest.",
+        },
+        Choice {
+            name: "level1",
+            about: "It uses the network more often.",
+        },
+        Choice {
+            name: "level2",
+            about: "It uses the network most often of these three.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[
+        Self::Off,
+        Self::Older,
+        Self::Level0,
+        Self::Level1,
+        Self::Level2,
+    ];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::Off => Some(0),
+            Self::Older => Some(1),
+            Self::Level0 => Some(2),
+            Self::Level1 => Some(3),
+            Self::Level2 => Some(4),
+            _ => None,
+        }
+    }
+}
+
+impl Choose for Nnedi3TrainedFor {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "absolute_error",
+            about: "The mean difference to the true picture.",
+        },
+        Choice {
+            name: "squared_error",
+            about: "The mean of its square, which avoids large mistakes more than small ones.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::AbsoluteError, Self::SquaredError];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::AbsoluteError => Some(0),
+            Self::SquaredError => Some(1),
+            _ => None,
+        }
+    }
+}
+
+impl Choose for Nnedi3Window {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "w8_h6",
+            about: "8 by 6 samples.",
+        },
+        Choice {
+            name: "w16_h6",
+            about: "16 by 6 samples.",
+        },
+        Choice {
+            name: "w32_h6",
+            about: "32 by 6 samples.",
+        },
+        Choice {
+            name: "w48_h6",
+            about: "48 by 6 samples.",
+        },
+        Choice {
+            name: "w8_h4",
+            about: "8 by 4 samples.",
+        },
+        Choice {
+            name: "w16_h4",
+            about: "16 by 4 samples.",
+        },
+        Choice {
+            name: "w32_h4",
+            about: "32 by 4 samples.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[
+        Self::W8H6,
+        Self::W16H6,
+        Self::W32H6,
+        Self::W48H6,
+        Self::W8H4,
+        Self::W16H4,
+        Self::W32H4,
+    ];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::W8H6 => Some(0),
+            Self::W16H6 => Some(1),
+            Self::W32H6 => Some(2),
+            Self::W48H6 => Some(3),
+            Self::W8H4 => Some(4),
+            Self::W16H4 => Some(5),
+            Self::W32H4 => Some(6),
             _ => None,
         }
     }
@@ -4127,7 +5625,7 @@ impl Choose for QtgmcLossless {
         },
         Choice {
             name: "at_the_end",
-            about: "At the end, so the result holds the source's rows as they are. With `cleans_source`, they are those without noise, and what is given back comes on top. Combs can stay where the other rows do not fit them.",
+            about: "At the end, so the result holds the source's rows as they are. With `noise_cleans_source`, they are those without noise, and what is given back comes on top. Combs can stay where the other rows do not fit them.",
         },
     ];
     const VALUES: &'static [Self] = &[Self::Off, Self::BeforeSharpening, Self::AtTheEnd];
@@ -4137,6 +5635,33 @@ impl Choose for QtgmcLossless {
             Self::Off => Some(0),
             Self::BeforeSharpening => Some(1),
             Self::AtTheEnd => Some(2),
+            _ => None,
+        }
+    }
+}
+
+impl Choose for QtgmcNoiseRows {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "generated",
+            about: "It is new, and about 70 % as strong as in the rows around.",
+        },
+        Choice {
+            name: "from_next_field",
+            about: "From the next field, which has these rows. So half of the noise is one frame early. The last frame has no next field, and gets it from the rows above and below.",
+        },
+        Choice {
+            name: "interpolated",
+            about: "From the rows above and below, on a cubic curve. That is coarse.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::Generated, Self::FromNextField, Self::Interpolated];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::Generated => Some(0),
+            Self::FromNextField => Some(1),
+            Self::Interpolated => Some(2),
             _ => None,
         }
     }
@@ -4196,6 +5721,28 @@ impl Choose for QtgmcSourceMatch {
             Self::Once => Some(1),
             Self::Twice => Some(2),
             Self::ThreeTimes => Some(3),
+            _ => None,
+        }
+    }
+}
+
+impl Choose for RebuildReason {
+    const CHOICES: &'static [Choice] = &[
+        Choice {
+            name: "damaged",
+            about: "Nothing of them can be used. They are never looked at. Their times come from the frames around them, and where those do not go together, the nearer one is shown.",
+        },
+        Choice {
+            name: "repeated",
+            about: "They only repeat the picture of the last frame that is not listed. The times they state are right, and where the frames around them do not go together, they stay as they are.",
+        },
+    ];
+    const VALUES: &'static [Self] = &[Self::Damaged, Self::Repeated];
+
+    fn place(&self) -> Option<usize> {
+        match self {
+            Self::Damaged => Some(0),
+            Self::Repeated => Some(1),
             _ => None,
         }
     }

@@ -27,6 +27,8 @@ TRAITS = [
     ("plugins/fields/src/fields_ext.rs", "interlacing"),
     ("plugins/doubling/src/doubling_ext.rs", "size"),
     ("plugins/descale/src/descale_ext.rs", "size"),
+    ("plugins/networks/src/networks_ext.rs", "neural networks"),
+    ("plugins/motion/src/motion_ext.rs", "motion"),
     ("plugins/colour/src/colour_ext.rs", "colour"),
     ("crates/revontulet-scripts/src/scripts_ext.rs", "ready-made"),
 ]
@@ -34,14 +36,29 @@ TRAITS = [
 # Written by hand, because a file says them in another way.
 BY_HAND = {
     "trim", "crop", "resize", "convert", "set_colour", "splice", "set_pixel_aspect", "set_frame_rate",
-    "add_borders",
+    "add_borders", "good_resize",
+}
+
+# What a step refuses, whatever it is.
+NOT_USED = {"based_aa directions_fallback"}
+
+# What steps do by themselves before those that follow motion.
+DONE_BEFORE = {"find_motion", "refine_motion", "find_camera"}
+
+# How many frames around each one a step needs the motion to.
+FRAMES_AROUND = {
+    "degrain": "settings.frames", "degrain_from": "settings.frames", "interpolate": "1", "motion_blur": "1",
+    "rebuild_frames": "motion::in_a_row(&settings.numbers, clip.info().frame_count)", "steady_camera": "1",
+    "compensate": "motion::as_far_as(settings.offset)", "motion_mask": "motion::as_far_as(settings.offset)",
+    "compensate_camera": "motion::as_far_as(settings.offset)",
 }
 
 # Choices whose default carries numbers, which a name cannot say.
-NOT_BY_NAME = {"Blur", "DfttestRule", "HdrToneCurve"}
+NOT_BY_NAME = {"DfttestRule", "HdrToneCurve"}
 
-# Choices in by_hand.rs, as their variants with numbers have names there.
-CHOICES_BY_HAND = {"DescaleKernel", "ResizeKernel"}
+# What by_hand.rs and phrases.rs read, as it has numbers of its own.
+CHOICES_BY_HAND = {"Blur", "DescaleKernel", "FilledRows", "InterpolateRate", "MotionMaskKind",
+                   "ResizeKernel", "ToneCurve"}
 
 # What a setting is that has to be there: of one step, or else of all.
 NEEDED = {
@@ -88,10 +105,40 @@ NEEDED = {
     "colour": "The colour that the picture fades to or from: three numbers from 0 to 255, one for each "
               "plane. Black is `16,128,128` in most videos.",
     "strength": "How to even it out.",
+    "sangnom rows": "Which rows to make.",
+    "nnedi3 rows": "Which rows to make.",
+    "eedi2 rows": "Which rows to make.",
+    "eedi3 rows": "Which rows to make.",
+    "across": "How much from left to right.",
+    "down": "How much from top to bottom.",
+    "curve": "Which curve to squeeze light with, and up to which light. 1 is the white of ordinary video, and "
+             "HDR made for 1000 candela per square metre has its peak at 4.9.",
+    "exposure": "What to multiply all light by first. 1 leaves it.",
+    "around": "The clip to take the frames around from.",
 }
 
 # What comments say for programmers, and what it is for users of files.
 REWORDED = {
+    "see `rebuild_reason`.\nFor frames in a row, search for motion with `frames` set to one more than there are. "
+    "That can be up to 6, so up to 5 in a row can be made. For one alone, set it to 2.":
+        "see `reason`. Up to 5 in a row can be made.",
+    "`camera` needs the motion to the next frame only, so that of one frame around is enough. With `shift` turns":
+        "With `moves=shift`, turns",
+    " `find_camera` finds that movement.": "",
+    "How much a block counts depends on `motion` alone, so on the clip that was searched.":
+        "How much a block counts depends on the clip that is searched for motion, not on `around`.",
+    "the brightness with `plane(0)`": "the brightness with `plane 0`",
+    "`at_the_end` takes it out of the source's rows again.":
+        "`lossless=at_the_end` takes it out of the source's rows again.",
+    "Without that, `at_the_end` leaves": "Without that, `lossless=at_the_end` leaves",
+    "With `cleans_source`, they are those": "With `noise_cleans_source`, they are those",
+    ", and need larger memory budgets: see `docs/filters.md`.": ", and need more memory.",
+    "`Length(100.0)` by default.": "What makes the mask bright. `length:100` by default.",
+    "0 by default, as that often thins lines.": "That often thins lines.",
+    " See `colours_over_time_settings` for the defaults.": "",
+    "`[4.0 / 6.0, 1.0 / 6.0, 0.0, 0.0, 0.0, 0.0]`": "`0.667,0.167,0,0,0,0`",
+    "`none`, the default, leaves it at that.": "Without this, it stays at that.",
+    "`Blur::Mean(8)`": "`mean:8`",
     "As in `calculate`, numbers go": "Numbers go",
     "`select_every(2, &[0])` keeps": "`select_every 2 0` keeps",
     " For other ways to mix the two, make `over` with `calculate` first.": "",
@@ -104,6 +151,10 @@ REWORDED = {
         "Black is `16,128,128` for whole numbers in limited range, `0,128,128` for those in full range "
         "and for floats, and `0,0,0` for RGB.",
 }
+
+# What a setting is that no filter has under this name.
+WEIGHTS = "The file with what the network has learned, which you have to get yourself."
+SEARCH_IN = "A clip in which to look for motion instead of this one, such as one with less noise."
 
 SIMPLE = {
     "f32", "f64", "u8", "u16", "u32", "usize", "i8", "isize", "bool", "Clip",
@@ -141,8 +192,26 @@ def about(comment):
 reworded = set()
 
 
+# Settings that are as their type has them by default, so what its comments say of that holds.
+own_defaults = set()
+
+# Texts inside of steps that speak of a default which may not be that of the step.
+unsure = []
+
+
+def without_default(text, where):
+    """The text without what it says about the default, which is another one within this step."""
+    text = re.sub(r",? and [^ ,]+ by default(?=[.:])", "", text)
+    text = re.sub(r"(?:^|(?<=[.:] ))[^.:,]{1,40}(?:\.\d+)? by default\.(?: |$)", "", text).strip()
+    if "default" in text:
+        unsure.append(f"{where}: {text}")
+    return text
+
+
 def value_name(name):
-    return snake(name) if re.fullmatch(r"(?:[A-Z][a-z0-9]*)+", name) else name
+    # Not names such as `C4F16`, which are those of files.
+    is_type = re.fullmatch(r"(?:[A-Z][a-z0-9]*)+", name) and re.search("[a-z]", name)
+    return snake(name) if is_type else name
 
 
 def literal(text):
@@ -165,6 +234,8 @@ def read_sources():
         for path in sorted((folder / "src").rglob("*.rs")):
             text = path.read_text(encoding="utf-8")
             with_default.update(re.findall(r"^impl Default for (\w+)", text, re.M))
+            for found in re.finditer(r"^impl Default for \w+ \{\n(.*?)^\}", text, re.S | re.M):
+                own_defaults.update(re.findall(r"^ +(\w+): (\w+)::default\(\),$", found[1], re.M))
             with_default.update(re.findall(r"^#\[derive\([^)]*\bDefault\b[^)]*\)\]\n(?:#.*\n)*pub struct (\w+)", text, re.M))
             for found in re.finditer(r"^pub struct (\w+) \{\n(.*?)^\}", text, re.S | re.M):
                 fields = re.findall(r"((?:^    ///.*\n)*)^    pub (\w+): (.+),$", found[2], re.M)
@@ -177,14 +248,15 @@ def read_sources():
                     (name, about(comment)) for comment, name, rest in variants if rest == ","
                 ]
                 with_numbers[found[1]] = [name for _, name, rest in variants if rest != ","]
+    every_struct = structs
     structs = {name: fields for name, fields in structs.items() if name in with_default}
-    return structs, enums, crates, with_numbers
+    return structs, enums, crates, with_numbers, every_struct
 
 
 def main():
-    structs, enums, crates, with_numbers = read_sources()
+    structs, enums, crates, with_numbers, every_struct = read_sources()
     used_enums, used_types, left_out = set(), {"Clip"}, []
-    traits, functions, entries = set(), [], []
+    traits, functions, entries, used_files = set(), [], [], set()
 
     def can_read(kind):
         kind = kind.strip()
@@ -202,6 +274,69 @@ def main():
                 return can_read(found[1])
         return False
 
+    def nested_struct(kind):
+        """The struct that a setting is, if its own settings can have names here."""
+        found = re.fullmatch(r"Option<(\w+)>", kind)
+        if found:
+            return found[1] if found[1] in structs and found[1] in crates else None
+        return kind if kind in every_struct and kind in crates else None
+
+    def explain_nested(step, field, kind, field_about, nested, describe, apply):
+        """Settings of a setting: `noise_rows` is `rows` of `noise`."""
+        place = f"settings.{field}"
+        if kind.startswith("Option<"):
+            place = field
+            field_about = re.sub(r" ?`none` by default\.", "", field_about)
+            describe.append(f"list.has({literal(field)}, {literal(field_about)}, &settings.{field}.is_some());")
+            describe.append(f"let {field} = settings.{field}.unwrap_or_default();")
+            apply.append(f"let mut has_{field} = settings.{field}.is_some() || given.has_any({literal(field + '_')});")
+            apply.append(f"given.set({literal(field)}, &mut has_{field})?;")
+            apply.append(f"let mut {field} = settings.{field}.take().unwrap_or_default();")
+        siblings = "|".join(inner for inner, _, _ in every_struct[nested])
+        for inner, inner_kind, inner_about in every_struct[nested]:
+            inner_about = re.sub(rf"`({siblings})`", rf"`{field}_\1`", inner_about)
+            if f"{step} {field}_{inner}" in NOT_USED:
+                continue
+            if not can_read(inner_kind):
+                left_out.append(f"{step}: {field}_{inner} ({inner_kind})")
+                continue
+            name = literal(f"{field}_{inner}")
+            if not kind.startswith("Option<") and (field, kind) not in own_defaults:
+                inner_about = without_default(inner_about, f"{step} {field}_{inner}")
+            describe.append(f"list.has({name}, {literal(inner_about)}, &{place}.{inner});")
+            apply.append(f"given.set({name}, &mut {place}.{inner})?;")
+        if kind.startswith("Option<"):
+            apply.append(f"settings.{field} = has_{field}.then_some({field});")
+
+    def explain_search(step, follows, describe, apply):
+        """The settings of the search for motion, which the step does first."""
+        start = "motion::search()" if follows == "Motion" else "motion::search_for_camera()"
+        describe.append(f"let search = {start};")
+        describe.append(f'list.has("search_in", {literal(SEARCH_IN)}, &None::<Clip>);')
+        apply.append(f"let mut search = {start};")
+        apply.append(f"search.frames = {FRAMES_AROUND[step]};")
+        apply.append('let mut search_in = None::<Clip>;\ngiven.set("search_in", &mut search_in)?;')
+        for field, kind, text in structs["MotionSearchSettings"]:
+            if field == "frames":
+                continue
+            if not can_read(kind):
+                raise SystemExit(f"files cannot say {field} of the search for motion")
+            if follows == "Camera":
+                text = text.replace(" 8 by default.", "").replace("An even number, 4 by default.", "An even number.")
+            describe.append(f"list.has({literal(field)}, {literal(text)}, &search.{field});")
+            apply.append(f"given.set({literal(field)}, &mut search.{field})?;")
+        apply.append("let motion = motion::find(search_in.as_ref().unwrap_or(&clip), &search)?;")
+        if follows == "Camera":
+            used_types.add("CameraSettings")
+            describe.append("let camera = CameraSettings::default();")
+            apply.append("let mut camera = CameraSettings::default();")
+            for field, kind, text in structs["CameraSettings"]:
+                if not can_read(kind):
+                    raise SystemExit(f"files cannot say {field} of the camera")
+                describe.append(f"list.has({literal(field)}, {literal(text)}, &camera.{field});")
+                apply.append(f"given.set({literal(field)}, &mut camera.{field})?;")
+            apply.append("let camera = motion::find_camera(&clip, &motion, &camera)?;")
+
     for path, group in TRAITS:
         text = (ROOT / path).read_text(encoding="utf-8")
         trait = re.search(r"^pub trait (\w+).*?\{\n(.*?)^\}", text, re.S | re.M)
@@ -211,17 +346,30 @@ def main():
         if len(methods) != len(re.findall(r"^    fn ", trait[2], re.M)):
             raise SystemExit(f"not all methods of {trait[1]} can be read")
         for comment, name, arguments, result in methods:
-            if name in BY_HAND:
+            if name in BY_HAND | DONE_BEFORE:
                 continue
-            describe, apply, call, problems, unexplained = [], [], [], [], []
+            describe, apply, call, problems, unexplained, follows = [], [], [], [], [], None
             for argument in filter(None, (part.strip() for part in re.split(r",\s*(?![^<\[(]*[>\])])", arguments))):
                 setting, kind = (part.strip() for part in argument.split(":", 1))
                 bare = kind.removeprefix("&")
+                if bare in ("Motion", "Camera"):
+                    follows = bare
+                    call.append(f"&{setting}")
+                    continue
+                if bare == "NetworkWeights":
+                    used_files.add("PathBuf")
+                    describe.append(f"list.needs::<PathBuf>({literal(setting)}, {literal(WEIGHTS)});")
+                    apply.append(f"let {setting} = given.weights({literal(setting)})?;")
+                    call.append(f"&{setting}")
+                    continue
                 if setting == "settings" and bare in structs and bare in crates:
                     used_types.add(bare)
                     describe.append(f"let settings = {bare}::default();")
                     apply.append(f"let mut settings = {bare}::default();")
                     for field, field_kind, field_about in structs[bare]:
+                        if nested := nested_struct(field_kind):
+                            explain_nested(name, field, field_kind, field_about, nested, describe, apply)
+                            continue
                         if not can_read(field_kind):
                             left_out.append(f"{name}: {field} ({field_kind})")
                             continue
@@ -252,6 +400,8 @@ def main():
                 continue
             if unexplained:
                 raise SystemExit(f"NEEDED does not explain {unexplained} of {name}")
+            if follows:
+                explain_search(name, follows, describe, apply)
             traits.add(trait[1])
             value = f"clip.{name}({', '.join(call)})"
             value = f"Ok({value})" if result.strip() == "Clip" else f"{value}.map_err(|error| error.to_string())"
@@ -270,6 +420,8 @@ def main():
     for name in {"ChromaLocation", "ColourPrimaries", "ColourRange", "Dither", "MatrixCoefficients",
                  "PlaneLayout", "TransferFunction"}:
         used_enums.add(name)
+    if unsure:
+        raise SystemExit("reword what these say of a default:\n" + "\n".join(unsure))
     if missing := REWORDED.keys() - reworded:
         raise SystemExit("no comment says any more: " + "; ".join(missing))
     choices = []
@@ -288,11 +440,12 @@ def main():
     inside = sorted([
         "use crate::given::Description;", "use crate::given::Given;", "use crate::setting::Choose;",
         "use crate::setting_info::Choice;", "use crate::step_info::Apply;", "use crate::step_info::StepInfo;",
+        "use crate::steps::motion;",
     ])
     code = "\n".join([
         "//! The steps that follow from the filters. `scripts/gen-workflow-steps.py` writes this",
         "//! file: change that or the filters' comments, not this.", "",
-        "use std::ops::Range;", "", *outside, "", *inside, "",
+        "use std::ops::Range;", *(f"use std::path::{name};" for name in sorted(used_files)), "", *outside, "", *inside, "",
         "pub(crate) const STEPS: &[StepInfo] = &[", *entries, "];", "", *functions, *choices,
     ])
     code = subprocess.run(["rustfmt", "--edition", "2024", "--config-path", str(ROOT)], input=code, text=True,

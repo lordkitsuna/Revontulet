@@ -176,6 +176,9 @@ fn check_names(workflow: &Workflow) -> Result<(), Problem> {
     Ok(())
 }
 
+/// Each network holds all that it has learned, which can be more than 100 MB.
+const MOST_NETWORKS: usize = 8;
+
 struct Planner<'run> {
     folder: &'run Path,
     files: &'run Files,
@@ -184,6 +187,7 @@ struct Planner<'run> {
     /// The clips of `named`, for settings.
     clips: Clips,
     savings: Vec<(usize, Saving)>,
+    network_count: usize,
     /// The files that frames and sound come from.
     read: Vec<PathBuf>,
 }
@@ -197,6 +201,7 @@ impl<'run> Planner<'run> {
             named: BTreeMap::new(),
             clips: Clips::new(),
             savings: Vec::new(),
+            network_count: 0,
             read: Vec::new(),
         }
     }
@@ -206,7 +211,7 @@ impl<'run> Planner<'run> {
             .find(|known| known.name == step.name)
             .ok_or("there is no such step")?;
         let clips = self.clips.clone();
-        let mut given = Given::new(&step.arguments, &clips);
+        let mut given = Given::new(&step.arguments, &clips, self.folder, self.files);
         match known.apply {
             Apply::Filter(filter) => {
                 let mut current = self.current()?;
@@ -218,6 +223,13 @@ impl<'run> Planner<'run> {
             }
             Apply::Special => self.special(step, &mut given)?,
         }
+        self.network_count += given.read_files().len();
+        if self.network_count > MOST_NETWORKS {
+            return Err(format!(
+                "there are more than {MOST_NETWORKS} steps with networks, and each needs much memory"
+            ));
+        }
+        self.read.extend_from_slice(given.read_files());
         given.finish(known.name, &known.settings())
     }
 

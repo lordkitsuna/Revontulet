@@ -1,5 +1,11 @@
 //! `Given`: the settings on one line, while a step takes them.
 
+use std::path::Path;
+use std::path::PathBuf;
+
+use revontulet_networks::NetworkWeights;
+
+use crate::files::Files;
 use crate::setting::Clips;
 use crate::setting::Setting;
 use crate::setting_info::Input;
@@ -13,14 +19,27 @@ pub(crate) struct Given<'line> {
     /// The names of those that were taken.
     taken: Vec<String>,
     clips: &'line Clips,
+    /// Where the names of files count from.
+    folder: &'line Path,
+    files: &'line Files,
+    /// Files that were read for settings.
+    read: Vec<PathBuf>,
 }
 
 impl<'line> Given<'line> {
-    pub(crate) fn new(arguments: &'line [Argument], clips: &'line Clips) -> Self {
+    pub(crate) fn new(
+        arguments: &'line [Argument],
+        clips: &'line Clips,
+        folder: &'line Path,
+        files: &'line Files,
+    ) -> Self {
         Self {
             arguments: arguments.iter().collect(),
             taken: Vec::new(),
             clips,
+            folder,
+            files,
+            read: Vec::new(),
         }
     }
 
@@ -44,6 +63,25 @@ impl<'line> Given<'line> {
             )),
             _ => Err(missing),
         }
+    }
+
+    /// What a network has learned, from a file that has to be there.
+    pub(crate) fn weights(&mut self, name: &str) -> Result<NetworkWeights, String> {
+        let file = self.folder.join(self.need::<PathBuf>(name)?);
+        let weights = self.files.weights(&file)?;
+        self.read.push(file);
+        Ok(weights)
+    }
+
+    /// The files that were read for settings.
+    pub(crate) fn read_files(&self) -> &[PathBuf] {
+        &self.read
+    }
+
+    /// Whether a setting is there whose name begins like this.
+    pub(crate) fn has_any(&self, start: &str) -> bool {
+        let names = self.arguments.iter().filter_map(|one| one.name.as_ref());
+        names.into_iter().any(|name| name.starts_with(start))
     }
 
     /// A setting that may be left out.

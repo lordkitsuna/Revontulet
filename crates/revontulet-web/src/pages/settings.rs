@@ -39,8 +39,11 @@ pub(crate) fn settings(graph: &Graph, id: usize, node: &Node) -> Markup {
                 } @else {
                     label {
                         span { (setting.name.replace('_', " ")) }
-                        (control(setting, node.settings.get(setting.name)))
-                        small { (words(setting.about)) }
+                        (control(setting, value_of(setting, node)))
+                        small {
+                            (words(setting.about))
+                            @if let Some(phrase) = phrase(&setting.input) { " It takes " (phrase) "." }
+                        }
                     }
                 }
             }
@@ -95,10 +98,26 @@ fn wire(
     }
 }
 
-fn control(setting: &SettingInfo, value: Option<&String>) -> Markup {
+/// What the setting is now, if the file says so.
+fn value_of<'node>(setting: &SettingInfo, node: &'node Node) -> Option<&'node str> {
+    let is_on = || edit::part_of(setting, &node.settings).then_some("yes");
+    let value = node.settings.get(setting.name).map(String::as_str);
+    value.or_else(is_on)
+}
+
+/// What to write, where it is neither a number nor a choice.
+fn phrase(input: &Input) -> Option<&'static str> {
+    match input {
+        Input::Phrase(phrase) => Some(phrase),
+        Input::OrNone(input) | Input::List(input) => phrase(input),
+        _ => None,
+    }
+}
+
+fn control(setting: &SettingInfo, value: Option<&str>) -> Markup {
     let name = format!("set.{}", setting.name);
     let default = setting.default.as_deref().unwrap_or_default();
-    let now = value.map_or(default, String::as_str);
+    let now = value.unwrap_or(default);
     let (input, can_be_none) = match &setting.input {
         Input::OrNone(input) => (input.as_ref(), true),
         input => (input, false),
@@ -138,7 +157,7 @@ fn control(setting: &SettingInfo, value: Option<&String>) -> Markup {
     html! {
         span.field {
             input name=(name) type=(kind) step=[is_number.then_some(step)] required[is_needed]
-                value=(value.map_or("", String::as_str)) placeholder=(default);
+                value=(value.unwrap_or_default()) placeholder=(default);
             @if *input == Input::File {
                 button type="button" data-do="browse" { "Browse" }
             }

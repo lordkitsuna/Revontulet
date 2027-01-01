@@ -955,6 +955,8 @@ dependencies = [
  "revontulet-fields",
  "revontulet-frequency",
  "revontulet-grain",
+ "revontulet-motion",
+ "revontulet-networks",
  "revontulet-nl-means",
  "revontulet-scripts",
  "revontulet-sharpen",

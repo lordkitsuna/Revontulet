@@ -13,7 +13,10 @@ use revontulet::Rational;
 use revontulet::RenderExt;
 use revontulet::ResizeKernel;
 use revontulet::SampleFormat;
+use revontulet::TransferFunction;
 use revontulet_descale::DescaleKernel;
+use revontulet_scripts::GoodResizeSettings;
+use revontulet_scripts::ScriptsExt;
 
 use crate::given::Description;
 use crate::given::Given;
@@ -93,6 +96,25 @@ pub(super) const STEPS: &[StepInfo] = &[
             list.has("kernel", "How to work out pixels.", &ResizeKernel::Spline36);
         },
         apply: Apply::Filter(resize),
+    },
+    StepInfo {
+        name: "good_resize",
+        group: "size",
+        about: "Changes the size with more care than `resize`, and much slower: a network that \
+                follows edges enlarges the brightness, and the rest happens in linear light.",
+        describe: |list| {
+            list.needs::<usize>("width", "In pixels.");
+            list.needs::<usize>("height", "In pixels.");
+            list.needs::<TransferFunction>(
+                "transfer",
+                "The curve of the brightness. Take that of the clip, which is `bt709` for most.",
+            );
+            list.needs::<ColourRange>(
+                "range",
+                "The range of the samples. Take that of the clip, which is `limited` for most.",
+            );
+        },
+        apply: Apply::Filter(good_resize),
     },
     StepInfo {
         name: "convert",
@@ -233,6 +255,13 @@ fn black(clip: &Clip) -> Result<[f32; 3], String> {
     let first = clip.frame(0).map_err(|error| error.to_string())?;
     let is_full = first.properties().colour.range == ColourRange::Full;
     Ok([if is_full { 0.0 } else { 16.0 }, 128.0, 128.0])
+}
+
+fn good_resize(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let (width, height) = (given.need("width")?, given.need("height")?);
+    let settings = GoodResizeSettings::new(given.need("transfer")?, given.need("range")?);
+    let resized = clip.good_resize(width, height, &settings);
+    resized.map_err(|error| error.to_string())
 }
 
 fn resize(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
@@ -411,7 +440,7 @@ impl Setting for Rational {
     fn read(text: &str, _clips: &Clips) -> Result<Self, String> {
         let (above, below) = text.split_once('/').unwrap_or((text, "1"));
         match (above.parse(), below.parse()) {
-            (Ok(above), Ok(below)) => Ok(Self::new(above, below)),
+            (Ok(above), Ok(below)) if below != 0 => Ok(Self::new(above, below)),
             _ => Err(format!(
                 "it is `{text}`, but takes a number such as 25 or 24000/1001"
             )),
@@ -419,6 +448,9 @@ impl Setting for Rational {
     }
 
     fn show(&self) -> String {
-        format!("{}/{}", self.numerator, self.denominator)
+        match self.denominator {
+            1 => self.numerator.to_string(),
+            below => format!("{}/{below}", self.numerator),
+        }
     }
 }

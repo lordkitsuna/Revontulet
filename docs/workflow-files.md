@@ -72,6 +72,28 @@ convert bits=10 layout=yuv420 matrix=bt709 range=limited chroma_location=left
 save film-sdr.mkv codec=x265
 ```
 
+## Motion, networks and settings with settings
+
+- Steps such as `degrain`, `interpolate` and `motion_blur` look for motion by themselves. In a noisy film
+  they find it better in a calmer copy: blur one, and say where to search:
+
+```text
+open film.mkv
+as film
+blur gaussian:1.5 gaussian:1.5
+as calm
+use film
+degrain search_in=calm
+save out.mkv
+```
+
+- `interpolate` doubles the frame rate. `interpolate rate=60` makes it 60.
+- `ffdnet`, `dpir` and `artcnn` need a file with what the network has learned. `revontulet help ffdnet`
+  names it. `ffdnet` and `dpir` take RGB in floats, so `convert layout=rgb bits=float` goes before.
+  `artcnn` takes the brightness alone, in floats, which `plane 0` gives. A file can have 8 such steps.
+- A setting can be a word with numbers: `blur gaussian:1.5 gaussian:1.5`.
+- A setting can have settings: `deband detail_most_bend=2` turns `detail` on and sets that part of it.
+
 ## What it refuses
 
 `save` does not lower quality in silence. If an encoder cannot hold the clip's bits or colours,
@@ -81,9 +103,8 @@ not copied. HDR10 keeps what the file says about its screen and brightness, with
 
 ## What files cannot say yet
 
-These still need Rust: filters that follow motion, neural networks, formulas for samples, `blur`, filling rows
-with `nnedi3` and its like, measuring quality, and settings that hold settings of their own, such as
-`qtgmc`'s noise.
+These still need Rust: formulas for samples, measuring quality, and a few settings that hold lists or
+settings of their own, such as the curves of `hdr_to_sdr`.
 
 ## For developers
 

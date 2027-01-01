@@ -32,6 +32,8 @@ pub enum Input {
     Range,
     /// A file.
     File,
+    /// A word with numbers behind it. This says which there are.
+    Phrase(&'static str),
     /// Any text.
     Text,
     /// Several, with commas between them.
@@ -65,6 +67,7 @@ impl Input {
             Self::Clip => "the name of a clip".to_owned(),
             Self::Range => "two numbers, such as 0.2..0.5".to_owned(),
             Self::File => "a file".to_owned(),
+            Self::Phrase(which) => (*which).to_owned(),
             Self::Text => "text".to_owned(),
             Self::List(each) => format!("{}, or several with commas between", each.describe()),
             Self::OrNone(other) => format!("{}, or none", other.describe()),

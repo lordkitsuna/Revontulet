@@ -1,5 +1,7 @@
 //! What users do to boxes and wires, done to the text of the workflow.
 
+use std::collections::BTreeMap;
+
 use revontulet_workflow::Graph;
 use revontulet_workflow::Input;
 use revontulet_workflow::Node;
@@ -246,7 +248,10 @@ fn set(node: &mut Node, fields: &Fields) -> Result<(), String> {
             continue;
         };
         let value = value.trim();
-        if value.is_empty() || setting.default.as_deref() == Some(value) {
+        // A part of it can have turned it on, which takes a word to turn off again.
+        let has_parts = part_of(&setting, &node.settings);
+        let is_usual = setting.default.as_deref() == Some(value) && !has_parts;
+        if value.is_empty() || is_usual {
             node.settings.remove(setting.name);
         } else {
             node.settings
@@ -254,6 +259,12 @@ fn set(node: &mut Node, fields: &Fields) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Whether settings are there that belong to this one, as `noise_rows` does to `noise`.
+pub(crate) fn part_of(setting: &SettingInfo, settings: &BTreeMap<String, String>) -> bool {
+    let start = format!("{}_", setting.name);
+    setting.input == Input::YesNo && settings.keys().any(|name| name.starts_with(&start))
 }
 
 pub(crate) fn known(step: &str) -> Option<&'static StepInfo> {
@@ -376,6 +387,24 @@ mod tests {
         );
         let tidy = after(&drawing.text, "", &[("action", "tidy")]);
         assert_eq!(tidy.text, START, "as before");
+    }
+
+    #[test]
+    fn a_setting_with_parts_can_be_turned_off() {
+        let text = "open a\nqtgmc top_first noise_is_steady=no\nsave b.mkv\n";
+        let off = after(
+            text,
+            "2",
+            &[("action", "set"), ("box", "2"), ("set.noise", "no")],
+        );
+        assert!(off.text.contains("noise=no"), "{}", off.text);
+        let text = "open a\nqtgmc top_first noise=yes\nsave b.mkv\n";
+        let off = after(
+            text,
+            "2",
+            &[("action", "set"), ("box", "2"), ("set.noise", "no")],
+        );
+        assert!(!off.text.contains("noise"), "not needed: {}", off.text);
     }
 
     #[test]
