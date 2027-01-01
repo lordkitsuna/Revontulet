@@ -1,5 +1,7 @@
 //! Scaling.
 
+use std::sync::Arc;
+
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::Error;
@@ -21,8 +23,9 @@ use crate::chroma_grid::Grid;
 use crate::gpu_resampler;
 use crate::gpu_resampler::GpuPlane;
 use crate::gpu_resampler::GpuTarget;
-use crate::gpu_resampler::GpuWeights;
+use crate::gpu_resampler::Scale;
 use crate::plane_rows::Coding;
+use crate::remembered::Remembered;
 use crate::resampler;
 use crate::resampler::PLAIN_ROUNDING;
 use crate::resampler::Plane;
@@ -46,8 +49,8 @@ pub(crate) fn resize(
     let luma = Plane::new(input, 0, Grid::LUMA);
     let weights = PlaneWeights::new(kernel, luma, Plane::new(output.shape(), 0, Grid::LUMA));
     let filter = Resize {
-        gpu_weights: GpuWeights::new(&weights),
-        weights,
+        luma: weights.into(),
+        chroma: Remembered::default(),
         input,
         output,
         kernel,
@@ -60,8 +63,9 @@ struct Resize {
     output: ClipInfo,
     kernel: ResizeKernel,
     /// For planes of full size.
-    weights: PlaneWeights,
-    gpu_weights: GpuWeights,
+    luma: Scale,
+    /// For smaller ones, by where their samples are.
+    chroma: Remembered<Grid, Scale>,
 }
 
 /// Whether a frame is known to hold two fields.
@@ -86,8 +90,8 @@ impl Resize {
         Ok(())
     }
 
-    /// The weights for the chroma planes. `None` if they are those for luma.
-    fn chroma_weights(&self, properties: &FrameProperties) -> Result<Option<PlaneWeights>> {
+    /// How to scale the chroma planes. `None` if it is the same as for luma.
+    fn chroma(&self, properties: &FrameProperties) -> Result<Option<Arc<Scale>>> {
         if self.input.layout.plane_count() == 1 {
             return Ok(None);
         }
@@ -97,11 +101,12 @@ impl Resize {
         if grid == Grid::LUMA {
             return Ok(None);
         }
-        Ok(Some(PlaneWeights::new(
-            self.kernel,
-            Plane::new(self.input, 1, grid),
-            Plane::new(self.output.shape(), 1, grid),
-        )))
+        let chroma = self.chroma.get(grid, || {
+            let from = Plane::new(self.input, 1, grid);
+            let to = Plane::new(self.output.shape(), 1, grid);
+            Ok(PlaneWeights::new(self.kernel, from, to).into())
+        })?;
+        Ok(Some(chroma))
     }
 }
 
@@ -124,16 +129,17 @@ impl Filter for Resize {
             return Ok(frame.clone());
         }
         self.refuse_interlaced(frame.properties())?;
-        let chroma = self.chroma_weights(frame.properties())?;
+        let chroma = self.chroma(frame.properties())?;
         let coding = Coding::plain(self.output.sample);
         let mut output = context.new_frame_like(frame);
         let properties = output.properties_mut();
         properties.scale_pixels(self.input, self.output.shape());
         for plane in 0..self.output.plane_count() {
-            let weights = match &chroma {
+            let scale = match &chroma {
                 Some(chroma) if plane > 0 => chroma,
-                _ => &self.weights,
+                _ => &self.luma,
             };
+            let weights = &scale.weights;
             let source = PlaneSource {
                 frame,
                 plane,
@@ -161,17 +167,16 @@ impl GpuFilter for Resize {
             return Ok(GpuWork::same(&frame, properties.clone()));
         }
         self.refuse_interlaced(properties)?;
-        let chroma = self.chroma_weights(properties)?;
-        let chroma = chroma.as_ref().map(GpuWeights::new);
+        let chroma = self.chroma(properties)?;
         let coding = Coding::plain(self.output.sample);
         let dither = gpu_resampler::plain_rounding();
         let mut properties = properties.clone();
         properties.scale_pixels(self.input, self.output.shape());
         let mut work = GpuWork::new(properties);
         for plane in 0..self.output.plane_count() {
-            let weights = match &chroma {
+            let scale = match &chroma {
                 Some(chroma) if plane > 0 => chroma,
-                _ => &self.gpu_weights,
+                _ => &self.luma,
             };
             let source = GpuPlane {
                 picture: &frame.plane(plane),
@@ -183,7 +188,7 @@ impl GpuFilter for Resize {
                 coding,
                 dither: &dither,
             };
-            gpu_resampler::resample(&mut work, source, weights, target);
+            gpu_resampler::resample(&mut work, source, &scale.gpu, target);
         }
         Ok(work)
     }

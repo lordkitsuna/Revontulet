@@ -18,6 +18,7 @@ mod plane_number;
 mod plane_rows;
 mod planes;
 mod rearrange;
+mod remembered;
 mod resampler;
 mod resize;
 mod resize_kernel;

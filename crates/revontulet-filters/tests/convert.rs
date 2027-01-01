@@ -17,6 +17,7 @@ use revontulet_api::TransferFunction;
 use revontulet_filters::Conversion;
 use revontulet_filters::Dither;
 use revontulet_filters::FiltersExt;
+use revontulet_filters::ResizeKernel;
 use revontulet_testkit::Position;
 
 /// HD video as files usually describe it.
@@ -388,6 +389,44 @@ fn chroma_moves_to_its_new_place() {
             (_, ChromaLocation::Unspecified) => assert_eq!(stated, ChromaLocation::Left),
             _ => assert_eq!(stated, location),
         }
+    }
+}
+
+/// The filters keep what they worked out for the last frame.
+#[test]
+fn every_frame_is_converted_by_what_it_states() {
+    let mut other = hd();
+    other.matrix = MatrixCoefficients::Smpte170M;
+    other.chroma_location = ChromaLocation::Center;
+    let paint = |at: Position| (40 + at.x * 5 + at.y * 3 + at.plane * 20) as f32;
+    let parts = [hd(), hd(), other, hd()]
+        .map(|colour| clip(SampleFormat::U8, PlaneLayout::Yuv420, colour, paint));
+    let mut to_rgb = Conversion::default();
+    to_rgb.sample = Some(SampleFormat::F32);
+    to_rgb.layout = Some(PlaneLayout::Rgb);
+    let filters: [&dyn Fn(Clip) -> Clip; 2] = [
+        &|clip| clip.convert(&to_rgb).expect("it is supported"),
+        &|clip| {
+            let resized = clip.resize(24, 12, ResizeKernel::Spline36);
+            resized.expect("it is supported")
+        },
+    ];
+    for (number, filter) in filters.iter().enumerate() {
+        let [first, rest @ ..] = parts.clone();
+        let joined = filter(first.splice(rest).expect("they are alike"));
+        let tolerance = gpu_tolerance(joined.info().sample);
+        revontulet_testkit::check_gpu(&joined, tolerance);
+        let frames = revontulet_testkit::render_all(&joined).expect("they render");
+        let alone = parts.clone().map(|part| {
+            let frame = revontulet_testkit::render_frame(&filter(part), 0);
+            frame.expect("it renders")
+        });
+        for (n, (found, expected)) in frames.iter().zip(&alone).enumerate() {
+            let difference = revontulet_testkit::first_difference(found, expected);
+            assert_eq!(difference, None, "filter {number}, frame {n}");
+        }
+        let is_same = revontulet_testkit::first_difference(&alone[1], &alone[2]).is_none();
+        assert!(!is_same, "filter {number}: the two kinds have to differ");
     }
 }
 

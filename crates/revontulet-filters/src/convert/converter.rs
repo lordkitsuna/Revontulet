@@ -1,7 +1,10 @@
 //! The filter that converts frames.
 
+use std::sync::Arc;
+
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
+use revontulet_api::ColourDescription;
 use revontulet_api::Filter;
 use revontulet_api::Frame;
 use revontulet_api::FrameMut;
@@ -9,6 +12,7 @@ use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::GpuFilter;
 use revontulet_api::GpuInputs;
+use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
 use revontulet_api::PlaneLayout;
@@ -17,6 +21,7 @@ use revontulet_api::Requests;
 use revontulet_api::Result;
 
 use crate::Conversion;
+use crate::Dither;
 use crate::chroma_grid::Grid;
 use crate::convert::colour_plan;
 use crate::convert::colour_plan::ChromaMove;
@@ -24,9 +29,11 @@ use crate::convert::colour_plan::ColourPlan;
 use crate::convert::colour_plan::NAME;
 use crate::convert::colour_step::ColourStep;
 use crate::convert::gpu_converter;
+use crate::gpu_resampler::Scale;
 use crate::plane_rows;
 use crate::plane_rows::Coding;
 use crate::plane_rows::PlaneKind;
+use crate::remembered::Remembered;
 use crate::resampler;
 use crate::resampler::Plane;
 use crate::resampler::PlaneSource;
@@ -52,6 +59,7 @@ pub(crate) fn convert(clip: Clip, conversion: &Conversion) -> Result<Clip> {
         input,
         output,
         conversion: conversion.clone(),
+        job: Remembered::default(),
     };
     Ok(Clip::from_filter(vec![clip], filter))
 }
@@ -60,19 +68,18 @@ struct Convert {
     input: FrameShape,
     output: ClipInfo,
     conversion: Conversion,
+    /// By the colours that a frame states, and whether it is interlaced.
+    job: Remembered<(ColourDescription, bool), Job>,
 }
 
 impl Convert {
     /// Decides how to convert a frame with these properties.
-    fn job(&self, properties: &FrameProperties) -> Result<Job<'_>> {
-        let output = self.output.shape();
-        let (stated, wanted) = (properties.colour, self.conversion.colour);
-        Ok(Job {
-            plan: ColourPlan::try_new(self.input, output, stated, wanted)?,
-            input: self.input,
-            output,
-            is_interlaced: resize::is_interlaced(properties),
-            conversion: &self.conversion,
+    fn job(&self, properties: &FrameProperties) -> Result<Arc<Job>> {
+        let (stated, is_interlaced) = (properties.colour, resize::is_interlaced(properties));
+        self.job.get((stated, is_interlaced), || {
+            let output = self.output.shape();
+            let plan = ColourPlan::try_new(self.input, output, stated, self.conversion.colour)?;
+            Job::try_new(plan, self.input, output, &self.conversion, is_interlaced)
         })
     }
 }
@@ -121,20 +128,82 @@ impl GpuFilter for Convert {
         if job.keeps_samples() {
             return Ok(GpuWork::same(&frame, properties));
         }
-        gpu_converter::work(&job, &frame, properties)
+        Ok(gpu_converter::work(&job, &frame, properties))
     }
 }
 
-/// The conversion of one frame.
-pub(crate) struct Job<'filter> {
+/// The conversion of all frames that state the same.
+pub(crate) struct Job {
     pub plan: ColourPlan,
     pub input: FrameShape,
     pub output: FrameShape,
-    is_interlaced: bool,
-    pub conversion: &'filter Conversion,
+    pub dither: Dither,
+    /// Brings chroma to the size of luma for the step. `None` if there is no step or no chroma.
+    pub up: Option<Scale>,
+    /// From the input, or from the step, to the first plane of the output.
+    luma: Scale,
+    /// The same for all other planes.
+    chroma: Scale,
+    /// The plan's step for the GPU.
+    pub step_shader: Option<GpuShader>,
 }
 
-impl Job<'_> {
+impl Job {
+    fn try_new(
+        plan: ColourPlan,
+        input: FrameShape,
+        output: FrameShape,
+        conversion: &Conversion,
+        is_interlaced: bool,
+    ) -> Result<Self> {
+        let scale = |from, to| {
+            let weights = PlaneWeights::new(conversion.chroma_kernel, from, to);
+            if !weights.down.is_identity() && is_interlaced {
+                return Err(colour_plan::invalid(
+                    "clip",
+                    "it is interlaced: scaling its chroma rows would mix two moments".to_owned(),
+                ));
+            }
+            Ok(Scale::from(weights))
+        };
+        let ChromaMove { from, to } = plan.chroma_move.unwrap_or(IN_PLACE);
+        let full = Plane::new(input, 0, Grid::LUMA);
+        let has_chroma = input.layout != PlaneLayout::Grey;
+        let is_step = plan.step.is_some();
+        let luma = scale(full, Plane::new(output, 0, Grid::LUMA))?;
+        // Grey has no chroma to scale, and the output's is filled.
+        let chroma = if output.layout == PlaneLayout::Grey || !(has_chroma || is_step) {
+            scale(full, full)?
+        } else {
+            let source = if is_step {
+                full
+            } else {
+                Plane::new(input, 1, from)
+            };
+            scale(source, Plane::new(output, 1, to))?
+        };
+        let up = (is_step && has_chroma).then(|| scale(Plane::new(input, 1, from), full));
+        let step_shader = plan
+            .step
+            .as_ref()
+            .map(|step| gpu_converter::step_shader(step, input.layout.plane_count()));
+        Ok(Self {
+            up: up.transpose()?,
+            luma,
+            chroma,
+            step_shader,
+            plan,
+            input,
+            output,
+            dither: conversion.dither,
+        })
+    }
+
+    /// How to scale what becomes a plane of the output.
+    pub(crate) fn scale(&self, plane: usize) -> &Scale {
+        if plane == 0 { &self.luma } else { &self.chroma }
+    }
+
     fn keeps_samples(&self) -> bool {
         self.input == self.output
             && self.plan.input_range == self.plan.output_range
@@ -142,42 +211,27 @@ impl Job<'_> {
             && self.plan.step.is_none()
     }
 
-    /// Where the samples of a plane are before and after a conversion without a
-    /// step.
-    pub(crate) fn plane_move(&self, plane: usize) -> ChromaMove {
-        match self.plan.chroma_move {
-            Some(chroma_move) if plane > 0 => chroma_move,
-            _ => IN_PLACE,
-        }
-    }
-
-    /// Where chroma samples are before and after a conversion with a step.
-    pub(crate) fn chroma_move(&self) -> ChromaMove {
-        self.plan.chroma_move.unwrap_or(IN_PLACE)
-    }
-
     /// Converts plane by plane, as the colours stay the same.
     fn by_plane(&self, frame: &Frame, output: &mut FrameMut) -> Result<()> {
         let input = self.input;
         for number in 0..self.output.layout.plane_count() {
-            let ChromaMove { from, to } = self.plane_move(number);
-            let to = Plane::new(self.output, number, to);
             if input.layout == PlaneLayout::Grey && number > 0 {
-                let neutral = vec![0.0; to.size.width];
-                for y in 0..to.size.height {
+                let size = Plane::new(self.output, number, Grid::LUMA).size;
+                let neutral = vec![0.0; size.width];
+                for y in 0..size.height {
                     self.write(output, number, y, &neutral)?;
                 }
                 continue;
             }
-            let weights = self.weights(Plane::new(input, number, from), to)?;
+            let weights = &self.scale(number).weights;
             let source = PlaneSource {
                 frame,
                 plane: number,
                 coding: self.input_coding(number),
             };
             let coding = self.output_coding(number);
-            let dither = |y| self.conversion.dither.row(self.output.sample, y);
-            resampler::resample_plane(source, &weights, output, coding, dither)?;
+            let dither = |y| self.dither.row(self.output.sample, y);
+            resampler::resample_plane(source, weights, output, coding, dither)?;
         }
         Ok(())
     }
@@ -185,23 +239,18 @@ impl Job<'_> {
     /// Converts row by row, with chroma brought to full resolution between.
     fn with_step(&self, step: &ColourStep, frame: &Frame, output: &mut FrameMut) -> Result<()> {
         let input = self.input;
-        let ChromaMove { from, to } = self.chroma_move();
         let full = Plane::new(input, 0, Grid::LUMA);
         let chroma_planes = 1..self.output.layout.plane_count();
         let mut read_chroma = Vec::new();
-        let up;
-        if input.layout != PlaneLayout::Grey {
-            up = self.weights(Plane::new(input, 1, from), full)?;
-            read_chroma = vec![ChromaReader::new(&up), ChromaReader::new(&up)];
+        if let Some(Scale { weights, .. }) = &self.up {
+            read_chroma = vec![ChromaReader::new(weights), ChromaReader::new(weights)];
         }
         let mut write_chroma = Vec::new();
-        let down;
         let mut made = Vec::new();
         if !chroma_planes.is_empty() {
-            let to = Plane::new(self.output, 1, to);
-            down = self.weights(full, to)?;
-            made = vec![0.0; to.size.width];
-            write_chroma = vec![Resampler::new(&down), Resampler::new(&down)];
+            let weights = &self.scale(1).weights;
+            made = vec![0.0; weights.across.output_count()];
+            write_chroma = vec![Resampler::new(weights), Resampler::new(weights)];
         }
 
         let mut rows = [(); 3].map(|()| vec![0.0; full.size.width]);
@@ -228,19 +277,8 @@ impl Job<'_> {
     }
 
     fn write(&self, output: &mut FrameMut, plane: usize, y: usize, row: &[f32]) -> Result<()> {
-        let dither = self.conversion.dither.row(self.output.sample, y);
+        let dither = self.dither.row(self.output.sample, y);
         plane_rows::write(output, plane, y, self.output_coding(plane), &dither, row)
-    }
-
-    pub(crate) fn weights(&self, from: Plane, to: Plane) -> Result<PlaneWeights> {
-        let weights = PlaneWeights::new(self.conversion.chroma_kernel, from, to);
-        if !weights.down.is_identity() && self.is_interlaced {
-            return Err(colour_plan::invalid(
-                "clip",
-                "it is interlaced: scaling its chroma rows would mix two moments".to_owned(),
-            ));
-        }
-        Ok(weights)
     }
 
     pub(crate) fn input_coding(&self, plane: usize) -> Coding {

@@ -75,6 +75,12 @@ struct Table {
     values: Arc<[f32]>,
 }
 
+/// The weights for a plane, for both the CPU and the GPU.
+pub(crate) struct Scale {
+    pub weights: PlaneWeights,
+    pub gpu: GpuWeights,
+}
+
 /// [`PlaneWeights`] as shaders read them.
 pub(crate) struct GpuWeights {
     /// `None` if nothing changes in this direction.
@@ -84,6 +90,15 @@ pub(crate) struct GpuWeights {
     between: (usize, usize),
     /// Columns are scaled before rows if that keeps this picture smaller.
     is_down_first: bool,
+}
+
+impl From<PlaneWeights> for Scale {
+    fn from(weights: PlaneWeights) -> Self {
+        Self {
+            gpu: GpuWeights::new(&weights),
+            weights,
+        }
+    }
 }
 
 impl GpuWeights {
