@@ -1541,6 +1541,7 @@ video, the others to one.
 | `deblock_qed` | vs-jetpack | removes the edges of 8x8 blocks, and what they left inside the blocks |
 | `vinverse` | vs-jetpack | removes what is left of combing |
 | `remove_field_leftovers` | `mpeg2stinx` of vs-jetpack | removes combs that compressing telecined video made |
+| `deblend` | `deblend`, `deblend_bob` and `deblend_fix_kf` of vs-jetpack | takes frames apart that are blends of two |
 | `even_out_fades` | `FixInterlacedFades` of vs-jetpack | repairs fades in which every second row is brighter |
 | `in_linear_light` | `LinearLight` of vs-jetpack | uses any filter on values proportional to light |
 | `good_resize` | `good_resize` of soifunc | resizes with methods that suit each part |
@@ -1694,6 +1695,13 @@ Differences on purpose:
   `AVERAGE` is `Average` and `MATCH` is `Nearer`. `colour` is 255 times `color`, plus 128 for U and V.
   A whole picture as the colour of the fade is missing, and so is `planes`. A sample that is infinite
   or no number spoils its whole frame.
+- `deblend` chooses and calculates frames by the same rules as vs-jetpack's, which were checked by
+  running the original (3.0.0, 2026-12-31). There, combed frames and scenes come from what `vfm` writes into
+  frames. `deblend_bob` is `BlendedSource::Bobbed`, and gets `vinverse` too, unless it is turned off.
+  `deblend_fix_kf` is `scene_starts`. A `combed` clip that is white throughout does what leaving out
+  `fieldmatched` does there. `decomber` can only be `vinverse` or nothing. The original asks for fields
+  matched with `field=3` in `vfm`, for which `matches_first_field` of `match_fields` is the nearest
+  setting. All frames keep the time and the field order that the matched clip states.
 - `remove_field_leftovers` equals vs-jetpack's `mpeg2stinx` to 0.001 of a step in floats, away from the
   edges of the picture, but only after a fault there is repaired (3.0.0, 2026-12-31): `BWDIF` drops a
   clip given as `edeint`, so what `nnedi3` made is not used. `compares_frames` is `mask`. Other

@@ -11,11 +11,13 @@ use revontulet_api::TransferFunction;
 use revontulet_motion::Motion;
 
 use crate::BasedAaSettings;
+use crate::BlendedSource;
 use crate::ColourNoiseSettings;
 use crate::ColoursOverTimeSettings;
 use crate::CombMaskSettings;
 use crate::CombedFramesSettings;
 use crate::DarkenLinesSettings;
+use crate::DeblendSettings;
 use crate::DeblockQedSettings;
 use crate::DehaloAlphaSettings;
 use crate::DeringSettings;
@@ -48,6 +50,7 @@ use crate::combed_frames;
 use crate::contrasharpen;
 use crate::crossfade;
 use crate::darken_lines;
+use crate::deblend;
 use crate::deblock_qed;
 use crate::dehalo;
 use crate::edge_lines;
@@ -475,6 +478,47 @@ pub trait ScriptsExt: Sized {
     /// When rendering, if a frame of this clip is interlaced.
     fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip>;
 
+    /// Takes blended frames apart, for video in which 2 of 5 frames stay blends of two pictures after
+    /// matching its fields, as in some conversions between TV standards. Use it on the clip with
+    /// matched fields, and remove one of 5 frames after it.
+    ///
+    /// The first sample of `combed` is white for blended frames and 0 for others. Where a blended frame
+    /// is followed by another, the picture that both share is calculated from them and the frames
+    /// around. Where a clean frame follows, that is shown. All others stay.
+    ///
+    /// `combed_frames` finds the blends whose two fields differ, as those have combs. Where both fields
+    /// are blended alike, it finds none, and `combed` has to come from elsewhere.
+    ///
+    /// ```
+    /// use revontulet_api::Clip;
+    /// use revontulet_api::Result;
+    /// use revontulet_fields::DecimateSettings;
+    /// use revontulet_fields::FieldMatchSettings;
+    /// use revontulet_fields::FieldsExt;
+    /// use revontulet_scripts::BlendedSource;
+    /// use revontulet_scripts::CombedFramesSettings;
+    /// use revontulet_scripts::DeblendSettings;
+    /// use revontulet_scripts::ScriptsExt;
+    ///
+    /// fn restored(clip: Clip) -> Result<Clip> {
+    ///     let matched = clip.clone().match_fields(&FieldMatchSettings::default())?;
+    ///     let combed = matched.clone().combed_frames(&CombedFramesSettings::default())?;
+    ///     let source = BlendedSource::Frames(clip);
+    ///     let clean = matched.deblend(source, combed, &DeblendSettings::default())?;
+    ///     clean.decimate(&DecimateSettings::default())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    /// If a clip has another length, `source` another size or format, or a setting is out of its range.
+    /// When rendering, if a frame is interlaced and `vinverse` is not `None`.
+    fn deblend(
+        self,
+        source: BlendedSource,
+        combed: Clip,
+        settings: &DeblendSettings,
+    ) -> Result<Clip>;
+
     /// Removes the edges between blocks of 8x8 samples, as MPEG-2 and other old video has them, and
     /// carries that on softly inside the blocks. Detail there stays, other than with a strong
     /// `deblock`. Crop only by multiples of 8 before this, or 16 where U and V have half the size.
@@ -777,6 +821,15 @@ impl ScriptsExt for Clip {
 
     fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip> {
         contrasharpen::contrasharpen_dehaloed(self, original, level)
+    }
+
+    fn deblend(
+        self,
+        source: BlendedSource,
+        combed: Clip,
+        settings: &DeblendSettings,
+    ) -> Result<Clip> {
+        deblend::deblend(self, source, combed, settings)
     }
 
     fn deblock_qed(self, settings: &DeblockQedSettings) -> Result<Clip> {
