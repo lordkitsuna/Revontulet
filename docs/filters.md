@@ -1672,7 +1672,11 @@ Differences on purpose:
   - The original weights each frame once more by its difference, but by so little that it only
     shows as rounding.
   - A sample that is no number stays one, and does not count in other frames.
-  - `tmode` 1 to 4, `wmode=2` and `pow` are missing.
+  - `pow` is `power`, and goes from 0.1 to 10.
+  - `tmode` 1 to 4, which clean the frames around first, are missing. To do so, make the `guide` with
+    this filter and `frames` set to 1. On a still picture with much noise that left an error of 8.5
+    steps, with `frames` set to 3, where the original left 9.0 to 9.7 with those modes, and both
+    left 10 without (2026-12-31).
 - `detail_mask` without `blur`, and `multi_detail_mask`, equal the originals from 4 samples inside the
   picture on (2026-12-31). With `blur` that is a few samples further, and in floats some spots differ
   where a sample is right at a threshold.

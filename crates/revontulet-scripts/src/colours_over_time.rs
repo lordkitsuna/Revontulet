@@ -59,6 +59,9 @@ pub struct Likeness {
     pub strength: f32,
     /// What happens in between.
     pub falloff: Falloff,
+    /// Above 1, differences in between count for more, which removes more noise, and below 1 for less,
+    /// which leaves fewer traces. From 0.1 to 10, and 1 by default.
+    pub power: f32,
 }
 
 /// How samples count less with a growing difference.
@@ -82,6 +85,9 @@ pub enum DistanceWeight {
     Root,
     /// The next ones a half, a third, a quarter and so on.
     Fraction,
+    /// The next one 84 % with 1 frame, 68 % with 2, and down to 52 % with 10, falling evenly to
+    /// about 1 divided by the number of frames.
+    Sine,
 }
 
 impl Default for ColoursOverTimeSettings {
@@ -90,6 +96,7 @@ impl Default for ColoursOverTimeSettings {
             limit: 47.0,
             strength: 1.0,
             falloff: Falloff::Even,
+            power: 1.0,
         };
         Self {
             frames: 2,
@@ -97,6 +104,7 @@ impl Default for ColoursOverTimeSettings {
                 limit: 35.0,
                 strength: 0.75,
                 falloff: Falloff::Late,
+                power: 1.0,
             },
             u: colour,
             v: colour,
@@ -128,6 +136,10 @@ impl Likeness {
             let reason = format!("its strength is {}, but must be from 0 to 1", self.strength);
             return Err(invalid(argument, reason));
         }
+        if !(0.1..=10.0).contains(&self.power) {
+            let reason = format!("its power is {}, but must be from 0.1 to 10", self.power);
+            return Err(invalid(argument, reason));
+        }
         Ok(())
     }
 
@@ -138,8 +150,15 @@ impl Likeness {
             Falloff::Even => share * PI,
             Falloff::Late => &share * &share * PI,
         };
-        let weight = (angle.cos() + 1.0) / 2.0 * self.strength;
-        change.is_below(self.limit).choose(weight, 0.0)
+        let weight = (angle.cos() + 1.0) / 2.0;
+        let weight = if self.power == 1.0 {
+            weight
+        } else {
+            weight.pow(1.0 / self.power)
+        };
+        change
+            .is_below(self.limit)
+            .choose(weight * self.strength, 0.0)
     }
 }
 
@@ -150,6 +169,7 @@ impl DistanceWeight {
             Self::Equal => 1.0,
             Self::Root => ((frames + 1.0 - distance) / (2.0 * frames)).sqrt(),
             Self::Fraction => 1.0 / (distance + 1.0),
+            Self::Sine => ((frames + 2.0 - distance) / (2.0 * frames)).sin(),
         }
     }
 }

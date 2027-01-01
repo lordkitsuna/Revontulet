@@ -75,7 +75,7 @@ struct Case {
     quarter: &'static [u8],
 }
 
-const CASES: [Case; 4] = [
+const CASES: [Case; 6] = [
     Case {
         name: "default",
         change: |_| (),
@@ -117,6 +117,29 @@ const CASES: [Case; 4] = [
         fine: include_bytes!("data/cnr_guided_444.u16"),
         quarter: include_bytes!("data/cnr_guided_420.u8"),
     },
+    Case {
+        name: "sine",
+        change: |settings| {
+            settings.frames = 3;
+            settings.u.falloff = Falloff::Late;
+            settings.v.falloff = Falloff::Late;
+            settings.distance = DistanceWeight::Sine;
+        },
+        whole: include_bytes!("data/cnr_sine_444.u8"),
+        fine: include_bytes!("data/cnr_sine_444.u16"),
+        quarter: include_bytes!("data/cnr_sine_420.u8"),
+    },
+    Case {
+        name: "power",
+        change: |settings| {
+            settings.brightness.power = 2.0;
+            settings.u.power = 0.5;
+            settings.v.power = 1.5;
+        },
+        whole: include_bytes!("data/cnr_power_444.u8"),
+        fine: include_bytes!("data/cnr_power_444.u16"),
+        quarter: include_bytes!("data/cnr_power_420.u8"),
+    },
 ];
 
 #[test]
@@ -145,6 +168,7 @@ fn it_is_close_to_the_original() {
 
             let made = clip(SOURCE, floats, layout);
             let made = made.smooth_colours_over_time(&settings).expect("valid");
+            revontulet_testkit::check_gpu(&made, 1e-4);
             let found = [samples(&made, 3, 1), samples(&made, 3, 2)].concat();
             assert_eq!(found.len(), expected.len(), "both planes");
             let off = found.iter().zip(&expected).map(|(a, b)| (a - b).abs());
@@ -360,7 +384,13 @@ fn interlaced_frames_are_refused_where_rows_would_mix() {
 
 #[test]
 fn what_cannot_be_done_is_refused() {
-    let changes: [(Change, &str); 9] = [
+    let changes: [(Change, &str); 12] = [
+        (|settings| settings.u.power = 0.09, "invalid u"),
+        (|settings| settings.v.power = 10.1, "invalid v"),
+        (
+            |settings| settings.brightness.power = f32::NAN,
+            "invalid brightness",
+        ),
         (|settings| settings.frames = 0, "invalid frames"),
         (|settings| settings.frames = 11, "invalid frames"),
         (
