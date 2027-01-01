@@ -2,6 +2,8 @@
 
 use revontulet_api::Rational;
 
+use crate::stream_description::COMMON_RATES;
+
 /// Which frames a file has, and where decoding can start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FrameIndex {
@@ -132,34 +134,58 @@ impl FrameIndex {
     }
 
     /// The first of `rates` that every frame's time agrees with, allowing for
-    /// times rounded to the time base.
+    /// times rounded to the time base. Failing that, the first common one that they
+    /// agree with except for what rounding adds up to in a file joined from several.
     pub(crate) fn frame_rate(&self, time_base: Rational, rates: &[Rational]) -> Option<Rational> {
         match &self.frames {
-            Frames::Timed(times) => rates
-                .iter()
-                .copied()
-                .find(|&rate| is_constant(times, time_base, rate)),
+            Frames::Timed(times) => {
+                let fits = |rate: Rational, rounding| is_constant(times, time_base, rate, rounding);
+                let mut exact = rates.iter().copied();
+                let mut common = rates
+                    .iter()
+                    .copied()
+                    .filter(|rate| COMMON_RATES.contains(rate));
+                exact
+                    .find(|&rate| fits(rate, Rounding::Once))
+                    .or_else(|| common.find(|&rate| fits(rate, Rounding::AddsUp)))
+            }
             // Formats without times have a constant rate by design.
             Frames::Counted(_) => rates.first().copied(),
         }
     }
 }
 
-fn is_constant(times: &[i64], time_base: Rational, rate: Rational) -> bool {
+/// How far times may be from a constant rate.
+#[derive(Clone, Copy)]
+enum Rounding {
+    /// Each time was rounded by itself.
+    Once,
+    /// Each gap was. In all, they stay within half a frame, so that the sound still fits.
+    AddsUp,
+}
+
+fn is_constant(times: &[i64], time_base: Rational, rate: Rational, rounding: Rounding) -> bool {
     // Compares n / rate with the time since the first frame, both multiplied
     // by rate.numerator * time_base.denominator to stay exact.
     let unit = i128::from(time_base.numerator) * i128::from(rate.numerator);
     let step = i128::from(time_base.denominator) * i128::from(rate.denominator);
+    let limit = match rounding {
+        Rounding::Once => unit,
+        Rounding::AddsUp => step / 2,
+    };
     let first = times.first().map_or(0, |&time| i128::from(time));
     let mut expected: i128 = 0;
+    let mut last_error: i128 = 0;
     for &time in times {
         let since_first = i128::from(time) - first;
         let Some(found) = since_first.checked_mul(unit) else {
             return false;
         };
-        if (found - expected).abs() > unit {
+        let error = found - expected;
+        if error.abs() > limit || (error - last_error).abs() > 2 * unit {
             return false;
         }
+        last_error = error;
         expected = expected.saturating_add(step);
     }
     true
@@ -251,5 +277,23 @@ mod tests {
         packets[5].time = Some(250);
         let index = FrameIndex::from_packets(&packets).expect("ordinary packets");
         assert_eq!(index.frame_rate(milliseconds, &rates), None, "a late frame");
+    }
+
+    #[test]
+    fn a_file_joined_from_several_keeps_its_rate() {
+        let milliseconds = Rational::new(1, 1000);
+        let film = Rational::new(24_000, 1001);
+        // An average over the whole file is not taken for constant.
+        let average = Rational::new(10_000, 418);
+        // Each part of 10 frames lasts 417.08 ms, which was rounded up.
+        let joined = |parts: i64, length: i64| {
+            let times = (0..parts * 10).map(|n| n / 10 * length + (n % 10 * 1001 + 12) / 24);
+            let packets: Vec<Packet> = times.map(|time| packet(time, true)).collect();
+            let index = FrameIndex::from_packets(&packets).expect("ordinary packets");
+            index.frame_rate(milliseconds, &[average, film])
+        };
+        assert_eq!(joined(20, 418), Some(film), "18 ms in all");
+        assert_eq!(joined(30, 418), None, "more than half a frame");
+        assert_eq!(joined(2, 425), None, "a gap");
     }
 }

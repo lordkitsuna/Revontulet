@@ -111,7 +111,7 @@ impl Format {
             }
         }
         let rate = info.frame_rate.ok_or_else(|| {
-            unsupported("it has no constant frame rate".to_owned())
+            unsupported("it has no constant frame rate. `set_frame_rate` gives it one".to_owned())
         })?;
         Ok(Self {
             size_and_rate: format!(

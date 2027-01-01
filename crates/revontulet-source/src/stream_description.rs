@@ -24,7 +24,7 @@ const CHROMATICITY_STEPS: i64 = 50_000;
 const LUMINANCE_STEPS: i64 = 10_000;
 
 /// Frame rates that files mean when they round.
-const COMMON_RATES: [Rational; 10] = [
+pub(crate) const COMMON_RATES: [Rational; 10] = [
     Rational::new(24_000, 1001),
     Rational::new(24, 1),
     Rational::new(25, 1),
