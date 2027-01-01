@@ -1636,6 +1636,61 @@ for pass in 1..=3 {
 }
 ```
 
+This is white where it is dark, black where it is bright, and fades between 77 and 128, as
+`luma_mask` of vs-jetpack does. For white where it is bright, swap the two
+numbers:
+
+```rust
+let (white, black) = (77.0, 128.0);
+let fade = (Formula::from(black) - Formula::clip(0)) * 255.0 / (black - white);
+clip.plane(0)?
+    .calculate([], &PlaneFormulas::all(fade.clamp(0.0, 255.0)))
+```
+
+This finds all lines, faint ones in the dark too, as `limited_linemask` of vs-jetpack does. What the
+first loop adds is its `tcanny_retinex`. On a large picture in floats the whole mask was 0.9 steps of
+8-bit video from the original on average, and 19 at most (2026-12-31). For the widest surroundings
+the original takes the mean of the frame, and it does not hold what `retinex` makes to white:
+
+```rust
+let brightness = clip.plane(0)?;
+let soft = Blur::Gaussian(1.0);
+let blurred = brightness.clone().blur(soft, soft)?;
+let ends = [blurred.clone().plane_minimum(), blurred.clone().plane_maximum()];
+let [sample, least, most] = [0, 1, 2].map(Formula::clip);
+let stretched = (sample - least.clone()) * 255.0 / (most - least);
+let mut full = ColourDescription::default();
+full.range = ColourRange::Full;
+let stretched = blurred
+    .calculate(ends, &PlaneFormulas::all(stretched))?
+    .set_colour(full);
+
+let mut edges = EdgeMaskSettings::default();
+edges.blur = 1.0;
+let thin = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
+    .into_iter()
+    .fold(Formula::clip(0), |least, (x, y)| {
+        least.min(Read::clip(0).shifted(x, y))
+    });
+let mut masks = Vec::new();
+for cut in [0.000_125, 0.002_5, 0.005_5] {
+    let mut retinex = RetinexSettings::default();
+    retinex.sizes = vec![50.0, 200.0, 350.0];
+    retinex.cut_bright = cut;
+    let found = stretched.clone().retinex(&retinex)?.edge_mask(&edges)?;
+    masks.push(found.calculate([], &PlaneFormulas::all(thin.clone()))?);
+}
+for threshold in [0.011, 0.013] {
+    masks.push(brightness.clone().multi_detail_mask(255.0 * threshold)?);
+}
+edges.blur = 0.0;
+edges.operator = EdgeOperator::Kirsch;
+let sum = (1..=masks.len()).fold(Formula::clip(0), |sum, clip| sum + Formula::clip(clip));
+brightness
+    .edge_mask(&edges)?
+    .calculate(masks, &PlaneFormulas::all(sum.min(255.0)))
+```
+
 This shows a mask in false colours, from dark blue for black over green to dark red for white, as
 `ColorMap` of vszip does with `jet`:
 
@@ -1653,7 +1708,7 @@ let picture = colour(3.0)?.join_planes([colour(2.0)?, colour(1.0)?], PlaneLayout
 Ok(picture.set_colour(shown))
 ```
 
-`tests/recipes.rs` runs the last five. `ImageRead` of vszip has no counterpart, as `open` opens
+`tests/recipes.rs` runs the last seven. `ImageRead` of vszip has no counterpart, as `open` opens
 pictures too.
 
 Differences on purpose:

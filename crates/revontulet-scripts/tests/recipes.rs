@@ -10,10 +10,16 @@ use revontulet_api::MatrixCoefficients;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
+use revontulet_colour::ColourExt;
+use revontulet_colour::RetinexSettings;
+use revontulet_edges::EdgeMaskSettings;
+use revontulet_edges::EdgeOperator;
+use revontulet_edges::EdgesExt;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
+use revontulet_filters::Read;
 use revontulet_grain::DebandSettings;
 use revontulet_grain::GrainExt;
 use revontulet_motion::CompensateSettings;
@@ -251,4 +257,91 @@ fn masks_get_false_colours() {
         }
     }
     revontulet_testkit::check_gpu(&made, 0.0001);
+}
+
+fn all_lines(clip: Clip) -> Result<Clip> {
+    let brightness = clip.plane(0)?;
+    let soft = Blur::Gaussian(1.0);
+    let blurred = brightness.clone().blur(soft, soft)?;
+    let ends = [
+        blurred.clone().plane_minimum(),
+        blurred.clone().plane_maximum(),
+    ];
+    let [sample, least, most] = [0, 1, 2].map(Formula::clip);
+    let stretched = (sample - least.clone()) * 255.0 / (most - least);
+    let mut full = ColourDescription::default();
+    full.range = ColourRange::Full;
+    let stretched = blurred
+        .calculate(ends, &PlaneFormulas::all(stretched))?
+        .set_colour(full);
+
+    let mut edges = EdgeMaskSettings::default();
+    edges.blur = 1.0;
+    let thin = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
+        .into_iter()
+        .fold(Formula::clip(0), |least, (x, y)| {
+            least.min(Read::clip(0).shifted(x, y))
+        });
+    let mut masks = Vec::new();
+    for cut in [0.000_125, 0.002_5, 0.005_5] {
+        let mut retinex = RetinexSettings::default();
+        retinex.sizes = vec![50.0, 200.0, 350.0];
+        retinex.cut_bright = cut;
+        let found = stretched.clone().retinex(&retinex)?.edge_mask(&edges)?;
+        masks.push(found.calculate([], &PlaneFormulas::all(thin.clone()))?);
+    }
+    for threshold in [0.011, 0.013] {
+        masks.push(brightness.clone().multi_detail_mask(255.0 * threshold)?);
+    }
+    edges.blur = 0.0;
+    edges.operator = EdgeOperator::Kirsch;
+    let sum = (1..=masks.len()).fold(Formula::clip(0), |sum, clip| sum + Formula::clip(clip));
+    brightness
+        .edge_mask(&edges)?
+        .calculate(masks, &PlaneFormulas::all(sum.min(255.0)))
+}
+
+/// The line is one step brighter than the dark around it, with a bright area far away.
+#[test]
+fn lines_are_found_in_the_dark() {
+    let picture = |at: Position| match at.x {
+        20..=21 => 5.0,
+        48.. => 200.0,
+        _ => 4.0,
+    };
+    let made = all_lines(painted(picture)).expect("valid settings");
+    let plain = {
+        let mut settings = EdgeMaskSettings::default();
+        settings.blur = 0.0;
+        settings.operator = EdgeOperator::Kirsch;
+        painted(picture).edge_mask(&settings)
+    };
+    let row = |clip: &Clip| {
+        let frame = revontulet_testkit::render_frame(clip, 1).expect("it renders");
+        let row = frame.rows::<f32>(0).expect("floats").nth(SIDE / 2);
+        row.expect("a row in the middle")
+            .iter()
+            .map(|sample| sample * 255.0)
+            .collect::<Vec<f32>>()
+    };
+    let (made, plain, clip) = (row(&made), row(&plain.expect("valid settings")), made);
+    assert!(made[20] > plain[20] + 1.0, "{made:?}, {plain:?}");
+    assert!(made[47] > 254.9 && made[47] < 255.1, "{made:?}");
+    assert!(made[34].abs() < 0.1 && made[60].abs() < 0.1, "{made:?}");
+    revontulet_testkit::check_gpu(&clip, 0.002);
+}
+
+fn dark_places(clip: Clip) -> Result<Clip> {
+    let (white, black) = (77.0, 128.0);
+    let fade = (Formula::from(black) - Formula::clip(0)) * 255.0 / (black - white);
+    clip.plane(0)?
+        .calculate([], &PlaneFormulas::all(fade.clamp(0.0, 255.0)))
+}
+
+#[test]
+fn dark_places_are_white() {
+    let made = dark_places(painted(|at| at.x as f32 * 4.0)).expect("valid settings");
+    check(&made, |at| {
+        ((128.0 - at.x as f32 * 4.0) * 5.0).clamp(0.0, 255.0)
+    });
 }
