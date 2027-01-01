@@ -48,6 +48,8 @@ fn main() -> Result<()> {
 ```
 
 `cargo run --release | x264 --demuxer y4m -o out.264 -` then encodes what it makes.
+Some files do not say everything about their colours. A filter that needs to know it then says
+what is missing, and `set_colour` states it.
 Filters of a plugin work the same way: add the crate, and import its trait, such as
 `revontulet_grain::GrainExt`. `docs/filters.md` lists them all, and
 `docs/writing-a-plugin.md` shows how to write one.

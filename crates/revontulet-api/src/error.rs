@@ -12,8 +12,9 @@ use crate::SampleFormat;
 /// A result with this crate's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// What went wrong. Match on it to react; print it for a readable message.
-#[derive(Clone, Debug)]
+/// What went wrong. Match on it to react; print it for a readable message. `{:?}` gives the
+/// same message, as that is what Rust prints when `main` returns an error.
+#[derive(Clone)]
 #[non_exhaustive]
 pub enum Error {
     /// A filter does not support this sample format.
@@ -385,6 +386,12 @@ impl fmt::Display for Error {
     }
 }
 
+impl fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
+    }
+}
+
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -459,6 +466,7 @@ mod tests {
             for part in parts {
                 assert!(text.contains(part), "{text:?} should have {part:?}");
             }
+            assert_eq!(format!("{error:?}"), text, "what `main` prints");
         }
     }
 }
