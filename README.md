@@ -1,3 +1,5 @@
+<img src="crates/revontulet-web/src/assets/icon.svg" alt="A fox whose tail sweeps the northern lights into the sky" width="96">
+
 # Revontulet
 
 A Rust framework for scripted video processing, meant to replace VapourSynth.
