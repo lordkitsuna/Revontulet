@@ -18,7 +18,6 @@ use crate::vulkan::memory_pool::MemoryPool;
 use crate::vulkan::shared_memory::Download;
 use crate::vulkan::shared_memory::GpuMemory;
 use crate::vulkan::shared_memory::Upload;
-use crate::vulkan::submission_ring::RING_SIZE;
 use crate::vulkan::submission_ring::SubmissionRing;
 use crate::vulkan::submission_ring::WaitFor;
 use crate::vulkan::video_device::VideoDevice;
@@ -33,6 +32,12 @@ const MAX_GROUPS: u32 = 65_535;
 /// How many bytes are kept for reuse, on the GPU and in main memory.
 const KEPT_ON_GPU: usize = 512 << 20;
 const KEPT_ON_HOST: usize = 128 << 20;
+
+/// How many submissions may be waiting or running. Most frames take one, and many are so small
+/// that the GPU is done with a few of them before the next one comes.
+const QUEUED: usize = 32;
+/// How many bytes they may write in all. They hold that memory until they are done.
+const QUEUED_BYTES: usize = 512 << 20;
 
 const LOCK: &str = "nothing panics while the queue is locked";
 
@@ -65,6 +70,10 @@ struct Slot {
     source: Option<Arc<GpuMemory>>,
     parameters: Option<GpuBuffer>,
     sets: Option<DescriptorSets>,
+    /// How many bytes `commands` write.
+    written: usize,
+    /// What the ring's semaphore reaches when `commands` are done.
+    done_at: u64,
 }
 
 /// One step of a submission. Steps that need each other's results run one after
@@ -74,6 +83,15 @@ pub enum GpuCommand {
     Upload { from: Upload, to: Arc<GpuMemory> },
     /// Runs a shader.
     Run(ShaderRun),
+}
+
+impl GpuCommand {
+    fn written_bytes(&self) -> usize {
+        match self {
+            Self::Upload { from, .. } => from.size(),
+            Self::Run(run) => run.memory.first().map_or(0, |range| range.size),
+        }
+    }
 }
 
 /// One run of a shader.
@@ -109,6 +127,25 @@ impl MemoryRange {
 
 /// What [`ComputeQueue::shared`] hands out while somebody uses it.
 static SHARED: Mutex<Weak<ComputeQueue>> = Mutex::new(Weak::new());
+
+impl State {
+    /// Waits until `written` more bytes are within [`QUEUED_BYTES`], or nothing else is left, and
+    /// lets go of what was waited for.
+    fn make_room(&mut self, written: usize) -> Result<(), GpuError> {
+        let mut total: usize = self.slots.iter().map(|slot| slot.written).sum();
+        while total.saturating_add(written) > QUEUED_BYTES {
+            let writing = self.slots.iter_mut().filter(|slot| slot.written > 0);
+            let Some(oldest) = writing.min_by_key(|slot| slot.done_at) else {
+                break;
+            };
+            self.ring.done().wait(oldest.done_at)?;
+            total -= oldest.written;
+            oldest.written = 0;
+            oldest.commands.clear();
+        }
+        Ok(())
+    }
+}
 
 impl ComputeQueue {
     /// The one that the whole program shares, on [`VideoDevice::shared`], so that
@@ -168,10 +205,8 @@ impl ComputeQueue {
             upload_pool: Arc::new(MemoryPool::new(KEPT_ON_HOST)),
             download_pool: Arc::new(MemoryPool::new(KEPT_ON_HOST)),
             state: Mutex::new(State {
-                ring: SubmissionRing::new(device, device.general_queue())?,
-                slots: std::iter::repeat_with(Slot::default)
-                    .take(RING_SIZE)
-                    .collect(),
+                ring: SubmissionRing::new(device, device.general_queue(), QUEUED)?,
+                slots: std::iter::repeat_with(Slot::default).take(QUEUED).collect(),
             }),
         })
     }
@@ -230,16 +265,19 @@ impl ComputeQueue {
         for command in &commands {
             self.check(command)?;
         }
+        let written = commands.iter().map(GpuCommand::written_bytes).sum();
         let mut state = self.state.lock().expect(LOCK);
+        state.make_room(written)?;
         let State { ring, slots } = &mut *state;
         let command_buffer = ring.begin()?;
         let slot = &mut slots[ring.wait_for_entry()?];
         // The entry's last work is done, so this lets go of its memory.
         slot.source = None;
         slot.commands = commands;
+        slot.written = written;
         self.record_barrier(command_buffer);
         self.record(command_buffer, slot)?;
-        self.finish(ring)?;
+        slot.done_at = self.finish(ring)?;
         Ok(())
     }
 
@@ -262,6 +300,7 @@ impl ComputeQueue {
         let command_buffer = ring.begin()?;
         let slot = &mut slots[ring.wait_for_entry()?];
         slot.commands.clear();
+        slot.written = 0;
         slot.source = Some(Arc::clone(&range.memory));
         self.record_barrier(command_buffer);
         self.record_download(command_buffer, range, &target);

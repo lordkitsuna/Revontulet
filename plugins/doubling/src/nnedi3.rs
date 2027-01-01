@@ -42,8 +42,13 @@ struct Nnedi3 {
     predictors: Vec<Predictor>,
     /// Marks the samples that need the predictor.
     screen: Option<GpuShader>,
+    /// These two list them for each tile.
+    tile_rows: GpuShader,
+    tile_starts: GpuShader,
     /// Brings the weights of a predictor into a picture.
     pack: GpuShader,
+    /// Runs the predictor.
+    guess: GpuShader,
     finish: GpuShader,
     /// The largest sample of whole numbers.
     most: u16,
@@ -53,14 +58,36 @@ struct Nnedi3 {
 #[derive(Default)]
 pub(crate) struct Pictures {
     /// For each size of a plane.
-    marks: Vec<Marks>,
+    scratch: Vec<Scratch>,
     /// The weights of each predictor.
     weights: Vec<GpuPicture>,
 }
 
-struct Marks {
+#[derive(Clone)]
+struct Scratch {
     size: (usize, usize),
-    picture: GpuPicture,
+    /// Four marks in one.
+    marks: GpuPicture,
+    tile_rows: GpuPicture,
+    marked: GpuPicture,
+    guesses: GpuPicture,
+}
+
+impl Scratch {
+    fn new(work: &mut GpuWork, size: (usize, usize)) -> Self {
+        let (width, height) = size;
+        let tiles = width.div_ceil(shaders::TILE);
+        Self {
+            size,
+            marks: work.vector_scratch(width.div_ceil(4), height),
+            tile_rows: work.vector_scratch(tiles, height),
+            marked: work.vector_scratch(tiles, height),
+            guesses: work.scratch(
+                tiles * shaders::TILE,
+                height.next_multiple_of(shaders::TILE),
+            ),
+        }
+    }
 }
 
 pub(crate) fn nnedi3(clip: Clip, rows: &FilledRows, settings: &Nnedi3Settings) -> Result<Clip> {
@@ -73,7 +100,10 @@ pub(crate) fn nnedi3(clip: Clip, rows: &FilledRows, settings: &Nnedi3Settings) -
             screen: prescreener
                 .as_ref()
                 .map(|prescreener| shaders::screen(content, prescreener)),
-            finish: shaders::finish(content, prescreener.as_ref(), &predictors),
+            tile_rows: shaders::tile_rows(),
+            tile_starts: shaders::tile_starts(),
+            guess: shaders::guess(content, prescreener.as_ref(), &predictors),
+            finish: shaders::finish(content, prescreener.as_ref()),
             pack: shaders::pack(),
             prescreener,
             predictors,
@@ -150,24 +180,33 @@ impl Method for Nnedi3 {
                 pictures.weights.push(picture);
             }
         }
-        let mut finish = GpuPass::new(&self.finish, &GpuWork::output(plane)).read(&input.picture);
+        let known = pictures
+            .scratch
+            .iter()
+            .find(|scratch| scratch.size == input.size);
+        let scratch = known.cloned().unwrap_or_else(|| {
+            let scratch = Scratch::new(work, input.size);
+            pictures.scratch.push(scratch.clone());
+            scratch
+        });
+        let mut guess = GpuPass::new(&self.guess, &scratch.guesses).read(&input.picture);
+        let mut finish = GpuPass::new(&self.finish, &GpuWork::output(plane))
+            .read(&input.picture)
+            .read(&scratch.guesses);
         if let (Some(shader), Some(prescreener)) = (&self.screen, &self.prescreener) {
-            // Four samples in one.
-            let size = (input.size.0.div_ceil(4), input.size.1);
-            let known = pictures.marks.iter().position(|marks| marks.size == size);
-            let place = known.unwrap_or_else(|| {
-                let picture = work.vector_scratch(size.0, size.1);
-                pictures.marks.push(Marks { size, picture });
-                pictures.marks.len() - 1
-            });
-            let marks = &pictures.marks[place].picture;
-            let pass = GpuPass::new(shader, marks).read(&input.picture);
-            work.run(pass.number(first_row).table(prescreener.table()));
-            finish = finish.read(marks);
+            let screen = GpuPass::new(shader, &scratch.marks).read(&input.picture);
+            work.run(screen.number(first_row).table(prescreener.table()));
+            let tile_rows = GpuPass::new(&self.tile_rows, &scratch.tile_rows);
+            work.run(tile_rows.read(&scratch.marks).number(input.size.0 as f32));
+            let tile_starts = GpuPass::new(&self.tile_starts, &scratch.marked);
+            work.run(tile_starts.read(&scratch.tile_rows));
+            guess = guess.read(&scratch.marked);
+            finish = finish.read(&scratch.marked);
         }
         for weights in &pictures.weights {
-            finish = finish.read(weights);
+            guess = guess.read(weights);
         }
+        work.run(guess.number(first_row));
         work.run(finish.number(first_row));
     }
 }

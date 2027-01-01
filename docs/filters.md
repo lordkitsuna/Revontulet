@@ -1390,6 +1390,38 @@ when matched twice.
 A Radeon RX 6800 XT without other work took 43 to 47 ms, of which nnedi3 needed 14, and 72 to 75 ms
 matched twice.
 
+On 2027-01-01 `nnedi3` got much faster on that Arc, and more work may wait for the GPU at once (32
+submissions in place of 4). On the film below, `QtgmcSourceMatch::ThreeTimes` took 65 ms for a
+frame after that, and 233 before. The default takes 62 now. The Radeon was not measured again.
+
+### A whole script on grainy film
+
+On the same day a script that somebody uses was compared with the same steps here, on 30 seconds
+of 1080p film with strong grain. The film was made interlaced for it, so the true frames are known.
+The script deinterlaces with vs-jetpack's QTGMC, matched three times. Then it takes a mean along
+the motion with three frames before and after, which were sharpened with CAS. Here those are
+`qtgmc`, `contrast_adaptive_sharpen` and `degrain_from`. These are means over every 12th frame:
+
+| Measure | Script, deinterlaced | `qtgmc` | Whole script | The same here |
+|---|---|---|---|---|
+| SSIMULACRA2 (more is better) | 79.8 | 81.2 | 71.6 | 73.6 |
+| Butteraugli (less is better) | 1.00 | 0.97 | 1.40 | 1.32 |
+| XPSNR of the brightness in dB (more is better) | 41.3 | 41.6 | 39.6 | 39.9 |
+
+Against the true frames, grain that was removed counts as an error. So two scenes were also
+compared where the camera stands still, with the mean of many other frames, which has hardly any
+grain. That was only done where nothing moves:
+
+| Measure | Film | Whole script | The same here |
+|---|---|---|---|
+| Distance from the picture without grain, in steps | 1.05 | 0.66 | 0.62 |
+| Finest detail, of 1 | 1.02 | 0.81 | 0.82 |
+| Fine detail, of 1 | 1.01 | 1.06 | 1.04 |
+
+Both are as good as the same to the eye. `most_difference` was half of the script's `thsad`, and
+`scene_difference` half of its `thscd1`. The script made 21 frames a second on a CPU with 36
+threads, of which it had 24. Here it was 10.8 on the Arc A750, so that CPU is still faster.
+
 ### Repairing what another deinterlacer did
 
 `repair_deinterlaced` is for video that was deinterlaced badly, with a frame for each field. It
@@ -2221,6 +2253,8 @@ of 16 threads, and decodes with `ANV_DEBUG=video-decode`:
 | `find_motion` and `motion_blur` | 17 | 16 |
 | `bwdif` | 4.6 | 3.1 |
 | undoing telecine | 7.0 | 6.3 |
+
+`nnedi3` is faster since 2027-01-01, most of all on the Arc: see [QTGMC](#qtgmc).
 
 The Radeon had a slow day: without a filter it takes 3 ms at other times. The last step of
 `canny` is on the CPU, which has fewer threads next to the Arc.

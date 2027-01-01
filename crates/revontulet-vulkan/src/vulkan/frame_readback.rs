@@ -141,7 +141,7 @@ impl FrameReadback {
     pub(crate) fn new(device: &Arc<VideoDevice>) -> Result<Self, GpuError> {
         Ok(Self {
             device: Arc::clone(device),
-            copies: SubmissionRing::new(device, device.general_queue())?,
+            copies: SubmissionRing::new(device, device.general_queue(), RING_SIZE)?,
             buffers: Vec::new(),
             targets: Default::default(),
         })

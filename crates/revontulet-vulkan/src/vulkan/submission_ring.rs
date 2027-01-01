@@ -11,8 +11,8 @@ use crate::vulkan::timeline_semaphore::TimelineSemaphore;
 use crate::vulkan::video_device::Queue;
 use crate::vulkan::video_device::VideoDevice;
 
-/// How many submissions may be waiting or running. More only adds memory: the
-/// decoder is never idle with a few pictures queued.
+/// How many submissions of a decoder may be waiting or running. More only adds
+/// memory: it is never idle with a few pictures queued.
 pub(crate) const RING_SIZE: usize = 4;
 
 /// Work that has to be done before a submission starts.
@@ -23,7 +23,7 @@ pub(crate) struct WaitFor<'semaphore> {
     pub(crate) value: u64,
 }
 
-/// [`RING_SIZE`] command buffers on one queue, used in turn. Their work
+/// Some command buffers on one queue, used in turn. Their work
 /// starts in the order it is submitted.
 pub(crate) struct SubmissionRing {
     device: Arc<VideoDevice>,
@@ -43,15 +43,20 @@ struct RingEntry {
 }
 
 impl SubmissionRing {
-    pub(crate) fn new(device: &Arc<VideoDevice>, queue: Queue) -> Result<Self, GpuError> {
+    /// `size` is how many submissions may be waiting or running.
+    pub(crate) fn new(
+        device: &Arc<VideoDevice>,
+        queue: Queue,
+        size: usize,
+    ) -> Result<Self, GpuError> {
         let mut this = Self {
             device: Arc::clone(device),
             queue,
-            entries: Vec::with_capacity(RING_SIZE),
+            entries: Vec::with_capacity(size),
             next: 0,
             done: Arc::new(TimelineSemaphore::new(device)?),
         };
-        for _ in 0..RING_SIZE {
+        for _ in 0..size {
             this.add_entry()?;
         }
         Ok(this)

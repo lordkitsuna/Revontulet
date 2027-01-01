@@ -118,7 +118,7 @@ impl<C> DecodeSession<C> {
             images,
             bitstreams,
             uploaded: 0,
-            decodes: SubmissionRing::new(device, device.decode_queue()?)?,
+            decodes: SubmissionRing::new(device, device.decode_queue()?, RING_SIZE)?,
             copies: FrameReadback::new(device)?,
             started: false,
             profile,

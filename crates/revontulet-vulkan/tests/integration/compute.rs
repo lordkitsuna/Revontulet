@@ -115,6 +115,39 @@ fn every_step_sees_the_one_before() {
     check_chain(&queue, 41, 3);
 }
 
+/// The GPU can be far behind, and work that waits holds its memory.
+#[test]
+fn waiting_work_holds_little_memory() {
+    const SIZE: usize = 64 << 20;
+    let Some(queue) = queue() else {
+        return;
+    };
+    let shader = ComputeShader::compile(queue.device(), STEP).expect("it is sound");
+    let shader = Arc::new(shader);
+    let from = memory(&queue);
+    let numbers: Vec<u32> = (0..1000).collect();
+    queue
+        .submit(vec![upload(&queue, &from, &numbers)])
+        .expect("it is sound");
+    let mut targets = Vec::new();
+    for parameter in 0..20 {
+        let to = Arc::new(queue.allocate(SIZE).expect("there is memory"));
+        let mut run = step(&shader, &to, &from, parameter);
+        run.memory[0].size = SIZE;
+        queue
+            .submit(vec![GpuCommand::Run(run)])
+            .expect("it is sound");
+        targets.push(Arc::downgrade(&to));
+        let held = targets.iter().filter(|to| to.strong_count() > 0).count();
+        // This one is still held here, too.
+        assert!(held <= 8, "{held} of 64 MiB after {parameter}");
+        if parameter == 19 {
+            let expected: Vec<u32> = numbers.iter().map(|number| 2 * number + 19).collect();
+            assert_eq!(read(&queue, &to), expected, "the last one");
+        }
+    }
+}
+
 #[test]
 fn threads_share_a_queue() {
     let Some(queue) = queue() else {
