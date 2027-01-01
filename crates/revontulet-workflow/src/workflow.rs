@@ -12,13 +12,15 @@ use crate::problem::Problem;
 /// The longest file that is read, in bytes.
 const MOST_BYTES: usize = 1024 * 1024;
 
-/// What a workflow file says. Its text comes from `to_string`, without comments. No name or
-/// value may have a line break, as files have no way to write that.
+/// What a workflow file says. Its text comes from `to_string`. No name, value or comment
+/// may have a line break, as files have no way to write that.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Workflow {
     /// From the first to the last.
     pub steps: Vec<Step>,
+    /// The comments and empty lines after the last step.
+    pub ending: Vec<String>,
 }
 
 /// One line of a workflow file.
@@ -31,6 +33,10 @@ pub struct Step {
     pub name: String,
     /// What comes after it.
     pub arguments: Vec<Argument>,
+    /// The comments and empty lines above it, as they are in the file.
+    pub comments: Vec<String>,
+    /// The comment at the end of the line, from its `#` on.
+    pub remark: Option<String>,
 }
 
 /// A setting of a step: `strength=2`, or `2` alone.
@@ -51,6 +57,8 @@ impl Step {
             line,
             name: name.to_owned(),
             arguments,
+            comments: Vec::new(),
+            remark: None,
         }
     }
 }
@@ -75,10 +83,12 @@ impl FromStr for Workflow {
         }
         let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
         let mut steps = Vec::new();
+        let mut comments = Vec::new();
         for (place, content) in text.lines().enumerate() {
             let line = place + 1;
-            let mut words = words(content).map_err(|text| Problem::new(line, text))?;
+            let (mut words, remark) = words(content).map_err(|text| Problem::new(line, text))?;
             if words.is_empty() {
+                comments.push(content.trim().to_owned());
                 continue;
             }
             let first = words.remove(0);
@@ -90,9 +100,14 @@ impl FromStr for Workflow {
                 line,
                 name: first.value,
                 arguments: words,
+                comments: std::mem::take(&mut comments),
+                remark,
             });
         }
-        Ok(Self { steps })
+        Ok(Self {
+            steps,
+            ending: comments,
+        })
     }
 }
 
@@ -110,14 +125,17 @@ pub fn read_file(path: &Path) -> io::Result<String> {
     String::from_utf8(text).map_err(|_| io::Error::other("it is not a text"))
 }
 
-/// Takes a line apart at its spaces, but not inside of quotes. `#` starts a comment.
-fn words(line: &str) -> Result<Vec<Argument>, String> {
+/// Takes a line apart at its spaces, but not inside of quotes. Gives the comment at its end too,
+/// which starts with `#`.
+fn words(line: &str) -> Result<(Vec<Argument>, Option<String>), String> {
     let mut words = Vec::new();
     let mut letters = line.chars().peekable();
     loop {
         while letters.next_if(|letter| letter.is_whitespace()).is_some() {}
         if matches!(letters.peek(), None | Some('#')) {
-            return Ok(words);
+            let remark: String = letters.collect();
+            let remark = remark.trim_end().to_owned();
+            return Ok((words, Some(remark).filter(|remark| !remark.is_empty())));
         }
         let mut name = None;
         let mut value = String::new();
@@ -160,6 +178,9 @@ fn is_name(text: &str) -> bool {
 impl fmt::Display for Workflow {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         for step in &self.steps {
+            for comment in &step.comments {
+                writeln!(formatter, "{comment}")?;
+            }
             formatter.write_str(&step.name)?;
             for argument in &step.arguments {
                 formatter.write_str(" ")?;
@@ -168,7 +189,13 @@ impl fmt::Display for Workflow {
                 }
                 formatter.write_str(&quoted(&argument.value))?;
             }
+            if let Some(remark) = &step.remark {
+                write!(formatter, " {remark}")?;
+            }
             formatter.write_str("\n")?;
+        }
+        for comment in &self.ending {
+            writeln!(formatter, "{comment}")?;
         }
         Ok(())
     }
@@ -192,14 +219,14 @@ mod tests {
     #[test]
     fn lines_become_steps_and_steps_become_lines() {
         let text = "# A film\nopen \"my film.mkv\"\n\n  resize 1280 height=720 # smaller\n\
-                    save a#b.mkv note=\"\" other=\"say \"\"hi\"\"\"\n";
+                    save a#b.mkv note=\"\" other=\"say \"\"hi\"\"\"\n# The end\n";
         let workflow: Workflow = text.parse().expect("it is right");
         let lines: Vec<usize> = workflow.steps.iter().map(|step| step.line).collect();
         assert_eq!(lines, [2, 4, 5], "where the steps are");
         assert_eq!(
             workflow.to_string(),
-            "open \"my film.mkv\"\nresize 1280 height=720\n\
-             save \"a#b.mkv\" note=\"\" other=\"say \"\"hi\"\"\"\n",
+            "# A film\nopen \"my film.mkv\"\n\nresize 1280 height=720 # smaller\n\
+             save \"a#b.mkv\" note=\"\" other=\"say \"\"hi\"\"\"\n# The end\n",
             "the same steps as text"
         );
         let again: Workflow = workflow.to_string().parse().expect("it is right");

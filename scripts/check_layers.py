@@ -32,6 +32,7 @@ ALLOWED = {
     },
     "revontulet-scripts": {"revontulet-api", "revontulet-filters", PLUGINS},
     "revontulet-workflow": {"revontulet", "revontulet-scripts", PLUGINS},
+    "revontulet-web": {"revontulet-workflow"},
     "revontulet-testkit": {"revontulet-api", "revontulet-engine"},
 }
 

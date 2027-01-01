@@ -23,6 +23,12 @@ approved = [
     # Checks and translates the shaders of GPU filters, for revontulet-vulkan
     # (approved 2026-12-29 with the 20 crates it builds, decision 0015).
     "naga",
+    # The page in the browser, for revontulet-web alone (approved 2027-01-01,
+    # decision 0034).
+    "argon2",
+    "axum",
+    "maud",
+    "tokio",
 ]
 
 # Uses of unsafe code per file: the `vulkan` module of revontulet-vulkan and the

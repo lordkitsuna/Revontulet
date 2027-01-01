@@ -1,0 +1,19 @@
+[package]
+name = "revontulet-web"
+description = "A page in the browser to build and run workflows for Revontulet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+argon2.workspace = true
+axum.workspace = true
+maud.workspace = true
+revontulet-workflow.workspace = true
+tokio.workspace = true

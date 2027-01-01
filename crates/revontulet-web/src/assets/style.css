@@ -1,0 +1,101 @@
+:root {
+  color-scheme: light dark;
+  --back: light-dark(#f3f5f6, #14191c);
+  --card: light-dark(#ffffff, #1e2529);
+  --line: light-dark(#cdd5d9, #37434a);
+  --text: light-dark(#1b2327, #e2e8ea);
+  --quiet: light-dark(#56656d, #9aa9b1);
+  --main: light-dark(#0b6e5f, #57cfb8);
+  --on-main: light-dark(#ffffff, #0d1f1b);
+  --bad: light-dark(#a8321f, #ff9d8a);
+}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--back);
+  color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+h1, h2, p, ul { margin: 0; }
+h1 { font-size: 1.1rem; }
+h2 { font-size: 1rem; text-transform: none; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .5rem 1rem;
+  background: var(--card); border-bottom: 1px solid var(--line); }
+#name { color: var(--quiet); }
+nav { display: flex; flex-wrap: wrap; gap: .4rem; margin-left: auto; }
+button, .button, input, select, textarea { font: inherit; color: inherit; background: var(--card);
+  border: 1px solid var(--line); border-radius: 5px; padding: .25rem .6rem; }
+button, .button { cursor: pointer; text-decoration: none; }
+button:hover, .button:hover { border-color: var(--main); }
+button:disabled { opacity: .5; cursor: default; }
+button.main { background: var(--main); color: var(--on-main); border-color: var(--main); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--main); outline-offset: 1px; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr) minmax(280px, 30%);
+  grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+#steps { grid-row: 1 / 3; overflow: auto; padding: .7rem; border-right: 1px solid var(--line); }
+#steps input { width: 100%; }
+#steps summary { padding: .35rem 0; cursor: pointer; font-weight: 600; }
+#steps details button { display: block; width: 100%; text-align: left; margin: 2px 0; cursor: grab; }
+[hidden], #steps [hidden] { display: none; }
+#work { grid-row: 1 / 3; display: flex; flex-direction: column; min-height: 0; }
+#canvas { flex: 2; min-height: 120px; overflow: auto; }
+#sheet { position: relative; min-width: 100%; min-height: 100%;
+  background: radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 20px 20px; }
+#wires { position: absolute; inset: 0; width: 100%; height: 100%; }
+#wires path { fill: none; stroke: var(--main); stroke-width: 2.5; cursor: pointer; }
+#wires path:hover { stroke: var(--bad); stroke-width: 4; }
+.box { position: absolute; background: var(--card); border: 1px solid var(--line); border-radius: 7px;
+  cursor: move; touch-action: none; user-select: none; }
+.box.selected { border-color: var(--main); box-shadow: 0 0 0 2px var(--main); }
+.box.wrong { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad); }
+.head, .row { position: relative; padding: 0 14px; white-space: nowrap; overflow: visible; }
+.head { height: 30px; line-height: 30px; font-weight: 600; }
+.row { height: 22px; line-height: 20px; font-size: .85rem; color: var(--quiet); }
+.row.set { overflow: hidden; text-overflow: ellipsis; }
+code { font-family: ui-monospace, monospace; font-size: .92em; }
+.dot { position: absolute; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%;
+  background: var(--card); border: 3px solid var(--main); }
+.dot.in { left: -8px; }
+.dot.out { right: -8px; cursor: crosshair; }
+#settings { flex: 1; min-height: 130px; overflow: auto; padding: .8rem 1rem; background: var(--card);
+  border-top: 1px solid var(--line); }
+#settings form { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .8rem; }
+#settings h2, #settings form > p, #settings form > details { grid-column: 1 / -1; max-width: 75ch; }
+label { display: flex; flex-direction: column; gap: .2rem; }
+label > span:first-child { font-weight: 600; }
+label small { color: var(--quiet); }
+.field { display: flex; gap: .3rem; }
+.field input { flex: 1; min-width: 0; }
+select { max-width: 100%; }
+#settings form > button { justify-self: start; align-self: end; }
+#text-view { border-top: 1px solid var(--line); padding: .4rem 1rem; }
+#text { display: block; width: 100%; height: 9rem; margin: .4rem 0; font-family: ui-monospace, monospace; }
+.refusal { color: var(--bad); padding: .3rem 1rem; }
+#preview, #jobs { overflow: auto; padding: .7rem; border-left: 1px solid var(--line); }
+#jobs { border-top: 1px solid var(--line); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+#frame { flex: 1; min-width: 90px; padding: 0; }
+#preview-text { color: var(--quiet); padding: .3rem 0; }
+#picture { max-width: 100%; border-radius: 4px; }
+ul { list-style: none; padding: 0; }
+#jobs li { display: grid; grid-template-columns: 1fr auto; gap: .2rem .6rem; padding: .5rem 0;
+  border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#jobs li > :is(span, progress) { grid-column: 1; width: 100%; padding: 0; }
+#jobs li > button { grid-area: 1 / 2; }
+progress { accent-color: var(--main); }
+dialog { width: min(640px, 92vw); max-height: 80vh; background: var(--card); color: inherit;
+  border: 1px solid var(--line); border-radius: 8px; }
+dialog ul { margin: .6rem 0; }
+dialog li button { width: 100%; text-align: left; border-color: transparent; overflow-wrap: anywhere; }
+#logged-out { position: fixed; top: 0; left: 0; right: 0; background: var(--bad); color: var(--back);
+  padding: .6rem 1rem; text-align: center; }
+#logged-out a { color: inherit; }
+#before[aria-pressed="true"] { background: var(--main); color: var(--on-main); }
+.wire { display: grid; gap: .3rem; align-content: start; }
+#notice { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--text);
+  color: var(--back); padding: .5rem 1rem; border-radius: 6px; max-width: 90vw; }
+.login { align-items: center; justify-content: center; }
+.login form { display: grid; gap: .8rem; width: min(320px, 90vw); }
+@media (max-width: 900px) {
+  body { height: auto; }
+  main { display: block; }
+  main > * { border: 0; border-bottom: 1px solid var(--line); }
+  #steps { max-height: 40vh; }
+  #canvas { height: 50vh; flex: none; }
+}

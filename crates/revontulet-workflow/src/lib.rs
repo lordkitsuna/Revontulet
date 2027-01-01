@@ -14,7 +14,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod child;
+mod files;
 mod given;
+mod graph;
+mod preview;
 mod problem;
 mod run;
 mod save;
@@ -25,8 +29,17 @@ mod similar;
 mod step_info;
 mod steps;
 mod stream_words;
+mod whole_file;
 mod workflow;
 
+pub use files::ENDING;
+pub use files::Files;
+pub use graph::FARTHEST;
+pub use graph::Graph;
+pub use graph::Node;
+pub use graph::takes_clips;
+pub use preview::Preview;
+pub use preview::preview;
 pub use problem::Problem;
 pub use run::Progress;
 pub use run::check;
@@ -36,6 +49,7 @@ pub use setting_info::Input;
 pub use setting_info::SettingInfo;
 pub use step_info::StepInfo;
 pub use steps::steps;
+pub use whole_file::write_file;
 pub use workflow::Argument;
 pub use workflow::Step;
 pub use workflow::Workflow;

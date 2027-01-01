@@ -54,7 +54,9 @@ pub(super) const STEPS: &[StepInfo] = &[
         group: "files and names",
         about: "Goes back to a clip with a name. The steps below change that, and its name stays \
                 with what it was.",
-        describe: |list| list.needs::<String>("name", "What `as` called it."),
+        describe: |list| {
+            list.needs::<String>("name", "What `as` called it. `none` starts without a clip.");
+        },
         apply: Apply::Special,
     },
     StepInfo {

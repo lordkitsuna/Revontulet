@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use revontulet::Clip;
 use revontulet::ClipInfo;
-use revontulet::source;
 
+use crate::files::Files;
 use crate::given::Given;
 use crate::problem::Problem;
 use crate::save::Opened;
@@ -39,6 +39,19 @@ pub struct Progress<'run> {
     pub frame_count: usize,
 }
 
+/// Adds what to do about it where the filters only say what is wrong, as they know no steps.
+pub(crate) fn with_advice(text: String) -> String {
+    const INTERLACED: &str = "it is interlaced";
+    if text.contains(INTERLACED) {
+        format!(
+            "{text}. Above it, deinterlace with `qtgmc`, or for films on DVD undo telecine with \
+             `match_fields` and `decimate`"
+        )
+    } else {
+        text
+    }
+}
+
 /// The clip that the next step works on.
 #[derive(Clone)]
 struct Current {
@@ -55,8 +68,8 @@ struct Current {
 ///
 /// # Errors
 /// The first problem. Some only show while frames are made.
-pub fn check(workflow: &Workflow, folder: &Path) -> Result<(), Problem> {
-    plan(workflow, folder).map(drop)
+pub fn check(workflow: &Workflow, folder: &Path, files: &Files) -> Result<(), Problem> {
+    plan(workflow, folder, files).map(drop)
 }
 
 /// Does all steps, and saves the files one after another. Names of files count from `folder`.
@@ -70,9 +83,10 @@ pub fn check(workflow: &Workflow, folder: &Path) -> Result<(), Problem> {
 pub fn run(
     workflow: &Workflow,
     folder: &Path,
+    files: &Files,
     mut tell: impl FnMut(Progress<'_>) -> ControlFlow<()>,
 ) -> Result<(), Problem> {
-    for (line, saving) in plan(workflow, folder)? {
+    for (line, saving) in plan(workflow, folder, files)? {
         let file = saving.file().to_owned();
         let frame_count = saving.frame_count();
         let mut tell_done = |done| {
@@ -84,25 +98,46 @@ pub fn run(
         };
         saving
             .run(&mut tell_done)
-            .map_err(|text| Problem::new(line, text))?;
+            .map_err(|text| Problem::new(line, with_advice(text)))?;
     }
     Ok(())
 }
 
-fn plan(workflow: &Workflow, folder: &Path) -> Result<Vec<(usize, Saving)>, Problem> {
-    let mut planner = Planner {
-        folder,
-        current: None,
-        named: BTreeMap::new(),
-        clips: Clips::new(),
-        savings: Vec::new(),
-        read: Vec::new(),
-    };
+/// The clip as it is after the step on this line. The steps below it may be wrong.
+pub(crate) fn clip_after(
+    workflow: &Workflow,
+    folder: &Path,
+    files: &Files,
+    line: usize,
+) -> Result<Clip, Problem> {
+    let mut planner = Planner::new(folder, files);
+    for step in &workflow.steps {
+        if step.line > line {
+            break;
+        }
+        if step.name != "save" {
+            planner
+                .step(step)
+                .map_err(|text| Problem::new(step.line, with_advice(text)))?;
+        }
+    }
+    let current = planner
+        .current()
+        .map_err(|text| Problem::new(line, with_advice(text)))?;
+    Ok(current.clip)
+}
+
+fn plan(
+    workflow: &Workflow,
+    folder: &Path,
+    files: &Files,
+) -> Result<Vec<(usize, Saving)>, Problem> {
+    let mut planner = Planner::new(folder, files);
     check_names(workflow)?;
     for step in &workflow.steps {
         planner
             .step(step)
-            .map_err(|text| Problem::new(step.line, text))?;
+            .map_err(|text| Problem::new(step.line, with_advice(text)))?;
     }
     if planner.savings.is_empty() {
         let line = workflow.steps.last().map_or(1, |step| step.line);
@@ -143,6 +178,7 @@ fn check_names(workflow: &Workflow) -> Result<(), Problem> {
 
 struct Planner<'run> {
     folder: &'run Path,
+    files: &'run Files,
     current: Option<Current>,
     named: BTreeMap<String, Current>,
     /// The clips of `named`, for settings.
@@ -152,7 +188,19 @@ struct Planner<'run> {
     read: Vec<PathBuf>,
 }
 
-impl Planner<'_> {
+impl<'run> Planner<'run> {
+    fn new(folder: &'run Path, files: &'run Files) -> Self {
+        Self {
+            folder,
+            files,
+            current: None,
+            named: BTreeMap::new(),
+            clips: Clips::new(),
+            savings: Vec::new(),
+            read: Vec::new(),
+        }
+    }
+
     fn step(&mut self, step: &Step) -> Result<(), String> {
         let known = steps::steps()
             .find(|known| known.name == step.name)
@@ -177,7 +225,7 @@ impl Planner<'_> {
         match step.name.as_str() {
             "open" => {
                 let file = self.folder.join(given.need::<PathBuf>("file")?);
-                let clip = source::open(&file).map_err(|error| error.to_string())?;
+                let clip = self.files.open(&file)?;
                 self.read.push(file.clone());
                 self.current = Some(Current {
                     file_length: seconds(clip.info()),
@@ -201,6 +249,10 @@ impl Planner<'_> {
             }
             "use" => {
                 let name: String = given.need("name")?;
+                if name == "none" {
+                    self.current = None;
+                    return Ok(());
+                }
                 let found = self.named.get(&name).cloned().ok_or_else(|| {
                     let names = self.named.keys().map(String::as_str);
                     let suggestion = similar::suggestion(&name, names);
@@ -214,6 +266,7 @@ impl Planner<'_> {
                 let saving = Saving::new(
                     current.clip.clone(),
                     self.folder,
+                    self.files,
                     what,
                     current.file_with_sound(),
                 )?;

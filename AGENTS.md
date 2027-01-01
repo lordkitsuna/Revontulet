@@ -118,6 +118,7 @@ replaces an old one and says so.
 | `plugins/quality` | Measuring how much a clip differs from another: SSIMULACRA2, Butteraugli, XPSNR, SSIM and GMSD |
 | `revontulet-scripts` | What is put together from filters and plugins, such as QTGMC |
 | `revontulet-workflow` | Workflow files, and the program `revontulet` that runs them |
+| `revontulet-web` | The page in the browser that builds and runs workflows |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
 Which crate may depend on which is in `scripts/check_layers.py`.

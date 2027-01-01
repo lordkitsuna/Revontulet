@@ -39,7 +39,7 @@ Saving needs FFmpeg.
 
 ## Several clips
 
-`as` gives the clip above a name. `use` goes back to it, and settings that take a clip take that
+`as` gives the clip above a name. `use` goes back to it (`use none` starts without a clip), and settings that take a clip take that
 name:
 
 ```text

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::process;
 use std::process::Command;
 
+use revontulet_workflow::Files;
 use revontulet_workflow::Problem;
 use revontulet_workflow::Progress;
 use revontulet_workflow::Workflow;
@@ -28,7 +29,7 @@ impl Folder {
 
     fn run(&self, text: &str) -> Result<Vec<(usize, usize)>, Problem> {
         let mut told = Vec::new();
-        revontulet_workflow::run(&parsed(text), &self.0, |progress| {
+        revontulet_workflow::run(&parsed(text), &self.0, &Files::all(), |progress| {
             told.push((progress.done, progress.frame_count));
             ControlFlow::Continue(())
         })?;
@@ -268,7 +269,7 @@ fn mistakes_are_found_before_anything_is_saved() {
         ("open missing.mkv\nsave a.mkv", 1, "missing.mkv"),
     ] {
         let problem = match text.parse::<Workflow>() {
-            Ok(workflow) => revontulet_workflow::check(&workflow, &folder.0),
+            Ok(workflow) => revontulet_workflow::check(&workflow, &folder.0, &Files::all()),
             Err(problem) => Err(problem),
         };
         let problem = problem.expect_err(text);
@@ -279,7 +280,7 @@ fn mistakes_are_found_before_anything_is_saved() {
             Err(_) => continue,
         };
         let go_on = |_: Progress<'_>| ControlFlow::Continue(());
-        revontulet_workflow::run(&workflow, &folder.0, go_on).expect_err(text);
+        revontulet_workflow::run(&workflow, &folder.0, &Files::all(), go_on).expect_err(text);
         assert!(!folder.0.join("a.mkv").exists(), "{text}: it was saved");
     }
 }
@@ -306,7 +307,7 @@ fn other_files_stay_unless_told() {
     // One that appears while this one is made.
     let late = folder.0.join("late.mkv");
     let text = "open h264_bframes.mkv\nsave late.mkv speed=ultrafast";
-    let problem = revontulet_workflow::run(&parsed(text), &folder.0, |_| {
+    let problem = revontulet_workflow::run(&parsed(text), &folder.0, &Files::all(), |_| {
         fs::write(&late, "mine").expect("it can be written");
         ControlFlow::Continue(())
     });
@@ -328,13 +329,14 @@ fn stopping_leaves_nothing() {
     let before = folder.files();
     let text = "open h264_bframes.mkv\nsave out.mkv";
     for most in [3, usize::MAX] {
-        let problem = revontulet_workflow::run(&parsed(text), &folder.0, |progress| {
-            if progress.done >= most.min(progress.frame_count) {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        });
+        let problem =
+            revontulet_workflow::run(&parsed(text), &folder.0, &Files::all(), |progress| {
+                if progress.done >= most.min(progress.frame_count) {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            });
         let problem = problem.expect_err("it was stopped");
         assert!(problem.text.contains("stopped"), "{problem}");
         assert_eq!(folder.files(), before, "after {most} frames");
@@ -423,7 +425,114 @@ fn what_an_encoder_cannot_keep_is_refused() {
     ] {
         let colours = "set_colour matrix=bt709 primaries=bt709 transfer=bt709 range=limited";
         let text = format!("open h264_bframes.mkv\n{colours}\n{steps}\nsave a.mkv {save}");
-        let problem = revontulet_workflow::check(&parsed(&text), &folder.0).expect_err(&text);
+        let problem =
+            revontulet_workflow::check(&parsed(&text), &folder.0, &Files::all()).expect_err(&text);
         assert!(problem.text.contains(part), "{text}: {problem}");
     }
+}
+
+/// Who uses a page elsewhere is not to see the whole machine.
+#[test]
+fn files_outside_of_the_folders_are_refused() {
+    let (inside, outside) = (Folder::new("inside"), Folder::new("outside"));
+    let files = Files::within(std::slice::from_ref(&inside.0)).expect("it is there");
+    let elsewhere = outside.0.join("h264_bframes.mkv");
+    let elsewhere = elsewhere.display();
+    let hidden = outside.0.join("h264_wide_pixels.mkv");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&hidden, inside.0.join("link.mkv")).expect("a link");
+    let mut wrong = vec![
+        (format!("open {elsewhere}\nsave a.mkv"), 1),
+        (format!("open {elsewhere}.no\nsave a.mkv"), 1),
+        ("open h264_bframes.mkv\nsave ../a.mkv".to_owned(), 2),
+        (
+            format!("open h264_bframes.mkv\nsave a.mkv audio={elsewhere}"),
+            2,
+        ),
+    ];
+    if cfg!(unix) {
+        wrong.push(("open link.mkv\nsave a.mkv".to_owned(), 1));
+    }
+    for (text, line) in wrong {
+        let problem = revontulet_workflow::check(&parsed(&text), &inside.0, &files);
+        let problem = problem.expect_err(&text);
+        assert_eq!(problem.line, line, "{text}: {problem}");
+        assert!(
+            problem.text.contains("no folder that may be used"),
+            "{text}: {problem}"
+        );
+    }
+    let fine = parsed("open h264_bframes.mkv\nsave a.mkv");
+    revontulet_workflow::check(&fine, &inside.0, &files).expect("that is inside");
+}
+
+/// FFmpeg would follow what such a file says to anywhere.
+#[test]
+fn lists_of_other_files_are_refused() {
+    let (inside, outside) = (Folder::new("lists"), Folder::new("listed"));
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(outside.0.join("h264_bframes.mkv"))
+        .args(["-c", "copy"])
+        .arg(outside.0.join("secret.mp4"))
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success(), "a file that DASH takes");
+    let secret = outside.0.join("secret.mp4");
+    let manifest = format!(
+        "<?xml version=\"1.0\"?><MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\" \
+         mediaPresentationDuration=\"PT1S\" \
+         profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\"><Period><AdaptationSet mimeType=\"video/mp4\">\
+         <Representation id=\"1\" bandwidth=\"1\"><BaseURL>{}</BaseURL></Representation>\
+         </AdaptationSet></Period></MPD>",
+        secret.display()
+    );
+    fs::write(inside.0.join("a.xml"), manifest).expect("it can be written");
+    let list = format!("ffconcat version 1.0\nfile '{}'\n", secret.display());
+    fs::write(inside.0.join("b.txt"), list).expect("it can be written");
+    // Without limits FFmpeg does follow it, or this test would show nothing.
+    fs::copy(
+        inside.0.join("h264_bframes.mkv"),
+        inside.0.join("c.workflow"),
+    )
+    .expect("a copy");
+    let text = "open a.xml\nsave a.mkv audio=none";
+    let preview = revontulet_workflow::preview(&parsed(text), &inside.0, &Files::all(), 1, 0);
+    preview.expect("it leads to the other folder");
+    let files = Files::within(std::slice::from_ref(&inside.0)).expect("it is there");
+    for (text, line) in [
+        (text, 1),
+        ("open b.txt\nsave a.mkv audio=none", 1),
+        ("open h264_bframes.mkv\nsave a.mkv audio=a.xml", 2),
+        // Now it is a video, but the page could make it anything.
+        ("open c.workflow\nsave a.mkv audio=none", 1),
+    ] {
+        let problem = revontulet_workflow::check(&parsed(text), &inside.0, &files);
+        let problem = problem.expect_err(text);
+        assert_eq!(problem.line, line, "{problem}");
+        assert!(problem.text.contains("cannot be used here"), "{problem}");
+    }
+}
+
+#[test]
+fn interlaced_clips_get_advice() {
+    let folder = Folder::new("advice");
+    let text = "open h264_bframes.mkv\nset_field_order top_first\nnl_means\nsave a.mkv";
+    let problem = revontulet_workflow::check(&parsed(text), &folder.0, &Files::all());
+    let problem = problem.expect_err("rows of two moments");
+    assert!(problem.text.contains("`match_fields`"), "{problem}");
+}
+
+#[test]
+fn steps_can_be_looked_at() {
+    let folder = Folder::new("preview");
+    let workflow = parsed("open h264_bframes.mkv\nresize 64 48\ncrop left=9999\nsave a.mkv");
+    let files = Files::all();
+    let shown = revontulet_workflow::preview(&workflow, &folder.0, &files, 2, usize::MAX);
+    let shown = shown.expect("what is below does not count");
+    assert!(shown.jpeg.starts_with(&[0xFF, 0xD8]), "a JPEG picture");
+    assert_eq!((shown.width, shown.height), (64, 48), "after that step");
+    assert_eq!(shown.frame + 1, shown.frame_count, "the last frame");
+    let problem = revontulet_workflow::preview(&workflow, &folder.0, &files, 3, 0);
+    assert_eq!(problem.expect_err("that step is wrong").line, 3, "where");
 }

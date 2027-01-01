@@ -2,14 +2,12 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::fs::File;
 use std::io;
 use std::io::Read;
 use std::io::Write;
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process;
 use std::process::Child;
 use std::process::ChildStderr;
 use std::process::Command;
@@ -29,9 +27,12 @@ use revontulet::SampleFormat;
 use revontulet::TransferFunction;
 use revontulet::WriteY4mExt;
 
+use crate::child;
+use crate::files::Files;
 use crate::save_settings::Codec;
 use crate::save_settings::SaveSettings;
 use crate::stream_words;
+use crate::whole_file;
 
 /// How much of FFmpeg's messages is kept.
 const MOST_MESSAGES: u64 = 16 * 1024;
@@ -65,10 +66,11 @@ impl Saving {
     pub(crate) fn new(
         clip: Clip,
         folder: &Path,
+        files: &Files,
         (file, settings): (PathBuf, SaveSettings),
         opened: Result<Opened<'_>, &str>,
     ) -> Result<Self, String> {
-        let file = true_name(&folder.join(file))?;
+        let file = files.new_file(&folder.join(file))?;
         if !settings.overwrite && file.exists() {
             return Err(format!(
                 "{} is there already. Write overwrite=yes to replace it",
@@ -89,11 +91,8 @@ impl Saving {
                     file: opened.file.to_owned(),
                 }
             }
-            other => Sound::Other(folder.join(other)),
+            other => Sound::Other(files.media(&folder.join(other))?),
         };
-        if let Sound::Other(from) = &sound {
-            fs::metadata(from).map_err(|error| format!("{}: {error}", from.display()))?;
-        }
         if clip.info().frame_rate.is_none() {
             let reason =
                 "the clip has no constant frame rate. A line `set_frame_rate` gives it one";
@@ -139,15 +138,18 @@ impl Saving {
     /// Until all is done, the file has another name, so that nobody takes half a video for a
     /// whole one. If the program is killed, that file stays.
     pub(crate) fn run(self, tell: &mut Tell<'_>) -> Result<(), String> {
-        let unfinished = new_unfinished(&self.file)?;
+        let unfinished = whole_file::new_unfinished(&self.file).map_err(|error| {
+            format!(
+                "no file can be made beside {}: {error}",
+                self.file.display()
+            )
+        })?;
         let overwrite = self.settings.overwrite;
         let file = self.file.clone();
-        let result = self.encode(&unfinished, tell);
-        if result.is_err() {
-            // What is left of it is of no use. The reason of the failure counts more than this.
-            let _ = fs::remove_file(&unfinished);
-            return result;
-        }
+        let mut rest = Rest(Some(&unfinished));
+        self.encode(&unfinished, tell)?;
+        // From here on, it is a whole video.
+        rest.0 = None;
         put_in_place(&unfinished, &file, overwrite)
     }
 
@@ -297,13 +299,12 @@ impl Opened<'_> {
         };
         let mut name = OsString::from("file:");
         name.push(self.file);
-        let output = Command::new("ffprobe")
+        let mut command = Command::new("ffprobe");
+        command
             .args(["-v", "error", "-show_entries", "format=start_time"])
             .args(["-of", "default=noprint_wrappers=1:nokey=1"])
-            .arg(name)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("ffprobe does not start. Is FFmpeg installed? {error}"))?;
+            .arg(name);
+        let output = child::output(&mut command, Vec::new())?;
         // Pictures have no time, and no sound either.
         let begins: Option<f64> = String::from_utf8_lossy(&output.stdout).trim().parse().ok();
         Ok(begins.map_or(0.0, |begins| {
@@ -364,67 +365,30 @@ fn is_interlaced(properties: &FrameProperties) -> bool {
     )
 }
 
-/// The file in its folder without links and detours.
-fn true_name(file: &Path) -> Result<PathBuf, String> {
-    let name = file.file_name().ok_or("that is no name of a file")?;
-    let folder = file
-        .parent()
-        .filter(|folder| !folder.as_os_str().is_empty());
-    let folder = folder.unwrap_or(Path::new("."));
-    let folder = folder
-        .canonicalize()
-        .map_err(|error| format!("the folder {}: {error}", folder.display()))?;
-    Ok(folder.join(name))
-}
+/// What is left of a file that did not get done, also if a filter panics. It goes with this.
+struct Rest<'file>(Option<&'file Path>);
 
-/// Makes an empty file beside the one to come, which no other program uses.
-fn new_unfinished(file: &Path) -> Result<PathBuf, String> {
-    /// As many as one program can leave behind, which has a number that was used before.
-    const MOST_TRIES: usize = 1000;
-    for number in 0..MOST_TRIES {
-        let mut name = file.file_stem().unwrap_or_default().to_owned();
-        name.push(format!(".{}-{number}.part.", process::id()));
-        name.push(file.extension().unwrap_or_default());
-        let unfinished = file.with_file_name(name);
-        match File::options()
-            .write(true)
-            .create_new(true)
-            .open(&unfinished)
-        {
-            Ok(_) => return Ok(unfinished),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(format!("{}: {error}", unfinished.display())),
+impl Drop for Rest<'_> {
+    fn drop(&mut self) {
+        if let Some(file) = self.0 {
+            // The reason of the failure counts more than this.
+            let _ = fs::remove_file(file);
         }
     }
-    Err("too many unfinished files are there already".to_owned())
 }
 
-/// Gives the finished file its name. Without `overwrite`, one that appeared since stays, and so
-/// does the new one under its first name, as it may have taken hours.
+/// Gives the finished file its name. Where another file has it by now, both stay, as this one may
+/// have taken hours.
 fn put_in_place(unfinished: &Path, file: &Path, overwrite: bool) -> Result<(), String> {
-    let failed = |reason: String| {
+    whole_file::put_in_place(unfinished, file, overwrite).map_err(|error| {
         let (file, kept) = (file.display(), unfinished.display());
+        let reason = if error.kind() == io::ErrorKind::AlreadyExists {
+            "another program made that meanwhile".to_owned()
+        } else {
+            error.to_string()
+        };
         format!("{file}: {reason}. The finished video is {kept}")
-    };
-    if !overwrite {
-        // Unlike renaming, this fails if the name is taken.
-        match fs::hard_link(unfinished, file) {
-            Ok(()) => {
-                // Both names are the whole video, so that one too many does no harm.
-                let _ = fs::remove_file(unfinished);
-                return Ok(());
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                return Err(failed("another program made that meanwhile".to_owned()));
-            }
-            // Some drives have no links.
-            Err(_) if file.exists() => {
-                return Err(failed("another program made that meanwhile".to_owned()));
-            }
-            Err(_) => {}
-        }
-    }
-    fs::rename(unfinished, file).map_err(|error| failed(error.to_string()))
+    })
 }
 
 /// Waits until FFmpeg is done with its last frames. That has no limit, as slow presets take

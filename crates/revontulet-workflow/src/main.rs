@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 use std::time::Instant;
 
+use revontulet_workflow::Files;
 use revontulet_workflow::Input;
 use revontulet_workflow::Progress;
 use revontulet_workflow::Workflow;
@@ -67,7 +68,7 @@ fn read(file: &str) -> Result<(Workflow, &Path), String> {
 
 fn check(file: &str) -> Result<(), String> {
     let (workflow, folder) = read(file)?;
-    revontulet_workflow::check(&workflow, folder)
+    revontulet_workflow::check(&workflow, folder, &Files::all())
         .map_err(|problem| format!("{file}, {problem}"))?;
     print(&format!("{file}: no mistakes found"))
 }
@@ -75,7 +76,7 @@ fn check(file: &str) -> Result<(), String> {
 fn run(file: &str) -> Result<(), String> {
     let (workflow, folder) = read(file)?;
     let mut shown = Shown::new();
-    revontulet_workflow::run(&workflow, folder, |progress| {
+    revontulet_workflow::run(&workflow, folder, &Files::all(), |progress| {
         shown.tell(&progress);
         ControlFlow::Continue(())
     })
