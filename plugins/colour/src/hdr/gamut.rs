@@ -21,6 +21,9 @@ use revontulet_api::SampleFormat;
 use crate::hdr::filter::HdrGamut;
 use crate::hdr::filter::NAME;
 use crate::hdr::light;
+use crate::hdr::mapping::Colour;
+use crate::hdr::mapping::HdrGamutMapping;
+use crate::hdr::mapping::Mapper;
 
 /// Steps of the table. Those of colourfulness follow each other in a row, each with all its steps
 /// of intensity. Each row has a hue.
@@ -29,14 +32,6 @@ pub(crate) const COLOURS: usize = 32;
 pub(crate) const HUES: usize = 256;
 /// The most colourful that the table has.
 pub(crate) const MOST_COLOUR: f64 = 0.5;
-
-/// Colours less colourful than this part of the most there is stay as they are.
-const KEPT: f64 = 0.3;
-/// How far the most colourful ones move to what they would be if the two sets of primaries were
-/// the same.
-const STRENGTH: f64 = 0.8;
-/// Light is squeezed above this part of white.
-const KNEE: f64 = 0.7;
 
 pub(crate) type Matrix = [[f64; 3]; 3];
 
@@ -130,20 +125,27 @@ impl Primaries {
 }
 
 /// All colours that some primaries make between black and white of ordinary video.
-struct Gamut {
+pub(super) struct Gamut {
     to_cones: Matrix,
     from_cones: Matrix,
     from_ipt: Matrix,
     /// In PQ.
-    darkest: f64,
-    brightest: f64,
+    pub darkest: f64,
+    pub brightest: f64,
     /// In light.
-    least: f64,
-    most: f64,
+    pub least: f64,
+    pub most: f64,
+}
+
+/// The strongest colour of a hue.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Peak {
+    pub intensity: f64,
+    pub colour: f64,
 }
 
 impl Gamut {
-    fn new(primaries: Primaries) -> Self {
+    pub(super) fn new(primaries: Primaries) -> Self {
         // So that rounding does not move colours at the edge out.
         let rounding = 1e-6;
         Self {
@@ -157,20 +159,23 @@ impl Gamut {
         }
     }
 
-    fn to_rgb(&self, ipt: [f64; 3]) -> [f64; 3] {
+    pub(super) fn to_rgb(&self, ipt: [f64; 3]) -> [f64; 3] {
         apply(
             &self.from_cones,
             apply(&self.from_ipt, ipt).map(light::from_pq),
         )
     }
 
-    fn to_ipt(&self, rgb: [f64; 3]) -> [f64; 3] {
+    pub(super) fn to_ipt(&self, rgb: [f64; 3]) -> [f64; 3] {
         apply(&TO_IPT, apply(&self.to_cones, rgb).map(light::to_pq))
     }
 
-    fn holds(&self, ipt: [f64; 3]) -> bool {
+    pub(super) fn holds(&self, ipt: [f64; 3]) -> bool {
         let cones = apply(&self.from_ipt, ipt);
-        let is_seen = |cone: &f64| (self.darkest..=self.brightest).contains(cone);
+        // The darkest and the brightest grey count too, also if a cone is off in its last digit.
+        let rounding = 1e-9;
+        let seen = self.darkest - rounding..=self.brightest + rounding;
+        let is_seen = |cone: &f64| seen.contains(cone);
         let is_made = |light: &f64| (self.least..=self.most).contains(light);
         cones.iter().all(is_seen)
             && apply(&self.from_cones, cones.map(light::from_pq))
@@ -178,12 +183,12 @@ impl Gamut {
                 .all(is_made)
     }
 
-    /// How colourful a hue can get at some intensity.
-    fn reach(&self, intensity: f64, hue: f64) -> f64 {
+    /// How colourful a hue can get at some intensity, if that is less than `most`.
+    pub(super) fn reach(&self, intensity: f64, hue: f64, most: f64) -> f64 {
         if intensity <= self.darkest || intensity >= self.brightest {
             return 0.0;
         }
-        let (mut inside, mut outside) = (0.0, MOST_COLOUR);
+        let (mut inside, mut outside) = (0.0, most);
         while outside - inside > intensity * 5e-5 {
             let middle = f64::midpoint(inside, outside);
             if self.holds(with_hue(intensity, middle, hue)) {
@@ -195,28 +200,34 @@ impl Gamut {
         f64::midpoint(inside, outside)
     }
 
-    /// How colourful a hue can get at all. Colourfulness grows up to one intensity and then falls,
+    /// Where a hue gets the most colourful. Colourfulness grows up to one intensity and then falls,
     /// so this narrows down where that is, by the golden ratio.
-    fn most_colourful(&self, hue: f64) -> f64 {
+    pub(super) fn most_colourful(&self, hue: f64) -> Peak {
+        let reach = |intensity| self.reach(intensity, hue, MOST_COLOUR);
         let ratio = (5.0_f64.sqrt() - 1.0) / 2.0;
         let (mut low, mut high) = (self.darkest, self.brightest);
         let mut left = high - ratio * (high - low);
         let mut right = low + ratio * (high - low);
-        let mut reaches = [self.reach(left, hue), self.reach(right, hue)];
+        let mut reaches = [reach(left), reach(right)];
         while high - low > 5e-5 {
             if reaches[0] > reaches[1] {
                 high = right;
                 right = left;
                 left = high - ratio * (high - low);
-                reaches = [self.reach(left, hue), reaches[0]];
+                reaches = [reach(left), reaches[0]];
             } else {
                 low = left;
                 left = right;
                 right = low + ratio * (high - low);
-                reaches = [reaches[1], self.reach(right, hue)];
+                reaches = [reaches[1], reach(right)];
             }
         }
-        reaches[0].max(reaches[1])
+        let (intensity, colour) = if reaches[0] > reaches[1] {
+            (left, reaches[0])
+        } else {
+            (right, reaches[1])
+        };
+        Peak { intensity, colour }
     }
 }
 
@@ -224,48 +235,22 @@ pub(crate) fn with_hue(intensity: f64, colour: f64, hue: f64) -> [f64; 3] {
     [intensity, colour * hue.cos(), colour * hue.sin()]
 }
 
-/// Squeezes `value` so that `highest` becomes `most`, but leaves it below the knee.
-fn squeezed(value: f64, highest: f64, most: f64) -> f64 {
-    let peak = highest / most;
-    let x = (value / most).min(peak);
-    if x <= KNEE || peak <= 1.0 {
-        return value;
-    }
-    let square = KNEE * KNEE;
-    let a = -square * (peak - 1.0) / (square - 2.0 * KNEE + peak);
-    let b = (square - 2.0 * KNEE * peak + peak) / (peak - 1.0).max(1e-6);
-    let scale = (b * b + 2.0 * b * KNEE + square) / (b - a);
-    scale * (x + a) / (x + b) * most
-}
-
-/// Where a colour goes. `most` is how colourful its hue gets in either gamut.
-fn moved(source: &Gamut, target: &Gamut, ipt: [f64; 3], colour: f64, most: f64) -> [f64; 3] {
-    let same_numbers = target.to_ipt(source.to_rgb(ipt));
-    let part = ((colour / most - KEPT) / (1.0 - KEPT)).clamp(0.0, 1.0);
-    let part = STRENGTH * part * part * (3.0 - 2.0 * part);
-    let mut mixed = ipt;
-    for (value, same) in mixed.iter_mut().zip(same_numbers) {
-        *value += (same - *value) * part;
-    }
-    let rgb = target.to_rgb(mixed);
-    let highest = rgb[0].max(rgb[1]).max(rgb[2]);
-    target.to_ipt(rgb.map(|light| squeezed(light, highest, target.most).max(target.least)))
-}
-
 struct Table {
     output: ClipInfo,
     gamut: HdrGamut,
+    mapping: HdrGamutMapping,
     /// It is the same each time.
     made: OnceLock<Frame>,
 }
 
-/// A clip of one frame, whose three planes are what [`moved`] makes.
-pub(crate) fn table(gamut: HdrGamut) -> Result<Clip> {
+/// A clip of one frame, whose three planes are what [`Mapper::moved`] makes.
+pub(crate) fn table(gamut: HdrGamut, mapping: HdrGamutMapping) -> Result<Clip> {
     let width = INTENSITIES * COLOURS;
     let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Rgb, width, HUES);
     let filter = Table {
         output: ClipInfo::try_new(shape, 1)?,
         gamut,
+        mapping,
         made: OnceLock::new(),
     };
     Ok(Clip::from_filter(Vec::new(), filter))
@@ -296,16 +281,19 @@ impl Filter for Table {
             HdrGamut::DisplayP3 => Primaries::DisplayP3,
         });
         let target = Gamut::new(Primaries::Bt709);
+        let ends = [target.darkest, target.brightest];
+        let mut mapper = Mapper::new(self.mapping, source, target);
         let mut samples = [const { Vec::new() }; 3];
         for hue in 0..HUES {
             let hue = step(hue, HUES, [-PI, PI]);
-            let most = source.most_colourful(hue).max(target.most_colourful(hue));
             for colour in 0..COLOURS {
                 let colour = step(colour, COLOURS, [0.0, MOST_COLOUR]);
                 for intensity in 0..INTENSITIES {
-                    let ends = [target.darkest, target.brightest];
-                    let ipt = with_hue(step(intensity, INTENSITIES, ends), colour, hue);
-                    let ipt = moved(&source, &target, ipt, colour, most);
+                    let ipt = mapper.moved(Colour {
+                        intensity: step(intensity, INTENSITIES, ends),
+                        colour,
+                        hue,
+                    });
                     for (samples, value) in samples.iter_mut().zip(ipt) {
                         samples.push(value as f32);
                     }

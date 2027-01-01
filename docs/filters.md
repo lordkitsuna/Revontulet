@@ -375,14 +375,18 @@ let sdr = hdr
   at most 1 step apart with the defaults, and at most 3 with tiles of 100x102: the original spreads
   what it cuts off unevenly, which matters for small tiles.
 
-- `hdr_to_sdr` follows version 7.360.1 of libplacebo, with its `perceptual` mapping. With the `spline`
-  curve it was compared with 7.349 on 2026-12-31, on patterns of 512x512 with peaks from 60 to
+- `hdr_to_sdr` follows version 7.360.1 of libplacebo. With the `spline` curve and the `perceptual`
+  mapping it was compared with 7.349 on 2026-12-31, on patterns of 512x512 with peaks from 60 to
   10000 candela per square metre. They are 0.02 to 0.1 steps of 8-bit video apart on average, and up
   to 5 where one of the three colours is nearly black. A scene with a peak below 203 is about 1 step
   darker, as 7.360.1 changed that; with the older limit it was 0.05 apart too.
   HLG is shown as on a screen of 1000 candela per square metre, and was 0.04 apart.
   The other curves were at most 1.6 steps apart on a small picture of all hues, and 0.17 to 0.27 on
   average, of which rounding the original to 8 bits is 0.25.
+  The other mappings of colours were 0.12 to 0.15 apart on average on the same picture, which is no
+  more than from rounding. Single samples were up to 8 apart with `Relative` and 12 with `Highlight`,
+  where the table jumps from one colour to the next. `SoftClip`, which ffmpeg does not offer, was
+  compared by its numbers, and was within 0.0011 on a scale from 0 to 1, as were all others.
   With `detail`, which is `contrast_recovery`, they were at most 1.5 apart on waves of 96x64, and up
   to 10 near the edges: the original mirrors the picture there, and here the last sample repeats.
   The original was not the same each time it ran on a software GPU if the size of the picture
@@ -397,8 +401,8 @@ Differences from the originals, on purpose:
   before, so a frame is the same wherever a script starts. A frame of another scene ends that
   average, and black bars do not make it more careful about that. As in the original, bars do
   count for the mean in HLG, whose black is as bright as that of the screen. The peak is the brightest sample, while ffmpeg's filter leaves out the brightest 0.005 %.
-  Which colours a video uses is a setting, and is not read from its metadata. The other
-  mappings, the curve `st2094-40`, which needs the metadata of HDR10+, Dolby Vision, and going from
+  Which colours a video uses is a setting, and is not read from its metadata. Settings for
+  the mappings (`gamut_constants`), the curve `st2094-40`, which needs the metadata of HDR10+, Dolby Vision, and going from
   ordinary video to HDR are missing.
 - `tweak` measures contrast from the black of that range, and holds samples to it.
   The original does so for limited range alone, and measures from 0 if `coring` is

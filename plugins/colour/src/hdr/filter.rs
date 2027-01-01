@@ -13,6 +13,7 @@ use crate::hdr::curve;
 use crate::hdr::detail::HdrDetail;
 use crate::hdr::gamut;
 use crate::hdr::mapped;
+use crate::hdr::mapping::HdrGamutMapping;
 use crate::hdr::measured;
 use crate::hdr::tone::HdrToneCurve;
 
@@ -72,6 +73,8 @@ pub struct HdrToSdrSettings {
     pub brightness: HdrBrightness,
     /// Which colours it uses. Those of digital cinema by default.
     pub gamut: HdrGamut,
+    /// Where colours go that ordinary video cannot show. `Perceptual` by default.
+    pub mapping: HdrGamutMapping,
     /// How the brightness is fitted into that of ordinary video. `Spline` with a contrast of 0.5 by
     /// default.
     pub curve: HdrToneCurve,
@@ -84,6 +87,7 @@ impl Default for HdrToSdrSettings {
         Self {
             brightness: HdrBrightness::measured(24),
             gamut: HdrGamut::DisplayP3,
+            mapping: HdrGamutMapping::Perceptual,
             curve: HdrToneCurve::spline(0.5),
             detail: None,
         }
@@ -171,5 +175,6 @@ pub(crate) fn hdr_to_sdr(clip: Clip, settings: &HdrToSdrSettings) -> Result<Clip
             curve::fixed(peak, settings.curve)?
         }
     };
-    mapped::mapped(clip, curves, gamut::table(settings.gamut)?, settings.detail)
+    let table = gamut::table(settings.gamut, settings.mapping)?;
+    mapped::mapped(clip, curves, table, settings.detail)
 }

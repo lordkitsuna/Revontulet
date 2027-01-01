@@ -15,6 +15,7 @@ use revontulet_colour::ColourExt;
 use revontulet_colour::HdrBrightness;
 use revontulet_colour::HdrDetail;
 use revontulet_colour::HdrGamut;
+use revontulet_colour::HdrGamutMapping;
 use revontulet_colour::HdrToSdrSettings;
 use revontulet_colour::HdrToneCurve;
 use revontulet_testkit::Position;
@@ -95,21 +96,29 @@ fn steps(clip: &Clip, n: usize) -> Vec<f32> {
     samples
 }
 
-/// Compares the picture of `SOURCE` with one of the original, and that of the GPU with ours. In pure
-/// colours, the rounding of floats is much of what is left in the darkest plane, so the two differ by
-/// up to `tolerance`.
+/// How far pictures may be apart.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// The GPU from the CPU, in samples. In pure colours, the rounding of floats is much of what is
+    /// left in the darkest plane.
+    gpu: f32,
+    /// A single sample from the original, in steps of 8-bit video.
+    highest: f32,
+}
+
+/// Compares the picture of `SOURCE` with one of the original, and that of the GPU with ours.
 fn check_picture(
     name: &str,
     transfer: TransferFunction,
     settings: &HdrToSdrSettings,
     expected: &[u8],
-    tolerance: f32,
+    limits: Limits,
 ) {
     let mut settings = settings.clone();
     settings.gamut = HdrGamut::Bt2020;
     let clip = painted([WIDTH, HEIGHT], 1, stated(transfer), source_sample);
     let made = clip.hdr_to_sdr(&settings).expect("valid settings");
-    revontulet_testkit::check_gpu(&made, tolerance);
+    revontulet_testkit::check_gpu(&made, limits.gpu);
     let made = steps(&made, 0);
     let mut differences = Vec::with_capacity(COUNT);
     for (made, expected) in made.iter().zip(expected) {
@@ -121,7 +130,7 @@ fn check_picture(
     // Rounding the original to 8 bits alone makes the mean 0.25.
     assert!(mean < 0.35, "{name}: {mean}");
     assert!(most < 1.5, "{name}: {most}");
-    assert!(highest < 5.0, "{name}: {highest}");
+    assert!(highest < limits.highest, "{name}: {highest}");
 }
 
 #[test]
@@ -130,7 +139,11 @@ fn pictures_are_those_of_the_original() {
         let mut settings = settings(brightness);
         settings.curve = HdrToneCurve::spline(contrast);
         let expected = &MADE[number * COUNT..][..COUNT];
-        check_picture(&format!("{number}"), transfer, &settings, expected, 0.005);
+        let limits = Limits {
+            gpu: 0.005,
+            highest: 5.0,
+        };
+        check_picture(&format!("{number}"), transfer, &settings, expected, limits);
     }
 }
 
@@ -140,7 +153,11 @@ fn check_curves(part: usize, transfer: TransferFunction, brightness: HdrBrightne
         let mut settings = settings(brightness);
         settings.curve = curve;
         let expected = &CURVES_MADE[(2 * number + part) * COUNT..][..COUNT];
-        check_picture(&format!("{curve:?}"), transfer, &settings, expected, 0.008);
+        let limits = Limits {
+            gpu: 0.008,
+            highest: 5.0,
+        };
+        check_picture(&format!("{curve:?}"), transfer, &settings, expected, limits);
     }
 }
 
@@ -154,6 +171,35 @@ fn other_curves_in_hlg_are_those_of_the_original() {
     check_curves(1, TransferFunction::Hlg, HdrBrightness::fixed(1000.0));
 }
 
+/// One picture for each of `MAPPINGS`.
+const MAPPINGS_MADE: &[u8] = include_bytes!("data/hdr_gamuts.u8");
+
+const MAPPINGS: [HdrGamutMapping; 7] = [
+    HdrGamutMapping::Relative,
+    HdrGamutMapping::Desaturate,
+    HdrGamutMapping::Darken,
+    HdrGamutMapping::Linear,
+    HdrGamutMapping::Saturation,
+    HdrGamutMapping::Clip,
+    HdrGamutMapping::Highlight,
+];
+
+#[test]
+fn other_mappings_are_those_of_the_original() {
+    for (number, mapping) in MAPPINGS.into_iter().enumerate() {
+        let mut settings = settings(HdrBrightness::measured(0));
+        settings.mapping = mapping;
+        let expected = &MAPPINGS_MADE[number * COUNT..][..COUNT];
+        // Where the edge of the colours bends or colours jump, entries of the table lie far apart.
+        let limits = Limits {
+            gpu: 0.008,
+            highest: 13.0,
+        };
+        let name = format!("{mapping:?}");
+        check_picture(&name, TransferFunction::Pq, &settings, expected, limits);
+    }
+}
+
 #[test]
 fn frames_say_that_they_are_ordinary_video() {
     let clip = painted([8, 8], 1, stated(TransferFunction::Pq), |_| 0.4);
@@ -165,6 +211,31 @@ fn frames_say_that_they_are_ordinary_video() {
     assert_eq!(properties.colour.primaries, ColourPrimaries::Bt709);
     assert_eq!(properties.content_light, None, "it is not true any more");
     assert_eq!(properties.mastering_display, None, "nor is this");
+}
+
+/// Black stays black, and more light never becomes less.
+#[test]
+fn every_mapping_keeps_grey() {
+    for mapping in MAPPINGS.into_iter().chain([HdrGamutMapping::SoftClip]) {
+        let mut settings = settings(HdrBrightness::fixed(1000.0));
+        settings.mapping = mapping;
+        let clip = painted([64, 1], 1, stated(TransferFunction::Pq), |at| {
+            at.x as f32 / 63.0
+        });
+        let made = clip.hdr_to_sdr(&settings).expect("valid settings");
+        let made = steps(&made, 0);
+        let (red, others) = made.split_at(64);
+        for (number, other) in others.iter().enumerate() {
+            let red = red[number % 64];
+            assert!(
+                (other - red).abs() < 1.0,
+                "{mapping:?}, {number}: {other}, {red}"
+            );
+        }
+        assert!(red[0] < 0.1, "{mapping:?}: black is {}", red[0]);
+        let is_growing = red.windows(2).all(|two| two[1] - two[0] > -0.01);
+        assert!(is_growing, "{mapping:?}: {red:?}");
+    }
 }
 
 #[test]
