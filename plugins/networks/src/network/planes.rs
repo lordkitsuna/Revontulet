@@ -64,6 +64,16 @@ impl Bend {
             Self::Smooth => sample / (1.0 + (-sample).exp()),
             Self::Leaking(slope) => leaking(slope),
             Self::Slopes(_) => leaking(slope),
+            Self::Bulged => {
+                // A well-known polynomial for `erf(|x| / sqrt(2))`, as the GPU has no such function.
+                let t = 1.0 / (1.0 + 0.231_641_9 * sample.abs());
+                let tail = t
+                    * (0.127_414_8
+                        + t * (-0.142_248_37
+                            + t * (0.710_706_9 + t * (-0.726_576 + t * 0.530_702_7))));
+                let tail = tail * (-0.5 * sample * sample).exp();
+                sample.max(0.0) - sample.abs() * tail
+            }
             Self::Share => 1.0 / (1.0 + (-sample).exp()),
             Self::Within(least, most) => sample.max(least).min(most),
         }

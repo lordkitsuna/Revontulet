@@ -49,6 +49,9 @@ pub(crate) enum Bend {
     Leaking(f32),
     /// The same with a number for each plane. They begin here, counted in fours (PReLU).
     Slopes(usize),
+    /// Results below 0 become nearly 0, as in SiLU but sooner: each is multiplied by the share of a
+    /// normal distribution that is below it (GELU).
+    Bulged,
     /// Results become shares between 0 and 1: `1 / (1 + exp(-x))` (the sigmoid).
     Share,
     /// Results are held between these two.

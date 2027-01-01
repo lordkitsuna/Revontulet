@@ -43,8 +43,8 @@ use crate::tiles::Tiles;
 /// or more.
 const LARGEST_PICTURE: usize = 512 << 20;
 
-/// How much larger pictures can be if frames cannot be cut, as the frame would be refused.
-const WHOLE_TIMES: usize = 2;
+/// How much larger pictures can be if frames cannot be cut small enough, as they would be refused.
+const REFUSED_TIMES: usize = 2;
 
 /// The most rows of such a picture. Vulkan only promises to run 65535 groups of 8 rows.
 const MOST_ROWS: usize = 65_535 * 8;
@@ -179,16 +179,15 @@ fn filtered_with(feed: Feed, task: Task<'_>, largest: usize) -> Result<Clip> {
 }
 
 fn tiles(network: &Network, size: [usize; 2], largest: usize) -> Option<Tiles> {
-    let largest = match network.fit.reach {
-        Some(_) => largest,
-        None => WHOLE_TIMES * largest,
-    };
-    Tiles::new(size, &network.fit, |tile| {
-        network.sizes(tile).is_some_and(|sizes| {
-            let needs = shaders::needs(&network.program, &sizes);
-            needs.bytes <= largest && needs.rows <= MOST_ROWS
+    let tiles = |largest: usize| {
+        Tiles::new(size, &network.fit, |tile| {
+            network.sizes(tile).is_some_and(|sizes| {
+                let needs = shaders::needs(&network.program, &sizes);
+                needs.bytes <= largest && needs.rows <= MOST_ROWS
+            })
         })
-    })
+    };
+    tiles(largest).or_else(|| tiles(REFUSED_TIMES * largest))
 }
 
 impl Filtered {
@@ -485,7 +484,13 @@ mod tests {
     /// pictures, which the tiles have to make together.
     #[test]
     fn tiles_of_models_leave_no_seams() -> Result<()> {
-        for (name, layout) in [("compact", PlaneLayout::Grey), ("unet", PlaneLayout::Rgb)] {
+        for (name, layout, [width, height], tile) in [
+            ("compact", PlaneLayout::Grey, [101, 67], [64, 40]),
+            ("unet", PlaneLayout::Rgb, [101, 67], [64, 40]),
+            ("windows", PlaneLayout::Rgb, [101, 67], [64, 40]),
+            // It looks further than the others.
+            ("blocks", PlaneLayout::Grey, [201, 201], [136, 136]),
+        ] {
             let model = NetworkModel::open(format!("tests/data/steps_{name}.onnx"))?;
             let planes = layout.plane_count();
             let task = || Task {
@@ -495,11 +500,11 @@ mod tests {
                 network: Box::new(|planes| model.network(planes, false)),
                 shown: all_made(),
             };
-            let clip = clip(layout, 101, 67);
+            let clip = clip(layout, width, height);
             let network = model.network(planes, false).expect("the network fits");
             let whole = filtered_with(unfed(clip.clone()), task(), LARGEST_PICTURE)?;
-            let largest = needs(&network, [64, 40]).bytes;
-            let count = tiles(&network, [101, 67], largest).map(|tiles| tiles.all().count());
+            let largest = needs(&network, tile).bytes;
+            let count = tiles(&network, [width, height], largest).map(|tiles| tiles.all().count());
             assert!(count.is_some_and(|count| count >= 4), "{name}: {count:?}");
             let cut = filtered_with(unfed(clip), task(), largest)?;
             let whole = revontulet_testkit::render_frame(&whole, 0)?;

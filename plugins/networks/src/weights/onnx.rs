@@ -14,7 +14,7 @@ use super::tensor::Tensor;
 const START: u8 = 0x08;
 
 /// More tables or steps than any network here has.
-const MOST_PARTS: usize = 4096;
+const MOST_PARTS: usize = 1 << 15;
 
 /// More sides than any table here has.
 const MOST_SIDES: usize = 8;
@@ -48,6 +48,7 @@ const TABLE_BYTES: u64 = 9;
 const FLOATS: u64 = 1;
 const NARROW_WHOLES: u64 = 6;
 const WHOLES: u64 = 7;
+const TRUTHS: u64 = 9;
 const HALF_FLOATS: u64 = 10;
 const DOUBLE_FLOATS: u64 = 11;
 
@@ -60,7 +61,7 @@ pub(super) struct Read {
 }
 
 /// A network as the file describes it.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub(crate) struct Graph {
     pub steps: Vec<GraphStep>,
     pub tables: HashMap<String, Arc<Table>>,
@@ -69,7 +70,7 @@ pub(crate) struct Graph {
 }
 
 /// What a network gets.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Input {
     pub name: String,
     /// Its sides, as far as the file says them.
@@ -77,7 +78,7 @@ pub(crate) struct Input {
 }
 
 /// One step. What it reads and makes has names.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub(crate) struct GraphStep {
     pub kind: String,
     /// Empty names stand for what is left out.
@@ -442,6 +443,10 @@ fn table(bytes: &[u8]) -> Result<(String, Table), Unusable> {
             let (all, rest) = raw.as_chunks::<8>();
             wholes.extend(all.iter().map(|&bytes| i64::from_le_bytes(bytes)));
             (Numbers::Wholes(wholes), rest)
+        }
+        TRUTHS => {
+            narrow_wholes.extend(raw.iter().map(|&byte| i64::from(byte)));
+            (Numbers::Wholes(narrow_wholes), &[][..])
         }
         NARROW_WHOLES => {
             let (all, rest) = raw.as_chunks::<4>();

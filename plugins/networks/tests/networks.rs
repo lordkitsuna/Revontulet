@@ -148,6 +148,8 @@ fn networks_of_files_equal_the_reference() -> Result<()> {
         ("steps_unet", PlaneLayout::Rgb, 2),
         ("steps_compact", PlaneLayout::Grey, 2),
         ("steps_flow", PlaneLayout::Rgb, 1),
+        ("steps_windows", PlaneLayout::Rgb, 2),
+        ("steps_blocks", PlaneLayout::Grey, 1),
     ] {
         let model = model(name);
         assert_eq!(model.enlarges(), enlarges, "{name}");

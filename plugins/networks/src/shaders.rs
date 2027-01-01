@@ -4,10 +4,12 @@
 //! other, so sample `x`, `y` of group `g` is at `x`, `y * groups + g`.
 
 mod around;
+mod attention;
 mod direct;
 mod ends;
 mod layers;
 mod mean;
+mod normalize;
 mod operations;
 
 pub(crate) use ends::Ends;

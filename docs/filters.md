@@ -1289,7 +1289,7 @@ On a Radeon RX 6800 XT, a 1080p frame in colour takes `ffdnet` 0.13 to 0.15 seco
 - Samples are held between 0 and 1 first, as vs-dpir does. vs-ffdnet does not.
 - Interlaced frames and linear light are refused.
 
-SCUNet, which is newer, does not run yet. It has other kinds of layers.
+SCUNet, which is newer, runs from a file of ONNX: see `run_network` below.
 
 ### Doubling the size with ArtCNN
 
@@ -1369,9 +1369,22 @@ decoding, conversion and a lossless file as the result:
 | waifu2x | `cunet` | 4K | 0.7 | 5.7 GB |
 | Real-CUGAN | `up2x-latest` | 4K | 0.7 | 5.9 GB |
 | DPIR | `drunet_color` | 1080p | 0.4 | not measured |
+| waifu2x | `swin_unet_art/scale2x` | 4K | 0.3 | 2.4 GB |
+| SCUNet | `scunet_color_real_psnr` | 1080p | 0.3 | 2.5 GB |
+| SwinIR, small | `002_lightweightSR_..._SwinIR-S_x2` | 4K | 0.2 | 2.1 GB |
+| waifu2x | `swin_unet_art/scale4x` | 8K | 0.2 | 3.8 GB |
+
+On a Radeon RX 6800 XT, those without attention are faster: AnimeJaNai makes 9.6 frames a second,
+`upconv_7` 2.9, Ani4K 1.9, Real-ESRGAN 1.7, `cunet` 1.0, Real-CUGAN 0.9 and DPIR 0.6.
 
 All 71 networks for single frames in that collection give what ONNX Runtime gives, to 0.01 steps of
 8-bit video on a small picture, and to 0.2 on real frames in tiles. The network of DPIR takes as long as with `dpir`.
+
+So do 63 of its 64 networks with attention, on a picture of 192x128: SCUNet, SwinIR and the
+`swin_unet` ones of waifu2x. Those of SwinIR against JPEG blocks differ near the right and lower
+edges, as they fill frames with a mirror image and not with the last sample. The one that is left,
+SwinIR x8, takes too much memory. On real 1080p frames in tiles, `swin_unet_art/scale2x` and
+SwinIR's small one still give the same, and SCUNet differs by 0.003 steps on average and by up to 2.5.
 
 - A network for 3 planes takes RGB clips, and one for 1 plane grey ones.
 - Those of DPIR take one more plane, with the strength. `extra_plane` fills it: with 5 / 255 for a
@@ -1389,8 +1402,13 @@ All 71 networks for single frames in that collection give what ONNX Runtime give
   groups or with gaps; PReLU, leaky ReLU, ReLU, sigmoid, clip; sums, products and the like with pictures,
   numbers, and a number for each plane; joining, splitting, cutting, padding and resizing;
   blocks to planes and back; means of planes; and fetching samples from other places. Opsets 9
-  to 17 were tried.
-- Networks with attention, such as SCUNet, do not run yet. For RIFE there is `rife`.
+  to 20 were tried.
+- Attention has to be that of Swin: windows with sides of up to 16 samples, where every other step
+  may shift them. The file may also normalise the planes of each sample, and use GELU. Attention over
+  whole pictures, and that between planes, do not run.
+- Networks with attention are slow. The middle and large ones of SwinIR take about a minute for a
+  1080p frame on that card.
+- For RIFE there is `rife`.
 - Interlaced frames and linear light are refused. Samples are held between 0 and 1, before and after.
 
 A plugin can give a network several frames, numbers and places with `NetworkInputs` and

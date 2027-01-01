@@ -157,6 +157,7 @@ impl<'weights> Builder<'weights> {
             operations: self.layers.into_iter().map(Operation::Layer).collect(),
             forms: self.planes.into_iter().map(form).collect(),
             numbers: self.numbers.into(),
+            multiple: 1,
         }
     }
 

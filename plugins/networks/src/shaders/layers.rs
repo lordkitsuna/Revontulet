@@ -69,6 +69,15 @@ pub(super) fn bent(bend: Bend) -> String {
         Bend::Smooth => "    made = made / (1.0 + exp(-made));\n".to_owned(),
         Bend::Leaking(slope) => leaking(&format!("({slope:?})")),
         Bend::Slopes(_) => leaking("weight(slopes(), group)"),
+        Bend::Bulged => "    {
+        let far = abs(made);
+        let t = 1.0 / (1.0 + 0.2316419 * far);
+        let inner = 0.7107069 + t * (-0.726576 + t * 0.5307027);
+        let tail = t * (0.1274148 + t * (-0.14224837 + t * inner)) * exp(-0.5 * made * made);
+        made = max(made, vec4(0.0)) - far * tail;
+    }
+"
+        .to_owned(),
         Bend::Share => "    made = 1.0 / (1.0 + exp(-made));\n".to_owned(),
         Bend::Within(least, most) => {
             format!("    made = min(max(made, vec4({least:?})), vec4({most:?}));\n")

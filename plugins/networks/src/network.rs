@@ -1,6 +1,7 @@
 //! Networks: what they do step by step.
 
 pub(crate) mod artcnn;
+mod attention;
 mod builder;
 pub(crate) mod dpir;
 pub(crate) mod ffdnet;
@@ -10,11 +11,14 @@ mod on_cpu;
 mod operation;
 mod parts;
 mod planes;
+mod reduce;
 pub(crate) mod rife;
 mod run;
 mod sizes;
 mod window;
 
+pub(crate) use attention::Attention;
+pub(crate) use attention::Normalize;
 pub(crate) use builder::Reason;
 pub(crate) use layer::Bend;
 pub(crate) use layer::FOUR;

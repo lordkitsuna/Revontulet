@@ -57,7 +57,8 @@ impl Program {
             let first = self.enlarges(count * step)?;
             (self.enlarges((count + 1) * step) == Some(first)).then_some((step, first))
         };
-        let (step, enlarges) = (1..=MOST_STEP)
+        let (step, enlarges) = (self.multiple..=MOST_STEP)
+            .step_by(self.multiple)
             .find_map(fits)
             .ok_or("its result is not as large as the frame, or a whole number of times larger")?;
         let least = (1..)
@@ -192,6 +193,16 @@ fn made(operation: &Operation, sizes: &[[usize; 2]]) -> Option<[usize; 2]> {
             }
         }
         Operation::Warp { places, .. } => sizes[*places],
+        Operation::Attend(attention) => {
+            let size = sizes[attention.values.source];
+            let others = [attention.queries, attention.keys];
+            let fits = others.iter().all(|other| sizes[other.source] == size);
+            if !fits || !attention.takes(size) {
+                return None;
+            }
+            size
+        }
+        Operation::Normalize(normalize) => sizes[normalize.source],
     })
 }
 
@@ -307,6 +318,19 @@ fn view(operation: &Operation, views: &[Option<[View; 2]>]) -> Option<[View; 2]>
             }
             made
         }
+        // Any of its window, wherever in it the sample is.
+        Operation::Attend(attention) => {
+            let mut made = views[attention.values.source]?;
+            for part in [attention.queries, attention.keys] {
+                made = together(made, views[part.source]?)?;
+            }
+            let [across, down] = [0, 1].map(|axis| {
+                let far = attention.window[axis] as f64 - 1.0;
+                made[axis].through(1.0, -far, far)
+            });
+            Some([across, down])
+        }
+        Operation::Normalize(normalize) => views[normalize.source],
         Operation::Warp { .. } => None,
     }
 }

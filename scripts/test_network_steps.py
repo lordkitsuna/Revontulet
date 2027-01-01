@@ -1,6 +1,7 @@
 """Small networks that use every step that files of ONNX can have here, for
 `gen-test-networks.py`. It runs them in the plainest way, and writes such files."""
 
+import math
 import struct
 from collections import OrderedDict
 
@@ -41,8 +42,8 @@ def setting(name, value):
 class Network:
     """A list of steps. Each method adds one, and returns the name of what it makes."""
 
-    def __init__(self, planes, seed):
-        self.planes = planes
+    def __init__(self, planes, seed, version=16):
+        self.planes, self.version = planes, version
         self.random = np.random.default_rng(seed)
         self.steps, self.tables = [], OrderedDict()
 
@@ -82,10 +83,13 @@ class Network:
 
         graph += field(11, named("input", [1, self.planes, 0, 0]))
         graph += field(12, named(self.steps[-1][2][0], [1, 0, 0, 0]))
-        path.write_bytes(field(1, 8) + field(7, graph) + field(8, field(1, "") + field(2, 16)))
+        path.write_bytes(field(1, 8) + field(7, graph) + field(8, field(1, "") + field(2, self.version)))
 
     def run(self, picture):
-        known = {name: table.astype("f8") for name, table in self.tables.items()}
+        known = {
+            name: table.astype("f8") if table.dtype == "f4" else table
+            for name, table in self.tables.items()
+        }
         known |= {"input": picture[None], "": None}
         for kind, inputs, names, settings in self.steps:
             made = STEPS[kind](*(known[name] for name in inputs), **settings)
@@ -187,8 +191,8 @@ def space_to_depth(source, blocksize):
     return np.concatenate(parts, 1)
 
 
-def cut(source, starts, ends, axes):
-    spans = [slice(None)] * 4
+def cut(source, starts, ends, axes, _steps=None):
+    spans = [slice(None)] * source.ndim
     for start, end, axis in zip(starts, ends, axes):
         spans[int(axis)] = slice(int(start), int(end))
     return source[tuple(spans)]
@@ -201,7 +205,37 @@ def pad(source, pads, value=0.0, mode="constant"):
 
 
 def reshape(source, shape):
-    return source.reshape([int(new) or old for new, old in zip(shape, source.shape)])
+    old = (*source.shape, *[0] * len(shape))
+    return source.reshape([int(new) or old for new, old in zip(shape, old)])
+
+
+def split(source, parts=None, axis=0, num_outputs=None):
+    return np.split(source, num_outputs or np.cumsum(parts)[:-1], axis)
+
+
+def scatter(source, places, updates):
+    made = source.copy()
+    made[tuple(places.T)] = updates
+    return made
+
+
+def softmax(x, axis):
+    shares = np.exp(x - x.max(axis, keepdims=True))
+    return shares / shares.sum(axis, keepdims=True)
+
+
+def normalize(x, factors, biases, axis, epsilon):
+    mean = x.mean(axis, keepdims=True)
+    spread = np.sqrt(((x - mean) ** 2).mean(axis, keepdims=True) + epsilon)
+    return (x - mean) / spread * factors + biases
+
+
+def erf(x):
+    return np.vectorize(math.erf)(x)
+
+
+def divide(one, other):
+    return one / other if one.dtype.kind == "f" else one // other
 
 
 def batches(layer):
@@ -223,11 +257,30 @@ STEPS = {
     "Add": np.add,
     "Sub": np.subtract,
     "Mul": np.multiply,
-    "Div": np.divide,
+    "Div": divide,
+    "Mod": np.mod,
+    "Neg": np.negative,
+    "Equal": np.equal,
+    "Not": np.logical_not,
+    "Where": np.where,
+    "Cast": lambda x, to: x.astype({FLOATS: "f8", WHOLES: "i8"}[to]),
+    "Shape": lambda x: np.array(x.shape),
+    "Gather": lambda x, places, axis: np.take(x, places, axis),
+    "Unsqueeze": lambda x, axes: np.expand_dims(x, tuple(axes)),
+    "Squeeze": lambda x, axes: np.squeeze(x, tuple(axes)),
+    "ConstantOfShape": np.zeros,
+    "Range": np.arange,
+    "Expand": lambda x, shape: np.broadcast_to(x, np.broadcast_shapes(x.shape, tuple(shape))),
+    "ScatterND": scatter,
+    "MatMul": np.matmul,
+    "Softmax": softmax,
+    "LayerNormalization": normalize,
+    "Erf": erf,
+    "Gelu": lambda x: x * (1 + erf(x / math.sqrt(2))) / 2,
     "Min": np.minimum,
     "Max": np.maximum,
     "Concat": lambda *parts, axis: np.concatenate(parts, axis),
-    "Split": lambda x, parts, axis: np.split(x, np.cumsum(parts.astype(int))[:-1], axis),
+    "Split": split,
     "Slice": cut,
     "Pad": pad,
     "GlobalAveragePool": lambda x: x.mean((2, 3), keepdims=True),
@@ -381,6 +434,162 @@ def between():
     return net
 
 
+class Attention(Network):
+    """With what networks have that look at windows. Sizes are worked out from the picture."""
+
+    def sides(self, source):
+        """The rows and columns of a picture whose planes are last."""
+        shape = self.step("Shape", source)
+        return [self.step("Gather", shape, [side], axis=0) for side in (1, 2)]
+
+    def linear(self, source, read, made, is_flipped=False):
+        weights = self.random.normal(0, 1 / np.sqrt(read), (read, made))
+        product = self.step("MatMul", source, weights)
+        biases = self.random.normal(0, 0.1, made)
+        return self.step("Add", *([biases, product] if is_flipped else [product, biases]))
+
+    def rolled(self, source, rows, columns):
+        """Moves a picture to the left and up. What leaves it comes in on the other side."""
+        for axis, far in ((1, rows), (2, columns)):
+            end = 2**63 - 1
+            parts = [([far], [end]), ([0], [far])]
+            parts = [self.step("Slice", source, *part, [axis], [1]) for part in parts]
+            source = self.step("Concat", *parts, axis=axis)
+        return source
+
+    def windows(self, source, planes, window):
+        """Returns windows of samples, and the sides with which they become a picture again."""
+        rows, columns = self.sides(source)
+        down, across = [
+            self.step("Div", side, [inner]) for side, inner in zip((rows, columns), window)
+        ]
+        blocks = [[1], down, [window[0]], across, [window[1]], [planes]]
+        blocks = self.step("Reshape", source, self.step("Concat", *blocks, axis=0))
+        blocks = self.step("Transpose", blocks, perm=[0, 1, 3, 2, 4, 5])
+        made = self.step("Reshape", blocks, [-1, window[0] * window[1], planes])
+        before = [[1], down, across, [window[0]], [window[1]], [planes]]
+        before = self.step("Concat", *before, axis=0)
+        return made, before, self.step("Concat", [1], rows, columns, [planes], axis=0)
+
+    def whole(self, windows, before, after):
+        blocks = self.step("Reshape", windows, before)
+        return self.step("Reshape", self.step("Transpose", blocks, perm=[0, 1, 3, 2, 4, 5]), after)
+
+    def strangers(self, source, window, shift):
+        """Which samples of each window came from different sides of the picture."""
+        marks = []
+        for side, far in zip(self.sides(source), shift):
+            zeros = self.step("Cast", self.step("ConstantOfShape", side), to=WHOLES)
+            last = self.step("Range", self.step("Sub", self.scalar(side), far), self.scalar(side), 1)
+            last = self.step("Unsqueeze", last, [1])
+            ones = self.step("Expand", [1], [far])
+            marks.append(self.step("ScatterND", zeros, last, ones))
+        rows, columns = marks
+        marks = self.step("Add", self.step("Mul", self.step("Unsqueeze", rows, [1]), 2), columns)
+        marks = self.step("Unsqueeze", marks, [0, 3])
+        marks, _, _ = self.windows(marks, 1, window)
+        marks = self.step("Squeeze", marks, [2])
+        others = self.step("Sub", self.step("Unsqueeze", marks, [1]), self.step("Unsqueeze", marks, [2]))
+        return self.step("Not", self.step("Equal", others, 0))
+
+    def scalar(self, side):
+        return self.step("Squeeze", side, [0])
+
+
+def windows():
+    """Like the newer ones of waifu2x. Says nothing of what sizes it takes."""
+    net = Attention(3, 25)
+    wide = net.step("Pad", "input", margins(1), mode="edge")
+    first = net.step("LeakyRelu", net.conv(wide, 3, 16), alpha=0.1)
+    made = net.step("Transpose", first, perm=[0, 2, 3, 1])
+
+    def attention(source, window, shift):
+        moved = net.rolled(source, *shift) if shift else source
+        blocks, before, after = net.windows(moved, 16, window)
+        samples = window[0] * window[1]
+        all_three = net.linear(blocks, 16, 48, True)
+        all_three = net.step("Reshape", all_three, [-1, samples, 3, 2, 8])
+        all_three = net.step("Transpose", all_three, perm=[0, 2, 3, 1, 4])
+        queries, keys, values = net.step("Split", all_three, [1, 1, 1], count=3, axis=1)
+        queries = net.step("Mul", queries, 1.5)
+        scores = net.step("MatMul", queries, net.step("Transpose", keys, perm=[0, 1, 2, 4, 3]))
+        scores = net.step("Add", scores, net.random.normal(0, 1, (1, 1, 2, samples, samples)))
+        if shift:
+            hidden = net.step("Where", net.strangers(source, window, shift), -100.0, 0.0)
+            hidden = net.step("Unsqueeze", net.step("Unsqueeze", hidden, [1]), [0])
+            scores = net.step("Reshape", scores, [1, -1, 2, samples, samples])
+            scores = net.step("Reshape", net.step("Add", scores, hidden), [-1, 2, samples, samples])
+        else:
+            scores = net.step("Squeeze", scores, [1])
+        shares = net.step("Softmax", scores, axis=-1)
+        seen = net.step("MatMul", shares, net.step("Squeeze", values, [1]))
+        seen = net.step("Transpose", seen, perm=[0, 2, 1, 3])
+        seen = net.linear(net.step("Reshape", seen, [-1, samples, 16]), 16, 16, True)
+        seen = net.whole(seen, before, after)
+        if shift:
+            seen = net.rolled(seen, -shift[0], -shift[1])
+        made = net.step("Add", source, seen)
+        more = net.linear(made, 16, 20)
+        curve = net.step("Erf", net.step("Div", more, math.sqrt(2)))
+        more = net.step("Mul", more, net.step("Add", curve, 1.0))
+        return net.step("Add", made, net.linear(net.step("Mul", more, 0.5), 20, 16))
+
+    made = attention(made, (4, 4), None)
+    made = attention(made, (2, 4), (1, 3))
+    made = net.step("Transpose", net.linear(made, 16, 12), perm=[0, 3, 1, 2])
+    made = net.step("DepthToSpace", made, blocksize=2, mode="CRD")
+    net.step("Add", net.step("Mul", made, 0.1), 0.5)
+    return net
+
+
+def blocks():
+    """Like SCUNet and SwinIR: fills frames up to a multiple of 8, and cuts that off again. The
+    planes of a head are no multiple of four."""
+    net = Attention(1, 26, version=20)
+    sides = net.step("Shape", "input")
+    missing = [
+        net.step("Mod", net.step("Sub", 8, net.step("Gather", sides, [side], axis=0)), 8)
+        for side in (2, 3)
+    ]
+    edges = net.step("Concat", [0] * 6, *missing, axis=0)
+    wide = net.step("Pad", "input", edges, mode="edge")
+    first = net.conv(wide, 1, 20, pads=[1] * 4)
+    less = net.conv(first, 20, 20, (2, 2), False, strides=[2, 2])
+
+    def attention(source, shift):
+        """`source` has its planes first."""
+        source = net.step("Transpose", source, perm=[0, 2, 3, 1])
+        tables = [net.random.normal(mean, 0.2, 10) for mean in (1, 0)]
+        made = net.step("LayerNormalization", source, *tables, axis=-1, epsilon=1e-5)
+        made = net.rolled(made, shift, shift) if shift else made
+        made, before, after = net.windows(made, 10, (4, 4))
+        made = net.step("Reshape", net.linear(made, 10, 30), [-1, 16, 3, 2, 5])
+        made = net.step("Transpose", made, perm=[2, 0, 3, 1, 4])
+        queries, keys, values = net.step("Split", made, count=3, axis=0, num_outputs=3)
+        scores = net.step("MatMul", queries, net.step("Transpose", keys, perm=[0, 1, 2, 4, 3]))
+        scores = net.step("Div", scores, 2.0)
+        scores = net.step("Add", scores, net.random.normal(0, 1, (2, 16, 16)))
+        if shift:
+            hidden = net.step("Unsqueeze", net.strangers(source, (4, 4), (shift, shift)), [1])
+            scores = net.step("Where", hidden, -100.0, scores)
+        seen = net.step("MatMul", net.step("Softmax", scores, axis=4), values)
+        seen = net.step("Transpose", seen, perm=[1, 3, 0, 2, 4])
+        seen = net.linear(net.step("Reshape", seen, [-1, 16, 10]), 10, 10)
+        seen = net.whole(seen, before, after)
+        made = net.rolled(seen, -shift, -shift) if shift else seen
+        made = net.step("Gelu", net.step("Add", source, made))
+        return net.step("Transpose", made, perm=[0, 3, 1, 2])
+
+    parts = net.step("Split", less, [10, 10], count=2, axis=1)
+    made = [attention(part, shift) for part, shift in zip(parts, (0, 2))]
+    made = net.step("Add", net.step("Concat", *made, axis=1), less)
+    more = net.conv(made, 20, 20, (2, 2), False, "ConvTranspose", strides=[2, 2])
+    made = net.conv(net.step("Add", more, first), 20, 1, pads=[1] * 4)
+    made = net.step("Add", net.step("Mul", made, 0.1), 0.5)
+    net.step("Pad", made, net.step("Neg", edges), mode="constant")
+    return net
+
+
 # How each is made, what the sides of a picture have to be a multiple of, and what fills one more
 # plane. Or `halfway`, for one that makes a picture halfway between two.
 NETWORKS = {
@@ -389,4 +598,6 @@ NETWORKS = {
     "flow": (flow, 2, None),
     "filled": (filled, 1, 0.25),
     "between": (between, 2, "halfway"),
+    "windows": (windows, 4, None),
+    "blocks": (blocks, 8, None),
 }

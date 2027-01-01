@@ -34,8 +34,9 @@ use crate::weights;
 /// For one that takes several frames or other planes, see [`run`](Self::run).
 ///
 /// It has to take one picture and make one, which is as large or a whole number of times larger.
-/// Networks of convolutions can be used, with the steps that are usual between them. Those with
-/// attention (transformers) cannot yet. An error names the step that is not supported.
+/// Networks of convolutions can be used, with the steps that are usual between them, and those with
+/// attention in windows (Swin), such as SCUNet and SwinIR. An error names the step that is not
+/// supported.
 #[derive(Clone)]
 pub struct NetworkModel {
     program: Program,

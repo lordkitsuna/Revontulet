@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use super::attention::Attention;
+use super::attention::Normalize;
 use super::layer::Bend;
 use super::layer::FOUR;
 use super::layer::Layer;
@@ -73,6 +75,8 @@ pub(crate) enum Operation {
         places: usize,
         warp: Warp,
     },
+    Attend(Attention),
+    Normalize(Normalize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -182,6 +186,13 @@ impl Operation {
                 .collect(),
             Self::Join(sources) => sources.clone(),
             Self::Warp { source, places, .. } => vec![*source, *places],
+            Self::Attend(Attention {
+                queries,
+                keys,
+                values,
+                ..
+            }) => vec![queries.source, keys.source, values.source],
+            Self::Normalize(normalize) => vec![normalize.source],
         }
     }
 }
@@ -195,4 +206,6 @@ pub(crate) struct Program {
     /// The number of the picture that is the result.
     pub result: usize,
     pub numbers: Arc<[f32]>,
+    /// The sides of what it gets have to be multiples of this, even if its operations take others.
+    pub multiple: usize,
 }

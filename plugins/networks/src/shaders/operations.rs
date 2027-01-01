@@ -5,11 +5,13 @@ use revontulet_api::GpuPicture;
 use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
 
+use super::attention::AttentionShaders;
 use super::layers;
 use super::layers::LayerShaders;
 use super::layers::PictureNeeds;
 use super::layers::Pictures;
 use super::mean::Mean;
+use super::normalize::NormalizeShaders;
 use crate::network::Bend;
 use crate::network::Between;
 use crate::network::Combine;
@@ -28,6 +30,8 @@ use crate::network::Warp;
 pub(crate) enum OperationShaders {
     Layer(LayerShaders),
     Mean(Mean),
+    Attention(AttentionShaders),
+    Normalize(NormalizeShaders),
     Simple(Simple),
 }
 
@@ -145,6 +149,12 @@ impl OperationShaders {
         Self::Simple(match &program.operations[number] {
             Operation::Layer(layer) => return Self::Layer(LayerShaders::new(layer)),
             Operation::Mean { .. } => return Self::Mean(Mean::new(made)),
+            Operation::Attend(attention) => {
+                return Self::Attention(AttentionShaders::new(attention, &program.forms));
+            }
+            Operation::Normalize(normalize) => {
+                return Self::Normalize(NormalizeShaders::new(normalize, made));
+            }
             Operation::Bend { source, bend } => {
                 maker.source("source", *source);
                 if let Bend::Slopes(start) = bend {
@@ -225,6 +235,14 @@ impl OperationShaders {
                 };
                 shaders.run(work, layer, &pictures);
             }
+            (Self::Attention(shaders), Operation::Attend(attention)) => {
+                let pictures = (made, sizes[number + 1]);
+                shaders.run(work, attention, [weights, target], pictures);
+            }
+            (Self::Normalize(shaders), Operation::Normalize(normalize)) => {
+                let source = (&made[normalize.source], sizes[number + 1]);
+                shaders.run(work, normalize, [weights, target], source);
+            }
             (Self::Simple(simple), _) => {
                 let sources: Vec<_> = simple.sources.iter().map(|&read| &made[read]).collect();
                 work.run(simple.pass(target, weights, &sources));
@@ -258,9 +276,11 @@ pub(crate) fn needs(program: &Program, sizes: &[[usize; 2]]) -> PictureNeeds {
         needs = needs.max(PictureNeeds::new(*size, form.fours()));
     }
     for (number, operation) in program.operations.iter().enumerate() {
-        if let Operation::Layer(layer) = operation {
-            needs = needs.max(LayerShaders::needs(layer, sizes[number + 1]));
-        }
+        needs = needs.max(match operation {
+            Operation::Layer(layer) => LayerShaders::needs(layer, sizes[number + 1]),
+            Operation::Attend(attention) => AttentionShaders::needs(attention, sizes[number + 1]),
+            _ => PictureNeeds::default(),
+        });
     }
     needs
 }

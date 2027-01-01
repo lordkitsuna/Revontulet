@@ -201,6 +201,10 @@ impl Program {
                 let channels = form.channels;
                 fill(&|plane, x, y| rearranged(source, *rearrange, channels, [plane, x, y]));
             }
+            Operation::Attend(attention) => return attention.run(&self.numbers, picture),
+            Operation::Normalize(normalize) => {
+                return normalize.run(&self.numbers, picture(normalize.source), form.planes());
+            }
             Operation::Warp {
                 source,
                 places,

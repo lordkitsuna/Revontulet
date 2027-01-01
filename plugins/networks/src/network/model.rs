@@ -3,6 +3,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::attention::Attention;
+use super::attention::Normalize;
+use super::attention::Part;
 use super::builder;
 use super::builder::Reason;
 use super::layer::Bend;
@@ -21,9 +24,11 @@ use super::operation::Rearrange;
 use super::operation::Resize;
 use super::operation::Sign;
 use super::operation::Warp;
+use super::reduce;
 use super::window::Window;
 use crate::weights::onnx::Graph;
 use crate::weights::onnx::GraphStep;
+use crate::weights::onnx::Input;
 use crate::weights::onnx::Numbers;
 use crate::weights::onnx::Setting;
 use crate::weights::onnx::Table;
@@ -42,6 +47,10 @@ const MOST_WINDOW: usize = 64;
 
 /// More pictures than a shader can read, less those for the weights.
 const MOST_JOINED: usize = 12;
+
+/// Steps that no file has: those of networks with attention become these.
+pub(super) const ATTENTION: &str = "WindowAttention";
+pub(super) const NORMALIZE: &str = "NormalizePlanes";
 
 /// What a name in the file stands for.
 #[derive(Clone, Debug)]
@@ -71,11 +80,25 @@ struct Compiler<'graph> {
 }
 
 pub(crate) fn compile(graph: &Graph) -> Result<Program, Reason> {
+    if !reduce::is_needed(graph) {
+        return compile_steps(graph, 1);
+    }
+    let reduced = reduce::reduced(graph)?;
+    compile_steps(&reduced.graph, reduced.step)
+}
+
+/// What an error says that is about a step.
+pub(super) fn unusable(step: &GraphStep, reason: &str) -> Reason {
+    format!("its step {} cannot be used: {reason}", step.kind)
+}
+
+/// `multiple` is what the sides of a frame have to be a multiple of, as far as the file says it.
+fn compile_steps(graph: &Graph, multiple: usize) -> Result<Program, Reason> {
     let mut compiler = Compiler::new(graph)?;
     for step in &graph.steps {
         compiler
             .step(step)
-            .map_err(|reason| format!("its step {} cannot be used: {reason}", step.kind))?;
+            .map_err(|reason| unusable(step, &reason))?;
     }
     let [result] = graph.outputs.as_slice() else {
         return Err(format!(
@@ -90,6 +113,7 @@ pub(crate) fn compile(graph: &Graph) -> Result<Program, Reason> {
     Ok(Program {
         result: result.number,
         numbers: compiler.numbers.into(),
+        multiple,
         ..compiler.program
     })
 }
@@ -100,22 +124,7 @@ impl<'graph> Compiler<'graph> {
         for (name, table) in &graph.tables {
             known.insert(name.as_str(), Known::Table(Arc::clone(table)));
         }
-        // Older files list the tables among the inputs too.
-        let is_input = |name: &str| !graph.tables.contains_key(name);
-        let inputs: Vec<_> = graph
-            .inputs
-            .iter()
-            .filter(|input| is_input(&input.name))
-            .collect();
-        let [input] = inputs.as_slice() else {
-            return Err(format!("it takes {} inputs, and not one", inputs.len()));
-        };
-        let channels = match input.sides.as_slice() {
-            [_, Some(channels), _, _] => *channels,
-            [_, None, _, _] => first_planes(graph, &input.name)
-                .ok_or("it does not say how many planes it takes")?,
-            _ => return Err("it does not take pictures".to_owned()),
-        };
+        let (input, channels) = input_of(graph)?;
         let form = Form {
             batches: 1,
             channels,
@@ -141,6 +150,7 @@ impl<'graph> Compiler<'graph> {
                 forms: vec![form],
                 result: 0,
                 numbers: Vec::new().into(),
+                multiple: 1,
             },
             // Nothing may be empty, not even the weights of a network without any.
             numbers: vec![0.0; FOUR],
@@ -258,6 +268,7 @@ impl<'graph> Compiler<'graph> {
                 let slopes = self.per_plane(step, 1, self.plain(step, 0)?.form)?;
                 self.bend(step, slopes.map_or_else(Bend::Leaking, Bend::Slopes))?
             }
+            "Gelu" => self.bend(step, Bend::Bulged)?,
             "Clip" => self.clip(step)?,
             "Add" => self.combine(step, Sign::Plus)?,
             "Sub" => self.combine(step, Sign::Minus)?,
@@ -282,6 +293,8 @@ impl<'graph> Compiler<'graph> {
             "Resize" | "Upsample" => self.resize(step)?,
             "DepthToSpace" | "SpaceToDepth" => self.rearrange(step)?,
             "GridSample" => self.warp(step)?,
+            ATTENTION => self.attend(step)?,
+            NORMALIZE => self.normalize(step)?,
             "Reshape" => self.reshape(step)?,
             "Transpose" => self.turn(step)?,
             _ => return Err("it is not supported".to_owned()),
@@ -303,9 +316,6 @@ impl<'graph> Compiler<'graph> {
         if whole(step, "group", 1)? != 1 {
             return Err("its planes are in groups".to_owned());
         }
-        if wholes(step, "dilations")?.is_some_and(|wide| wide.iter().any(|&side| side != 1)) {
-            return Err("its window has gaps".to_owned());
-        }
         let (shape, numbers) = self.floats(step, 1)?;
         let &[first, second, rows, columns] = shape else {
             return Err(format!("its weights have the sides {shape:?}"));
@@ -326,43 +336,7 @@ impl<'graph> Compiler<'graph> {
             channels: made,
         };
         check_form(form)?;
-        let mut window = Window {
-            sides: [columns, rows],
-            stride: pair(wholes(step, "strides")?, [1, 1])?,
-            before: [0; 2],
-            behind: [0; 2],
-        };
-        if [columns, rows]
-            .iter()
-            .any(|&side| !(1..=MOST_WINDOW).contains(&side))
-        {
-            return Err(format!("its window has the sides {columns}x{rows}"));
-        }
-        if let Some(Setting::Text(how)) = step.settings.get("auto_pad")
-            && how != "NOTSET"
-            && how != "VALID"
-        {
-            return Err("its margins follow from the size".to_owned());
-        }
-        if let Some(pads) = wholes(step, "pads")? {
-            let &[top, left, bottom, right] = pads else {
-                return Err("it has other margins than four".to_owned());
-            };
-            window.before = [margin(left)?, margin(top)?];
-            window.behind = [margin(right)?, margin(bottom)?];
-        }
-        if is_spread {
-            if step.settings.contains_key("output_shape") {
-                return Err("it states a size".to_owned());
-            }
-            // Rows and columns that no margin takes away.
-            let more = pair(wholes(step, "output_padding")?, [0, 0])?;
-            for (behind, more) in window.behind.iter_mut().zip(more) {
-                *behind = behind
-                    .checked_sub(more)
-                    .ok_or("it makes more than it covers")?;
-            }
-        }
+        let window = window(step, [columns, rows])?;
         let kind = if is_spread {
             Kind::Spread(window)
         } else {
@@ -580,6 +554,8 @@ impl<'graph> Compiler<'graph> {
                     layer.source
                 }
                 Operation::Bend { source, .. } | Operation::Take { source, .. } => *source,
+                Operation::Attend(attention) => attention.values.source,
+                Operation::Normalize(normalize) => normalize.source,
                 _ => return false,
             };
         }
@@ -902,6 +878,106 @@ impl<'graph> Compiler<'graph> {
         self.add(operation, source.form)
     }
 
+    fn attend(&mut self, step: &GraphStep) -> Result<Picture, Reason> {
+        fn list<const COUNT: usize>(
+            step: &GraphStep,
+            name: &str,
+        ) -> Result<[usize; COUNT], Reason> {
+            let numbers = wholes(step, name)?.unwrap_or_default().iter();
+            let numbers: Result<Vec<_>, _> = numbers.map(|&one| usize::try_from(one)).collect();
+            let numbers = numbers.ok().and_then(|numbers| numbers.try_into().ok());
+            numbers.ok_or_else(|| format!("its setting {name} is wrong"))
+        }
+        let pictures = [
+            self.plain(step, 0)?,
+            self.plain(step, 1)?,
+            self.plain(step, 2)?,
+        ];
+        let first: [usize; 3] = list(step, "first")?;
+        let part = |place: usize| Part {
+            source: pictures[place].number,
+            first: first[place],
+        };
+        let [heads, depth, value_depth] = list(step, "depths")?;
+        let attention = Attention {
+            queries: part(0),
+            keys: part(1),
+            values: part(2),
+            heads,
+            depth,
+            value_depth,
+            window: list(step, "window")?,
+            shift: list(step, "shift")?,
+            scale: number(step, "scale", 1.0)?,
+            added: None,
+        };
+        if !attention.is_sound() {
+            return Err("its windows are too large, or of no size".to_owned());
+        }
+        for (place, depth) in [depth, depth, value_depth].into_iter().enumerate() {
+            let end = heads
+                .checked_mul(depth)
+                .and_then(|planes| planes.checked_add(first[place]));
+            let form = pictures[place].form;
+            if form.batches != 1 || end.is_none_or(|end| end > form.channels) {
+                return Err("it takes more planes than there are".to_owned());
+            }
+        }
+        let form = Form {
+            batches: 1,
+            channels: heads * value_depth,
+        };
+        let samples = attention.samples();
+        check_form(Form {
+            batches: heads,
+            channels: samples,
+        })?;
+        let added = if has(step, 3) {
+            let (shape, numbers) = self.floats(step, 3)?;
+            if shape != [heads, samples, samples] {
+                return Err(format!("the table for its scores has the sides {shape:?}"));
+            }
+            // The numbers for each sample begin with a new four.
+            let mut padded = Vec::new();
+            for row in numbers.chunks_exact(samples) {
+                padded.extend_from_slice(row);
+                padded.resize(padded.len().next_multiple_of(FOUR), 0.0);
+            }
+            Some(self.store(&padded)?)
+        } else {
+            None
+        };
+        self.add(Operation::Attend(Attention { added, ..attention }), form)
+    }
+
+    fn normalize(&mut self, step: &GraphStep) -> Result<Picture, Reason> {
+        let source = self.plain(step, 0)?;
+        let least = number(step, "epsilon", 1e-5)?;
+        if source.form.batches != 1 || least <= 0.0 {
+            return Err("it is not for one picture".to_owned());
+        }
+        let mut stored = [None; 2];
+        for (place, stored) in stored.iter_mut().enumerate() {
+            if !has(step, place + 1) {
+                continue;
+            }
+            let (shape, numbers) = self.floats(step, place + 1)?;
+            if shape != [source.form.channels] {
+                return Err(format!("a table of it has the sides {shape:?}"));
+            }
+            let numbers = numbers.to_vec();
+            *stored = Some(self.store(&numbers)?);
+        }
+        let [factors, biases] = stored;
+        let normalize = Normalize {
+            source: source.number,
+            factors: factors.ok_or("it has no factors")?,
+            biases,
+            least,
+        };
+        self.add(Operation::Normalize(normalize), source.form)
+    }
+
     /// Only for other batches: the planes lie as before then.
     fn reshape(&mut self, step: &GraphStep) -> Result<Picture, Reason> {
         let source = self.plain(step, 0)?;
@@ -958,6 +1034,28 @@ fn check_form(form: Form) -> Result<(), Reason> {
     }
 }
 
+/// The picture that a network takes, and how many planes that has.
+pub(super) fn input_of(graph: &Graph) -> Result<(&Input, usize), Reason> {
+    // Older files list the tables among the inputs too.
+    let is_input = |name: &str| !graph.tables.contains_key(name);
+    let inputs: Vec<_> = graph
+        .inputs
+        .iter()
+        .filter(|input| is_input(&input.name))
+        .collect();
+    let [input] = inputs.as_slice() else {
+        return Err(format!("it takes {} inputs, and not one", inputs.len()));
+    };
+    let channels = match input.sides.as_slice() {
+        [_, Some(channels), _, _] => *channels,
+        [_, None, _, _] => {
+            first_planes(graph, &input.name).ok_or("it does not say how many planes it takes")?
+        }
+        _ => return Err("it does not take pictures".to_owned()),
+    };
+    Ok((input, channels))
+}
+
 /// The planes that the first layer takes which reads `name`.
 fn first_planes(graph: &Graph, name: &str) -> Option<usize> {
     let step = graph.steps.iter().find(|step| {
@@ -980,11 +1078,56 @@ fn wider(left: Form, right: Form) -> Result<Form, Reason> {
     }
 }
 
-fn has(step: &GraphStep, place: usize) -> bool {
+/// How the window of a layer moves, whose sides across and down are these.
+pub(super) fn window(step: &GraphStep, [columns, rows]: [usize; 2]) -> Result<Window, Reason> {
+    if wholes(step, "dilations")?.is_some_and(|wide| wide.iter().any(|&side| side != 1)) {
+        return Err("its window has gaps".to_owned());
+    }
+    let mut window = Window {
+        sides: [columns, rows],
+        stride: pair(wholes(step, "strides")?, [1, 1])?,
+        before: [0; 2],
+        behind: [0; 2],
+    };
+    if [columns, rows]
+        .iter()
+        .any(|&side| !(1..=MOST_WINDOW).contains(&side))
+    {
+        return Err(format!("its window has the sides {columns}x{rows}"));
+    }
+    if let Some(Setting::Text(how)) = step.settings.get("auto_pad")
+        && how != "NOTSET"
+        && how != "VALID"
+    {
+        return Err("its margins follow from the size".to_owned());
+    }
+    if let Some(pads) = wholes(step, "pads")? {
+        let &[top, left, bottom, right] = pads else {
+            return Err("it has other margins than four".to_owned());
+        };
+        window.before = [margin(left)?, margin(top)?];
+        window.behind = [margin(right)?, margin(bottom)?];
+    }
+    if step.kind == "ConvTranspose" {
+        if step.settings.contains_key("output_shape") {
+            return Err("it states a size".to_owned());
+        }
+        // Rows and columns that no margin takes away.
+        let more = pair(wholes(step, "output_padding")?, [0, 0])?;
+        for (behind, more) in window.behind.iter_mut().zip(more) {
+            *behind = behind
+                .checked_sub(more)
+                .ok_or("it makes more than it covers")?;
+        }
+    }
+    Ok(window)
+}
+
+pub(super) fn has(step: &GraphStep, place: usize) -> bool {
     step.inputs.get(place).is_some_and(|name| !name.is_empty())
 }
 
-fn input(step: &GraphStep, place: usize) -> Result<&str, Reason> {
+pub(super) fn input(step: &GraphStep, place: usize) -> Result<&str, Reason> {
     let name = step.inputs.get(place).filter(|name| !name.is_empty());
     name.map(String::as_str)
         .ok_or_else(|| "it reads too little".to_owned())
@@ -1023,7 +1166,7 @@ fn pair(numbers: Option<&[i64]>, usual: [usize; 2]) -> Result<[usize; 2], Reason
     Ok(pair)
 }
 
-fn number(step: &GraphStep, name: &str, usual: f32) -> Result<f32, Reason> {
+pub(super) fn number(step: &GraphStep, name: &str, usual: f32) -> Result<f32, Reason> {
     match step.settings.get(name) {
         None => Ok(usual),
         Some(Setting::Number(number)) if number.is_finite() => Ok(*number),
@@ -1031,7 +1174,7 @@ fn number(step: &GraphStep, name: &str, usual: f32) -> Result<f32, Reason> {
     }
 }
 
-fn whole(step: &GraphStep, name: &str, usual: i64) -> Result<i64, Reason> {
+pub(super) fn whole(step: &GraphStep, name: &str, usual: i64) -> Result<i64, Reason> {
     match step.settings.get(name) {
         None => Ok(usual),
         Some(Setting::Whole(number)) => Ok(*number),
@@ -1039,7 +1182,10 @@ fn whole(step: &GraphStep, name: &str, usual: i64) -> Result<i64, Reason> {
     }
 }
 
-fn wholes<'step>(step: &'step GraphStep, name: &str) -> Result<Option<&'step [i64]>, Reason> {
+pub(super) fn wholes<'step>(
+    step: &'step GraphStep,
+    name: &str,
+) -> Result<Option<&'step [i64]>, Reason> {
     match step.settings.get(name) {
         None => Ok(None),
         Some(Setting::Wholes(numbers)) => Ok(Some(numbers)),
@@ -1047,7 +1193,7 @@ fn wholes<'step>(step: &'step GraphStep, name: &str) -> Result<Option<&'step [i6
     }
 }
 
-fn choice<'step>(
+pub(super) fn choice<'step>(
     step: &'step GraphStep,
     name: &str,
     usual: &'static str,
@@ -1059,7 +1205,7 @@ fn choice<'step>(
     }
 }
 
-fn constant(step: &GraphStep) -> Result<Table, Reason> {
+pub(super) fn constant(step: &GraphStep) -> Result<Table, Reason> {
     let single = |numbers| Table {
         shape: Vec::new(),
         numbers,
@@ -1088,6 +1234,8 @@ mod tests {
     const COMPACT: &[u8] = include_bytes!("../../tests/data/steps_compact.onnx");
     const FLOW: &[u8] = include_bytes!("../../tests/data/steps_flow.onnx");
     const BETWEEN: &[u8] = include_bytes!("../../tests/data/steps_between.onnx");
+    const WINDOWS: &[u8] = include_bytes!("../../tests/data/steps_windows.onnx");
+    const BLOCKS: &[u8] = include_bytes!("../../tests/data/steps_blocks.onnx");
 
     fn graph(file: &[u8]) -> Graph {
         onnx::graph(file).expect("a good file")
@@ -1153,10 +1301,8 @@ mod tests {
             |kind: &str, name: &str, value| reason(UNET, |graph| set(graph, kind, name, value));
         for (found, part) in [
             (
-                reason(UNET, |graph| {
-                    step(graph, "Relu").kind = "Softmax".to_owned()
-                }),
-                "its step Softmax cannot be used: it is not supported",
+                reason(UNET, |graph| step(graph, "Relu").kind = "Tanh".to_owned()),
+                "its step Tanh cannot be used: it is not supported",
             ),
             (reason_of("Conv", "group", Setting::Whole(3)), "in groups"),
             (
@@ -1199,6 +1345,107 @@ mod tests {
             ),
         ] {
             assert!(found.contains(part), "{found}");
+        }
+    }
+
+    #[test]
+    fn attention_becomes_few_operations() {
+        for (file, step, windows) in [(WINDOWS, 4, [[4, 4], [4, 2]]), (BLOCKS, 8, [[4, 4]; 2])] {
+            let graph = graph(file);
+            let program = compile(&graph).expect("it can be used");
+            assert_eq!(program.fit().map(|fit| fit.step), Ok(step));
+            let count = program.operations.len();
+            assert!(count * 5 < graph.steps.len(), "{count}: {program:?}");
+            let attended: Vec<&Attention> = program
+                .operations
+                .iter()
+                .filter_map(|operation| match operation {
+                    Operation::Attend(attention) => Some(attention),
+                    _ => None,
+                })
+                .collect();
+            let found: Vec<_> = attended.iter().map(|one| one.window).collect();
+            assert_eq!(found, windows, "the windows are not square");
+            let shifts: Vec<_> = attended.iter().map(|one| one.shift).collect();
+            assert_eq!(shifts[0], [0, 0], "only the second is shifted");
+            assert!(shifts[1].iter().all(|&shift| shift > 0), "{shifts:?}");
+        }
+    }
+
+    #[test]
+    fn unknown_kinds_of_attention_are_refused() {
+        let other = |kind: &str| {
+            let kind = kind.to_owned();
+            move |graph: &mut Graph| step(graph, &kind).kind = "Identity".to_owned()
+        };
+        for (found, part) in [
+            // What is hidden is not what comes from the other side.
+            (reason(BLOCKS, other("Not")), "leave out other samples"),
+            (reason(BLOCKS, other("Softmax")), "MatMul cannot be used"),
+            (
+                reason(BLOCKS, |graph| {
+                    set(graph, "Softmax", "axis", Setting::Whole(3))
+                }),
+                "not of a window",
+            ),
+            (
+                reason(BLOCKS, |graph| {
+                    set(graph, "LayerNormalization", "axis", Setting::Whole(1));
+                }),
+                "planes of each sample",
+            ),
+            // One table that many steps read.
+            (
+                reason(BLOCKS, |graph| {
+                    let large = Table {
+                        shape: vec![10, 1 << 16],
+                        numbers: Numbers::Floats(vec![0.0; 10 << 16]),
+                    };
+                    graph.tables.insert("large".to_owned(), Arc::new(large));
+                    let of = step(graph, "MatMul").inputs[0].clone();
+                    let more = (0..200).map(|number| GraphStep {
+                        kind: "MatMul".to_owned(),
+                        inputs: vec![of.clone(), "large".to_owned()],
+                        outputs: vec![format!("more_{number}")],
+                        ..GraphStep::default()
+                    });
+                    let first = graph.steps.iter().position(|step| step.kind == "MatMul");
+                    let first = first.expect("it has one");
+                    graph.steps.splice(first..first, more);
+                }),
+                "too many numbers",
+            ),
+            (
+                reason(BLOCKS, |graph| {
+                    let text = Setting::Text("tanh".to_owned());
+                    set(graph, "Gelu", "approximate", text);
+                }),
+                "another one",
+            ),
+            (
+                reason(WINDOWS, |graph| {
+                    step(graph, "Erf").inputs[0] = "input".to_owned();
+                }),
+                "only supported as a part of GELU",
+            ),
+        ] {
+            assert!(found.contains(part), "{found}");
+        }
+    }
+
+    /// The steps of networks with attention are followed, so a damaged number can lead anywhere.
+    #[test]
+    fn damaged_networks_with_attention_do_no_harm() {
+        for file in [WINDOWS, BLOCKS] {
+            let mut damaged = file.to_vec();
+            // The steps are first, and then the tables, of which the last ones are small.
+            for at in (0..file.len()).step_by(997) {
+                damaged[at] ^= 0x41;
+                if let Ok(graph) = onnx::graph(&damaged) {
+                    drop(compile(&graph).and_then(|program| program.fit()));
+                }
+                damaged[at] = file[at];
+            }
         }
     }
 
