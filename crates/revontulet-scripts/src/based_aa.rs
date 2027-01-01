@@ -8,7 +8,6 @@ use revontulet_doubling::DirectionCheck;
 use revontulet_doubling::DoublingExt;
 use revontulet_doubling::Eedi3Settings;
 use revontulet_doubling::EnlargeSettings;
-use revontulet_doubling::Enlarger;
 use revontulet_doubling::Field;
 use revontulet_doubling::Rows;
 use revontulet_filters::Blur;
@@ -21,6 +20,7 @@ use revontulet_filters::Turn;
 use revontulet_smooth::SmoothExt;
 
 use crate::dehalo;
+use crate::doubler::Doubler;
 
 const NAME: &str = "based_aa";
 
@@ -31,8 +31,9 @@ pub struct BasedAaSettings {
     /// How much larger to work, from 1 to 4: `rfactor` of the original. More keeps more detail
     /// and takes longer. 2 by default. Above 2 the picture is first made 4 times as wide and high.
     pub enlargement: f32,
-    /// What enlarges the picture. By default `nnedi3` with its default settings.
-    pub enlarger: Enlarger,
+    /// What enlarges the picture. By default `nnedi3` with its default settings. The original takes
+    /// [`Doubler::ArtCnn`] with the weights `R8F64`, for which the clip has to be in floats.
+    pub doubler: Doubler,
     /// How `eedi3` finds edges. Its `rows` and `guide` are ignored. The defaults are those of the
     /// original.
     pub directions: Eedi3Settings,
@@ -57,7 +58,7 @@ impl Default for BasedAaSettings {
         directions.check = Some(check);
         Self {
             enlargement: 2.0,
-            enlarger: EnlargeSettings::default().method,
+            doubler: Doubler::AlongEdges(EnlargeSettings::default().method),
             directions,
             edge_strength: Some(60.0),
             scaling: 0.0,
@@ -74,6 +75,11 @@ impl BasedAaSettings {
             dehalo::check(NAME, "edge_strength", strength, [0.0, 255.0])?;
         }
         Ok(())
+    }
+
+    /// How much larger the doubler makes the picture first.
+    fn times(&self) -> usize {
+        if self.enlargement > 2.0 { 4 } else { 2 }
     }
 
     /// The even number that is nearest to the size to work at, as `eedi3` needs it.
@@ -124,10 +130,9 @@ fn smoothed(brightness: Clip, settings: &BasedAaSettings) -> Result<Clip> {
             reason: format!("it is {width}x{height}, but with an enlargement of 1 must be even"),
         });
     }
-    let mut enlarge = EnlargeSettings::default();
-    enlarge.times = if settings.enlargement > 2.0 { 4 } else { 2 };
-    enlarge.method = settings.enlarger.clone();
-    let mut large = brightness.clone().enlarge(&enlarge)?;
+    let mut large = settings
+        .doubler
+        .enlarged(brightness.clone(), settings.times())?;
     if size != [large.info().width, large.info().height] {
         large = large.resize(size[0], size[1], SHARP)?;
     }
@@ -193,6 +198,17 @@ mod tests {
                 ..BasedAaSettings::default()
             };
             assert_eq!(settings.enlarged(size), enlarged, "{enlargement} {size}");
+        }
+    }
+
+    #[test]
+    fn the_picture_is_first_made_larger_than_needed() {
+        for (enlargement, times) in [(1.1, 2), (2.0, 2), (2.1, 4), (4.0, 4)] {
+            let settings = BasedAaSettings {
+                enlargement,
+                ..BasedAaSettings::default()
+            };
+            assert_eq!(settings.times(), times, "{enlargement}");
         }
     }
 }

@@ -25,11 +25,39 @@ use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::ResizeKernel;
 
+use crate::doubler::Doubler;
+
 /// Soft, and without any ringing.
 const HERMITE: ResizeKernel = ResizeKernel::Bicubic { b: 0.0, c: 0.0 };
 
 /// White, as formulas see it.
 const WHITE: f32 = 255.0;
+
+/// For [`good_resize`](crate::ScriptsExt::good_resize).
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct GoodResizeSettings {
+    /// The transfer function of the result. Take that of the frames, or the clip is converted.
+    pub transfer: TransferFunction,
+    /// The range of the result, which also is best that of the frames. Floats have none: use
+    /// `Unspecified`.
+    pub range: ColourRange,
+    /// What enlarges the brightness before the last step. By default `nnedi3` with its strongest
+    /// settings. [`Doubler::ArtCnn`] comes closer to the original, but does not take RGB.
+    pub doubler: Doubler,
+}
+
+impl GoodResizeSettings {
+    /// The defaults, for a result with this transfer function and range.
+    #[must_use]
+    pub fn new(transfer: TransferFunction, range: ColourRange) -> Self {
+        Self {
+            transfer,
+            range,
+            doubler: Doubler::AlongEdges(Enlarger::Nnedi3(strong_network())),
+        }
+    }
+}
 
 /// For [`in_linear_light`](crate::ScriptsExt::in_linear_light).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -185,12 +213,11 @@ pub(crate) fn good_resize(
     clip: Clip,
     width: usize,
     height: usize,
-    transfer: TransferFunction,
-    range: ColourRange,
+    settings: &GoodResizeSettings,
 ) -> Result<Clip> {
     let sample = clip.info().sample;
     let mut colour = ColourDescription::default();
-    (colour.transfer, colour.range) = (transfer, range);
+    (colour.transfer, colour.range) = (settings.transfer, settings.range);
     check_colour("good_resize", sample, PlaneLayout::Grey, colour)?;
     // Brightness and colours take different ways, so both have to be stored alike before. This
     // changes nothing if they are.
@@ -200,21 +227,8 @@ pub(crate) fn good_resize(
     let has_colours = !matches!(clip.info().layout, PlaneLayout::Grey | PlaneLayout::Rgb);
     // Fails for sizes that cannot be made, so it comes first.
     let plain = clip.clone().resize(width, height, ResizeKernel::Spline36)?;
-    let mut detail = if has_colours { clip.plane(0)? } else { clip };
-    let info = detail.info();
-    let sides = [
-        (Sides::Width, width.div_ceil(info.width)),
-        (Sides::Height, height.div_ceil(info.height)),
-    ];
-    for (sides, growth) in sides.into_iter().filter(|&(_, growth)| growth > 1) {
-        let mut exact = Conversion::default();
-        exact.sample = Some(SampleFormat::F32);
-        let mut enlarge = EnlargeSettings::default();
-        enlarge.times = growth.next_power_of_two().min(8);
-        enlarge.sides = sides;
-        enlarge.method = Enlarger::Nnedi3(strong_network());
-        detail = detail.convert(&exact)?.enlarge(&enlarge)?;
-    }
+    let brightness = if has_colours { clip.plane(0)? } else { clip };
+    let detail = enlarged(brightness, [width, height], settings)?;
     let settings = LinearLightSettings {
         sigmoid: Some(Sigmoid::default()),
     };
@@ -224,6 +238,53 @@ pub(crate) fn good_resize(
         plain.calculate([detail], &PlaneFormulas::first(Formula::clip(1)))
     } else {
         Ok(detail)
+    }
+}
+
+/// Makes a side that has to grow as long as needed, or longer, by doubling.
+fn enlarged(
+    clip: Clip,
+    [width, height]: [usize; 2],
+    settings: &GoodResizeSettings,
+) -> Result<Clip> {
+    let GoodResizeSettings {
+        transfer, doubler, ..
+    } = settings;
+    let info = clip.info();
+    let [wider, higher] = [width.div_ceil(info.width), height.div_ceil(info.height)];
+    let times = |growth: usize| growth.next_power_of_two().min(8);
+    if wider.max(higher) < 2 {
+        return Ok(clip);
+    }
+    let mut exact = Conversion::default();
+    exact.sample = Some(SampleFormat::F32);
+    let clip = clip.convert(&exact)?;
+    match doubler {
+        Doubler::AlongEdges(method) => {
+            let mut clip = clip;
+            for (sides, growth) in [(Sides::Width, wider), (Sides::Height, higher)] {
+                if growth > 1 {
+                    let mut enlarge = EnlargeSettings::default();
+                    enlarge.times = times(growth);
+                    enlarge.sides = sides;
+                    enlarge.method = method.clone();
+                    clip = clip.enlarge(&enlarge)?;
+                }
+            }
+            Ok(clip)
+        }
+        // It always doubles both.
+        Doubler::ArtCnn(_) => {
+            if *transfer == TransferFunction::Linear {
+                return Err(Error::InvalidArgument {
+                    filter: "good_resize",
+                    argument: "transfer",
+                    reason: "it is linear, but ArtCNN was trained with the curves of video"
+                        .to_owned(),
+                });
+            }
+            doubler.enlarged(clip, times(wider.max(higher)))
+        }
     }
 }
 

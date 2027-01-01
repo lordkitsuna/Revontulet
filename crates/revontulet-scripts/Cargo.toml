@@ -21,10 +21,10 @@ revontulet-filters.workspace = true
 revontulet-frequency.workspace = true
 revontulet-grain.workspace = true
 revontulet-motion.workspace = true
+revontulet-networks.workspace = true
 revontulet-nl-means.workspace = true
 revontulet-sharpen.workspace = true
 revontulet-smooth.workspace = true
 
 [dev-dependencies]
-revontulet-networks.workspace = true
 revontulet-testkit.workspace = true

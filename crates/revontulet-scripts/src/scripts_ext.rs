@@ -4,10 +4,8 @@ use std::ops::Range;
 
 use revontulet_api::Clip;
 use revontulet_api::ColourDescription;
-use revontulet_api::ColourRange;
 use revontulet_api::FieldOrder;
 use revontulet_api::Result;
-use revontulet_api::TransferFunction;
 use revontulet_motion::Motion;
 
 use crate::BasedAaSettings;
@@ -29,6 +27,7 @@ use crate::FieldLeftoversSettings;
 use crate::FineDehalo2Settings;
 use crate::FineDehaloSettings;
 use crate::FineSharpSettings;
+use crate::GoodResizeSettings;
 use crate::GuidedFilterSettings;
 use crate::LinearLightSettings;
 use crate::OverlaySettings;
@@ -114,7 +113,11 @@ pub trait ScriptsExt: Sized {
     ///
     /// # Errors
     /// The same as for [`dehalo_alpha`](Self::dehalo_alpha). With an `enlargement` of 1 also if
-    /// the width or height is odd.
+    /// the width or height is odd. With [`Doubler::ArtCnn`] and a larger one also as for
+    /// [`artcnn`](revontulet_networks::NetworksExt::artcnn), such as for clips that are not in
+    /// floats.
+    ///
+    /// [`Doubler::ArtCnn`]: crate::Doubler::ArtCnn
     fn based_aa(self, settings: &BasedAaSettings) -> Result<Clip>;
 
     /// Turns the fields of interlaced video into full frames, one for each field, and removes the
@@ -646,19 +649,20 @@ pub trait ScriptsExt: Sized {
     /// soft kernel along bent light for the brightness, or all of RGB, and Spline36 for the
     /// colours. Brightness below black and above white is cut off.
     ///
-    /// The result is stored with this transfer function and range. Take those that the frames
-    /// have, or the clip is converted. Floats have no range: use `Unspecified`.
+    /// With the network ArtCNN in place of `nnedi3`, both sides are doubled if one gets longer.
     ///
     /// # Errors
-    /// If the size cannot be made, or `transfer` is not specified, or `range` for whole numbers.
+    /// If the size cannot be made, or the settings have no transfer function, or no range for whole
+    /// numbers. If a side has to grow with ArtCNN, also if the clip is RGB, if `transfer` is linear,
+    /// if the weights are not those of such a network, or if the doubled frames are too large.
+    ///
     /// When rendering, if frames do not state their transfer function or range, are in HDR, or are
     /// interlaced and rows would be mixed.
     fn good_resize(
         self,
         width: usize,
         height: usize,
-        transfer: TransferFunction,
-        range: ColourRange,
+        settings: &GoodResizeSettings,
     ) -> Result<Clip>;
 
     /// Removes the second ring of halos, which is dark around dark lines and bright around bright
@@ -875,10 +879,9 @@ impl ScriptsExt for Clip {
         self,
         width: usize,
         height: usize,
-        transfer: TransferFunction,
-        range: ColourRange,
+        settings: &GoodResizeSettings,
     ) -> Result<Clip> {
-        linear_light::good_resize(self, width, height, transfer, range)
+        linear_light::good_resize(self, width, height, settings)
     }
 
     fn fine_dehalo2(self, settings: &FineDehalo2Settings) -> Result<Clip> {

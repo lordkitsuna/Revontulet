@@ -18,12 +18,17 @@ use revontulet_doubling::Enlarger;
 use revontulet_doubling::Neurons;
 use revontulet_doubling::Nnedi3Settings;
 use revontulet_doubling::Prescreen;
+use revontulet_doubling::SangnomSettings;
 use revontulet_doubling::Sides;
 use revontulet_doubling::Window;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::ResizeKernel;
+use revontulet_networks::NetworksExt;
+use revontulet_networks::Weights;
+use revontulet_scripts::Doubler;
+use revontulet_scripts::GoodResizeSettings;
 use revontulet_scripts::LinearLightSettings;
 use revontulet_scripts::ScriptsExt;
 use revontulet_scripts::Sigmoid;
@@ -71,7 +76,11 @@ fn with_sigmoid() -> LinearLightSettings {
 }
 
 fn resized(clip: Clip, width: usize, height: usize) -> Clip {
-    let made = clip.good_resize(width, height, TransferFunction::Bt709, ColourRange::Full);
+    let made = clip.good_resize(
+        width,
+        height,
+        &GoodResizeSettings::new(TransferFunction::Bt709, ColourRange::Full),
+    );
     made.expect("valid")
 }
 
@@ -260,7 +269,11 @@ fn the_range_and_what_frames_state_fit_the_samples() {
                 let mut limited = ColourDescription::default();
                 limited.range = ColourRange::Limited;
                 let clip = clip.set_colour(limited);
-                let made = clip.good_resize(width, 40, TransferFunction::Bt709, range);
+                let made = clip.good_resize(
+                    width,
+                    40,
+                    &GoodResizeSettings::new(TransferFunction::Bt709, range),
+                );
                 let made = made.expect("valid");
                 let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
                 let mut stated = colour();
@@ -354,6 +367,29 @@ fn what_a_filter_adds_beyond_white_is_cut_off() {
     }
 }
 
+fn check_same(made: &Clip, expected: &Clip) {
+    let [made, expected] = [made, expected].map(floats);
+    for (n, (made, expected)) in made.iter().zip(&expected).enumerate() {
+        assert!((made - expected).abs() < 0.0001, "{n}: {made}, {expected}");
+    }
+}
+
+#[test]
+fn good_resize_takes_another_way_to_double() -> Result<()> {
+    let clip = painted(SampleFormat::F32, PlaneLayout::Grey, |at| {
+        f32::from(SOURCE[at.y * SOURCE_WIDTH + at.x]) / 255.0
+    });
+    let mut enlarge = EnlargeSettings::default();
+    enlarge.sides = Sides::Width;
+    enlarge.method = Enlarger::Sangnom(SangnomSettings::default());
+    let expected = clip.clone().enlarge(&enlarge)?;
+    let expected = expected.in_linear_light(colour_of_floats(), &with_sigmoid(), Ok)?;
+    let mut settings = GoodResizeSettings::new(TransferFunction::Bt709, ColourRange::Unspecified);
+    settings.doubler = Doubler::AlongEdges(enlarge.method);
+    check_same(&clip.good_resize(192, 64, &settings)?, &expected);
+    Ok(())
+}
+
 /// The same settings as in the original.
 #[test]
 fn good_resize_enlarges_with_a_strong_network() {
@@ -370,11 +406,58 @@ fn good_resize_enlarges_with_a_strong_network() {
     enlarge.method = Enlarger::Nnedi3(network);
     let expected = clip.clone().enlarge(&enlarge).expect("valid");
     let expected = expected.in_linear_light(colour_of_floats(), &with_sigmoid(), Ok);
-    let made = clip.good_resize(192, 64, TransferFunction::Bt709, ColourRange::Unspecified);
+    let made = clip.good_resize(
+        192,
+        64,
+        &GoodResizeSettings::new(TransferFunction::Bt709, ColourRange::Unspecified),
+    );
     let [made, expected] = [made, expected].map(|clip| floats(&clip.expect("valid")));
     for (n, (made, expected)) in made.iter().zip(&expected).enumerate() {
         assert!((made - expected).abs() < 0.0001, "{n}: {made}, {expected}");
     }
+}
+
+#[test]
+fn good_resize_enlarges_with_a_network_of_your_own() -> Result<()> {
+    let weights = Weights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
+    let clip = painted(SampleFormat::F32, PlaneLayout::Grey, |at| {
+        f32::from(SOURCE[at.y * SOURCE_WIDTH + at.x]) / 255.0
+    });
+    let (width, height) = (clip.info().width, clip.info().height);
+    let mut settings = GoodResizeSettings::new(TransferFunction::Bt709, ColourRange::Unspecified);
+    settings.doubler = Doubler::ArtCnn(weights.clone());
+
+    let doubled = clip.clone().artcnn(&weights)?;
+    for (width, height) in [(2 * width, height), (width, 2 * height)] {
+        let scaled = |light: Clip| light.resize(width, height, HERMITE);
+        let doubled = doubled.clone();
+        let expected = doubled.in_linear_light(colour_of_floats(), &with_sigmoid(), scaled)?;
+        let made = clip.clone().good_resize(width, height, &settings)?;
+        check_same(&made, &expected);
+    }
+
+    // Three doublings at the most, and none to shrink.
+    let made = clip.clone().good_resize(9 * width, 9 * height, &settings)?;
+    assert_eq!(made.info().width, 9 * width);
+    settings.doubler = GoodResizeSettings::new(TransferFunction::Bt709, ColourRange::Full).doubler;
+    let plain = clip.clone().good_resize(width / 2, height, &settings)?;
+    settings.doubler = Doubler::ArtCnn(weights);
+    let made = clip.good_resize(width / 2, height, &settings)?;
+    assert_eq!(floats(&made), floats(&plain));
+
+    settings.transfer = TransferFunction::Linear;
+    let refused = soft(PlaneLayout::Grey);
+    settings.range = ColourRange::Full;
+    let refused = refused.good_resize(width, 2 * height, &settings);
+    let error = refused
+        .expect_err("it was not trained for that")
+        .to_string();
+    assert!(error.contains("ArtCNN was trained"), "{error}");
+    settings.transfer = TransferFunction::Bt709;
+    let refused = soft(PlaneLayout::Rgb).good_resize(2 * width, height, &settings);
+    let error = refused.expect_err("RGB has no brightness").to_string();
+    assert!(error.contains("for a single plane"), "{error}");
+    Ok(())
 }
 
 #[test]
@@ -390,7 +473,9 @@ fn what_cannot_be_done_is_refused() {
         grey().in_linear_light(without, &plain, Ok),
         "invalid colour",
     );
-    let stored = |width, transfer, range| grey().good_resize(width, 40, transfer, range);
+    let stored = |width, transfer, range| {
+        grey().good_resize(width, 40, &GoodResizeSettings::new(transfer, range))
+    };
     let (bt709, full) = (TransferFunction::Bt709, ColourRange::Full);
     refused(
         stored(60, TransferFunction::Unspecified, full),

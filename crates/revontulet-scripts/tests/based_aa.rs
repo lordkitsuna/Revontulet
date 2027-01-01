@@ -3,13 +3,18 @@
 use revontulet_api::ChromaLocation;
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
+use revontulet_api::ColourRange;
 use revontulet_api::FieldOrder;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
+use revontulet_api::Result;
 use revontulet_api::SampleFormat;
+use revontulet_filters::Conversion;
 use revontulet_filters::FiltersExt;
+use revontulet_networks::Weights;
 use revontulet_scripts::BasedAaSettings;
+use revontulet_scripts::Doubler;
 use revontulet_scripts::ScriptsExt;
 use revontulet_testkit::Position;
 
@@ -204,6 +209,39 @@ fn it_is_the_same_on_the_gpu() {
             });
         }
     });
+}
+
+/// The result depends on the network, and is all there.
+#[test]
+fn a_network_can_enlarge() -> Result<()> {
+    let weights = Weights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
+    let clip = clip(
+        SampleFormat::U8,
+        PlaneLayout::Yuv420,
+        FieldOrder::Progressive,
+    );
+    let mut floats = Conversion::default();
+    floats.sample = Some(SampleFormat::F32);
+    floats.colour.range = ColourRange::Full;
+    let clip = clip.set_colour(floats.colour).convert(&floats)?;
+    let samples = |clip: &Clip, plane: usize| -> Result<Vec<f32>> {
+        let frame = revontulet_testkit::render_frame(clip, 0)?;
+        Ok(frame.rows::<f32>(plane)?.flatten().copied().collect())
+    };
+    let mut plain = BasedAaSettings::default();
+    let mut settings = BasedAaSettings::default();
+    settings.doubler = Doubler::ArtCnn(weights);
+    for enlargement in [1.5, 2.0, 3.0] {
+        plain.enlargement = enlargement;
+        settings.enlargement = enlargement;
+        let plain = clip.clone().based_aa(&plain)?;
+        let made = clip.clone().based_aa(&settings)?;
+        assert_eq!(made.info(), clip.info(), "{enlargement}");
+        assert_ne!(samples(&made, 0)?, samples(&plain, 0)?, "{enlargement}");
+        assert_eq!(samples(&made, 1)?, samples(&clip, 1)?, "{enlargement}");
+        revontulet_testkit::check_gpu(&made, 0.004);
+    }
+    Ok(())
 }
 
 #[test]

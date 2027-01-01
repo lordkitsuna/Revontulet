@@ -1291,7 +1291,7 @@ becomes a 4K one:
 | | PSNR | SSIMULACRA2 | Butteraugli | Radeon | Arc |
 |---|---|---|---|---|---|
 | `resize` with Lanczos, 3 taps | 37.0 | 75.8 | 1.56 | | |
-| `good_resize`, which takes `nnedi3` | 37.2 | 75.5 | 1.64 | | |
+| `good_resize` with `nnedi3` | 37.2 | 75.5 | 1.64 | | |
 | `C4F16` | 38.3 | 80.0 | 1.42 | 0.04 | 0.05 |
 | `C4F32` | 38.5 | 80.4 | 1.38 | 0.08 | 0.11 |
 | `R8F64` | 38.8 | 81.0 | 1.32 | 0.76 | 1.0 |
@@ -1474,7 +1474,8 @@ the last step. Then no sample is off by more than 0.9 steps of 8-bit video, and 
 are equal. With an `enlargement` of 1.5 up to 2 steps, as this scales once more. Differences on
 purpose:
 
-- `nnedi3` enlarges by default. In the original it is ArtCNN, which `based_aa` does not offer here.
+- `nnedi3` enlarges by default. In the original it is ArtCNN with the weights `R8F64`, for which
+  `Doubler::ArtCnn` is the setting here, as users download them. It was not compared with that.
 - The bilateral filter that cleans halos is exact. The original's leaves out some samples. For the
   comparison it had an exact one.
 - The original can leave out what is far from edges while it looks for directions. That saves time
@@ -1936,8 +1937,8 @@ Differences on purpose:
   way back is the same curve, a resize differs a little, most of all in the dark. In sRGB, where both
   have the same curve, floats differ by less than 0.05 of a step away from the edges.
 - `good_resize` doubles a side up to three times, and moves the picture back into place with Spline36
-  before the last step. The original does both in one. The option for enlarging animation with
-  ArtCNN is missing. [`artcnn`](#doubling-the-size-with-artcnn) is a filter of its own.
+  before the last step. The original does both in one. Its `anime` is `Doubler::ArtCnn`, with
+  weights that you download. That is [better](#doubling-the-size-with-artcnn) for other video too.
 - `filter_along_motion` takes the motion from the script and works with any number of frames that it
   is known for. The original searches by itself, with 2 frames to each side, and moves single
   samples with `Flow`, where this moves blocks.
