@@ -175,6 +175,7 @@ mod tests {
             width: 96,
             height: 64,
             pixel_format: "yuv420p".to_owned(),
+            detour: None,
             format,
             time_base: Rational::new(1, 1000),
             frame_rates: Vec::new(),

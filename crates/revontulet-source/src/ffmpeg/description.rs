@@ -29,6 +29,8 @@ pub(crate) struct Description {
     pub(crate) height: usize,
     /// FFmpeg's name for `format`.
     pub(crate) pixel_format: String,
+    /// See [`PixelFormat::detour`].
+    pub(crate) detour: Option<&'static str>,
     pub(crate) format: PixelFormat,
     /// Seconds per unit of time.
     pub(crate) time_base: Rational,
@@ -76,9 +78,10 @@ impl Description {
         let (Ok(width), Ok(height)) = (get("width").parse(), get("height").parse()) else {
             return Err(format!("FFmpeg cannot decode its video ({codec})"));
         };
-        let pixel_format = get("pix_fmt").to_owned();
+        let found = get("pix_fmt");
+        let pixel_format = PixelFormat::with_same_numbers(found).into_owned();
         let format = PixelFormat::from_name(&pixel_format)
-            .ok_or_else(|| format!("its pixel format {pixel_format} is not supported yet"))?;
+            .ok_or_else(|| format!("its pixel format {found} is not supported yet"))?;
         let time_base = rational(get("time_base"))
             .filter(|base| base.numerator > 0 && base.denominator > 0)
             .ok_or("it has no time base")?;
@@ -112,6 +115,7 @@ impl Description {
             codec,
             width,
             height,
+            detour: PixelFormat::detour(found),
             pixel_format,
             format,
             time_base,

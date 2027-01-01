@@ -1,5 +1,7 @@
 //! FFmpeg's names for sample formats and plane layouts.
 
+use std::borrow::Cow;
+
 use revontulet_api::PlaneLayout;
 use revontulet_api::SampleFormat;
 
@@ -44,6 +46,44 @@ impl PixelFormat {
         })
     }
 
+    /// The format to ask FFmpeg for, which has the same numbers in an order that `from_name` knows.
+    /// Transparency is left out.
+    pub(crate) fn with_same_numbers(name: &str) -> Cow<'_, str> {
+        let known = match name {
+            "rgb24" | "bgr24" | "rgba" | "bgra" | "argb" | "abgr" | "rgb0" | "bgr0" | "0rgb"
+            | "0bgr" | "gbrap" | "pal8" => "gbrp",
+            "gbrap10le" | "gbrap10be" => "gbrp10le",
+            "gbrap12le" | "gbrap12be" => "gbrp12le",
+            "rgb48le" | "rgb48be" | "bgr48le" | "bgr48be" | "rgba64le" | "rgba64be"
+            | "bgra64le" | "bgra64be" | "gbrap16le" | "gbrap16be" => "gbrp16le",
+            "monob" | "monow" | "ya8" => "gray",
+            "ya16le" | "ya16be" => "gray16le",
+            _ => {
+                let opaque = match name.strip_prefix("yuva") {
+                    Some(rest) => Cow::Owned(format!("yuv{rest}")),
+                    None => Cow::Borrowed(name),
+                };
+                return match opaque.strip_suffix("be") {
+                    Some(base) => Cow::Owned(format!("{base}le")),
+                    None => opaque,
+                };
+            }
+        };
+        Cow::Borrowed(known)
+    }
+
+    /// What FFmpeg has to convert to before that, as its direct way changes some numbers
+    /// (`docs/pitfalls.md`).
+    pub(crate) fn detour(name: &str) -> Option<&'static str> {
+        match name {
+            "pal8" => Some("rgb24"),
+            "gbrap10le" | "gbrap10be" | "gbrap12le" | "gbrap12be" | "gbrap16le" | "gbrap16be" => {
+                Some("rgba64le")
+            }
+            _ => None,
+        }
+    }
+
     /// Our plane numbers in the order FFmpeg writes them.
     pub(crate) fn plane_order(self) -> &'static [usize] {
         match self.layout {
@@ -66,6 +106,19 @@ mod tests {
         assert_eq!(format.layout, PlaneLayout::Yuv422, "half width");
         for other in ["nv12", "rgb24", "yuv420p10be", "yuva420p", "yuv420p9le", ""] {
             assert_eq!(PixelFormat::from_name(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn other_orders_of_the_same_numbers_are_asked_for_in_ours() {
+        for (name, expected) in [
+            ("bgr0", "gbrp"),
+            ("rgba64be", "gbrp16le"),
+            ("yuv420p10be", "yuv420p10le"),
+            ("yuv420p", "yuv420p"),
+            ("nv12", "nv12"),
+        ] {
+            assert_eq!(PixelFormat::with_same_numbers(name), expected, "{name}");
         }
     }
 }

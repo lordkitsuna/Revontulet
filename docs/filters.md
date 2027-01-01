@@ -1608,7 +1608,25 @@ let edges = edges.calculate([], &PlaneFormulas::all(is_edge))?;
 clip.clone().deband(&settings)?.merge(clip, edges)
 ```
 
-`tests/recipes.rs` runs the last three.
+This shows a mask in false colours, from dark blue for black over green to dark red for white, as
+`ColorMap` of vszip does with `jet`:
+
+```rust
+let colour = |middle: f32| {
+    let apart = (Formula::clip(0) * 4.0 / 255.0 - middle).abs();
+    let strength = (Formula::from(1.5) - apart).clamp(0.0, 1.0);
+    mask.clone()
+        .calculate([], &PlaneFormulas::all(strength * 255.0))
+};
+let mut shown = ColourDescription::default();
+shown.matrix = MatrixCoefficients::Identity;
+shown.range = ColourRange::Full;
+let picture = colour(3.0)?.join_planes([colour(2.0)?, colour(1.0)?], PlaneLayout::Rgb)?;
+Ok(picture.set_colour(shown))
+```
+
+`tests/recipes.rs` runs the last four. `ImageRead` of vszip has no counterpart, as `open` opens
+pictures too.
 
 Differences on purpose:
 

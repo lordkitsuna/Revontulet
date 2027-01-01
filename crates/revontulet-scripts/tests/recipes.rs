@@ -2,9 +2,11 @@
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
+use revontulet_api::ColourDescription;
 use revontulet_api::ColourRange;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
+use revontulet_api::MatrixCoefficients;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
@@ -159,4 +161,46 @@ fn bands_go_and_edges_stay() {
         "only {smoothed} samples changed"
     );
     revontulet_testkit::check_gpu(&made, 256.0);
+}
+
+fn in_false_colours(mask: Clip) -> Result<Clip> {
+    let colour = |middle: f32| {
+        let apart = (Formula::clip(0) * 4.0 / 255.0 - middle).abs();
+        let strength = (Formula::from(1.5) - apart).clamp(0.0, 1.0);
+        mask.clone()
+            .calculate([], &PlaneFormulas::all(strength * 255.0))
+    };
+    let mut shown = ColourDescription::default();
+    shown.matrix = MatrixCoefficients::Identity;
+    shown.range = ColourRange::Full;
+    let picture = colour(3.0)?.join_planes([colour(2.0)?, colour(1.0)?], PlaneLayout::Rgb)?;
+    Ok(picture.set_colour(shown))
+}
+
+#[test]
+fn masks_get_false_colours() {
+    let greys = [0.0, 0.25, 0.5, 0.75, 1.0];
+    // A mask may still say what the video was that it came from.
+    let mut video = ColourDescription::default();
+    video.matrix = MatrixCoefficients::Bt709;
+    video.range = ColourRange::Limited;
+    let mask = painted(move |at| greys[at.x % 5] * 255.0).set_colour(video);
+    let made = in_false_colours(mask).expect("valid settings");
+    let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
+    let colour = &frame.properties().colour;
+    assert_eq!(colour.range, ColourRange::Full, "of what is shown");
+    assert_eq!(colour.matrix, MatrixCoefficients::Identity, "RGB");
+    let expected = [
+        [0.0, 0.0, 0.5, 1.0, 0.5],
+        [0.0, 0.5, 1.0, 0.5, 0.0],
+        [0.5, 1.0, 0.5, 0.0, 0.0],
+    ];
+    for (plane, expected) in expected.iter().enumerate() {
+        let mut rows = frame.rows::<f32>(plane).expect("floats");
+        let row = rows.next().expect("a row");
+        for (found, expected) in row.iter().zip(expected) {
+            assert!((found - expected).abs() < 0.001, "plane {plane}: {row:?}");
+        }
+    }
+    revontulet_testkit::check_gpu(&made, 0.0001);
 }

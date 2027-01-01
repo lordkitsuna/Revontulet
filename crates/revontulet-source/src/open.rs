@@ -19,6 +19,10 @@ use crate::vulkan::VulkanSource;
 /// The first time, this reads through the whole file to list its frames. The
 /// list is kept in the user's cache folder.
 ///
+/// Pictures open too, such as PNG, JPEG and TIFF files, if FFmpeg is installed. They have one frame,
+/// or more if they are animated. Transparency is left out. Many do not state their colour range,
+/// and RGB has nearly always the full one: `convert` needs to be told so with `set_colour`.
+///
 /// # Errors
 /// If the file cannot be read, holds no video or an unsupported format, or if
 /// it needs FFmpeg and that is not installed.

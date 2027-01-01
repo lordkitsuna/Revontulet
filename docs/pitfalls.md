@@ -65,6 +65,12 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   hashes x265 writes (`hash=1`). FFmpeg 9.1 is right. A decoder that differs from
   FFmpeg only there is not at fault.
 
+## FFmpeg's conversions
+
+- From `gbrap10`, `gbrap12` and `gbrap16` to the same without transparency, FFmpeg 7.1.6 changes
+  nearly all samples a little, and 8.1.2 loses half of each row. By way of `rgba64le` both are exact.
+- From `pal8` to `gbrp`, 7.1.6 is up to 2 off in many samples. By way of `rgb24` it is exact.
+
 ## Formats
 
 - Open GOPs: pictures shown before a keyframe may follow it in the file and need

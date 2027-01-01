@@ -54,8 +54,15 @@ pub(crate) fn decode(
     let base = description.time_base;
     let base = format!("{}/{}", base.numerator, base.denominator);
     command.args(["-enc_time_base", &base]);
+    let mut filters = Vec::new();
     if let FrameOutput::RenumberedSamples = output {
-        command.args(["-vf", "setpts=N"]);
+        filters.push("setpts=N".to_owned());
+    }
+    if let Some(format) = description.detour {
+        filters.push(format!("format={format}"));
+    }
+    if !filters.is_empty() {
+        command.args(["-vf", &filters.join(",")]);
     }
     command.args([
         "-stats_enc_post_fmt",
