@@ -30,9 +30,10 @@ pub struct QtgmcSettings {
     /// The `most_difference` of that mean, as for `degrain`. 320 by default, which does what 640 does in
     /// the original: that counts differences about twice.
     pub smooth_difference: f32,
-    /// How often to bring the result back to what the source shows.
+    /// How often to bring the result back to what the source shows. [`QtgmcSourceMatch::Off`] by
+    /// default.
     pub source_match: QtgmcSourceMatch,
-    /// Where to put the rows of the source back.
+    /// Where to put the rows of the source back. [`QtgmcLossless::Off`] by default.
     pub lossless: QtgmcLossless,
     /// How much to sharpen what the means have blurred, from 0 to 10. `None`, the default, is 1,
     /// or 0 with a `source_match`.
@@ -42,7 +43,7 @@ pub struct QtgmcSettings {
     pub sharpness_margin: Option<f32>,
     /// How much thinner to make horizontal edges, from 0 to 1. 0 by default.
     pub thinning: f32,
-    /// When to take large, soft changes by sharpening back.
+    /// When to take large, soft changes by sharpening back. [`QtgmcBackBlend::Both`] by default.
     pub back_blend: QtgmcBackBlend,
     /// How to keep sharpening from going too far. Without sharpening it does nothing. `None`, the
     /// default, is [`QtgmcSharpenLimit::OverTime`], or [`QtgmcSharpenLimit::Off`] with a `source_match`.
@@ -53,7 +54,8 @@ pub struct QtgmcSettings {
     /// How far the limit looks, in samples or frames, from 1 to 3. More allows more sharpening. 1
     /// by default.
     pub limit_radius: usize,
-    /// How far to let samples go beyond the limit, in steps of 8-bit video. 0 by default.
+    /// How far to let samples go beyond the limit, from 0 to 255 in steps of 8-bit video. 0 by
+    /// default.
     pub limit_margin: f32,
     /// How many frames before and after to use for the last mean, from 0 to 3. More clean more,
     /// and can blur. 1 by default.

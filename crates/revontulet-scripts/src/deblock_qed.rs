@@ -29,7 +29,7 @@ pub struct DeblockQedSettings {
     /// of a block is carried into it. By default with a strength of 26 and offsets of 1 and 2.
     pub insides: DeblockSettings,
     /// What happens to U and V. This alone decides about them: `filters_chroma` of `borders` and
-    /// `insides` has to stay on.
+    /// `insides` has to stay on. [`DeblockedColours::LikeBrightness`] by default.
     pub colours: DeblockedColours,
 }
 

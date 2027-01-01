@@ -92,7 +92,7 @@ pub struct FineSharpSettings {
     pub faint_damping: Option<f32>,
     /// The same for detail below this many steps, but milder. From 0 to 255, 0.01 by default.
     pub mild_damping: f32,
-    /// What the surroundings are.
+    /// What the surroundings are. [`FineSharpSurroundings::BlurThenMedian`] by default.
     pub surroundings: FineSharpSurroundings,
 }
 

@@ -26,10 +26,11 @@ const NAME: &str = "descale";
 #[non_exhaustive]
 pub struct DescaleSettings {
     /// The curve that was used. A wrong one gives halos or a blurred picture.
+    /// [`DescaleKernel::Bilinear`] by default.
     pub kernel: DescaleKernel,
-    /// What was taken for samples beyond the edges.
+    /// What was taken for samples beyond the edges. [`DescaleEdges::Mirrored`] by default.
     pub beyond_edges: DescaleEdges,
-    /// Which part of the small picture was enlarged. `None` for all of it.
+    /// Which part of the small picture was enlarged. `None`, the default, for all of it.
     pub area: Option<DescaleArea>,
 }
 

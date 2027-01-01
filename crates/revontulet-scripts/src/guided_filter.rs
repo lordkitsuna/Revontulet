@@ -41,7 +41,7 @@ pub struct GuidedFilterSettings {
     pub radius: Option<usize>,
     /// How much is smoothed, from 0 to 255: `thr`. A third by default.
     pub strength: f32,
-    /// How edges are told from the rest: `mode`.
+    /// How edges are told from the rest: `mode`. [`GuidedEdges::Gradient`] by default.
     pub edge_method: GuidedEdges,
 }
 

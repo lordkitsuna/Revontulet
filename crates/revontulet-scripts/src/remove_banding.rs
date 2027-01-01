@@ -29,19 +29,22 @@ pub struct RemoveBandingSettings {
     pub radius: usize,
     /// Differences below this are banding, in steps of 8-bit video, from 0 to 128: `thr`, which is
     /// 257 times this. In RGB it is for all planes. 0 leaves the plane alone, but for the rounding
-    /// of floats.
+    /// of floats. About 1.01 in [`three_passes`](Self::three_passes), and 0.37 in
+    /// [`below_grain`](Self::below_grain).
     pub threshold: f32,
     /// The same for U and V.
     pub chroma_threshold: f32,
-    /// How much darker a sample may get, in steps of 8-bit video from 0 to 255: `dark_thr`. More
-    /// is taken back. With [`BandingMethod::ThreePasses`] that is measured from what the first
-    /// pass made, which has changed by up to half the threshold already.
+    /// How much darker a sample may get, in steps of 8-bit video from 0 to 255: `dark_thr`. More is
+    /// taken back. With [`BandingMethod::ThreePasses`] that is measured from what the first pass
+    /// made, which has changed by up to half the threshold already. 0.6 in
+    /// [`three_passes`](Self::three_passes), and 0.3 in [`below_grain`](Self::below_grain).
     pub darker: f32,
     /// How much brighter a sample may get: `bright_thr`.
     pub brighter: f32,
-    /// How many times `darker` or `brighter` is taken back fully, from 1 to 65535: `elast`.
+    /// How many times `darker` or `brighter` is taken back fully, from 1 to 65535: `elast`. 3 in
+    /// [`three_passes`](Self::three_passes), and 2.5 in [`below_grain`](Self::below_grain).
     pub softness: f32,
-    /// Another number looks at other samples.
+    /// Another number looks at other samples. 0 by default.
     pub seed: u32,
 }
 

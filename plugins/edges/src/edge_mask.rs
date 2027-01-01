@@ -30,12 +30,12 @@ const MAX_SCALE: f32 = 1000.0;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct EdgeMaskSettings {
-    /// How much to blur first, against noise: the standard deviation in luma
-    /// samples, from 0 to 20.
+    /// How much to blur first, against noise: the standard deviation in luma samples, from 0 to 20.
+    /// 1.5 by default.
     pub blur: f32,
-    /// How to measure edges.
+    /// How to measure edges. [`EdgeOperator::Prewitt`] by default.
     pub operator: EdgeOperator,
-    /// Multiplies what the operator finds, above 0 and up to 1000.
+    /// Multiplies what the operator finds, above 0 and up to 1000. 1 by default.
     pub scale: f32,
 }
 

@@ -70,9 +70,9 @@ impl EdgeLine {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct EdgeLinesSettings {
-    /// The rows to correct, up to 64.
+    /// The rows to correct, up to 64. None by default.
     pub rows: Vec<EdgeLine>,
-    /// The columns to correct after that, up to 64.
+    /// The columns to correct after that, up to 64. None by default.
     pub columns: Vec<EdgeLine>,
     /// Whether to leave black and white as they are, and what is close to them nearly so. On by
     /// default. It is not for U and V.

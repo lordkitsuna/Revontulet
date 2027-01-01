@@ -20,7 +20,7 @@ use crate::levels;
 #[non_exhaustive]
 pub struct OverlaySettings {
     /// The column of the clip where the overlay begins. Below 0, its first columns are cut off.
-    /// Even where U and V have half the columns.
+    /// Even where U and V have half the columns. 0 by default.
     pub column: isize,
     /// The same for rows.
     pub row: isize,

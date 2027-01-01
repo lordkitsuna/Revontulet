@@ -35,24 +35,24 @@ const MAX_LUMA_SCALING: f32 = 1000.0;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct GrainSettings {
-    /// How strong the grain is: its standard deviation in steps of 8-bit video,
-    /// from 0 to 128. In floats a step is 1/255. AddGrain's `var` is the square of this. In RGB it is for
-    /// all planes, which get the same grain.
+    /// How strong the grain is: its standard deviation in steps of 8-bit video, from 0 to 128. In
+    /// floats a step is 1/255. AddGrain's `var` is the square of this. In RGB it is for all planes,
+    /// which get the same grain. 1 by default.
     pub strength: f32,
-    /// The same for U and V, which get grain of their own.
+    /// The same for U and V, which get grain of their own. 0 by default.
     pub chroma_strength: f32,
-    /// How much grain has in common with that to its left, from 0 to 0.9. More
-    /// makes it coarser, and leaves the strength as it is.
+    /// How much grain has in common with that to its left, from 0 to 0.9. More makes it coarser,
+    /// and leaves the strength as it is. 0 by default.
     pub horizontal_correlation: f32,
-    /// The same with the grain above.
+    /// The same with the grain above. 0 by default.
     pub vertical_correlation: f32,
-    /// Whether all frames get the same grain.
+    /// Whether all frames get the same grain. Off by default.
     pub is_static: bool,
-    /// Another number gives other grain.
+    /// Another number gives other grain. 0 by default.
     pub seed: u32,
-    /// Adds less grain in bright places, above all in bright frames, as
-    /// adaptivegrain does. 10 is a good start, and more leaves less grain. From
-    /// 0 to 1000. `None` treats all places the same.
+    /// Adds less grain in bright places, above all in bright frames, as adaptivegrain does. 10 is a
+    /// good start, and more leaves less grain. From 0 to 1000. `None`, the default, treats all
+    /// places the same.
     pub luma_scaling: Option<f32>,
 }
 

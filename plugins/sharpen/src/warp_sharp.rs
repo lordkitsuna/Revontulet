@@ -29,19 +29,19 @@ const MAX_BLUR_PASSES: usize = 32;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct WarpSharpSettings {
-    /// The most that an edge counts, in steps of 8-bit video. Less sharpens
-    /// less.
+    /// The most that an edge counts, in steps of 8-bit video. Less sharpens less. 128 by default.
     pub threshold: u8,
-    /// How to blur the edges before moving samples.
+    /// How to blur the edges before moving samples. [`WarpBlur::Wide`] by default.
     pub blur: WarpBlur,
-    /// How often to do that, up to 32. More sharpens less.
+    /// How often to do that, up to 32. More sharpens less. 2 by default, which is good for
+    /// [`WarpBlur::Wide`]. The original takes 3 for the other.
     pub blur_passes: usize,
-    /// How far to move samples. Below 0 it blurs instead. 0 leaves the plane
-    /// alone.
+    /// How far to move samples. Below 0 it blurs instead. 0 leaves the plane alone. From -128 to
+    /// 127, and 16 by default.
     pub depth: i8,
-    /// The same for U and V.
+    /// The same for U and V. 8 by default.
     pub chroma_depth: i8,
-    /// Which edges U and V follow.
+    /// Which edges U and V follow. [`WarpChroma::LumaEdges`] by default.
     pub chroma: WarpChroma,
 }
 

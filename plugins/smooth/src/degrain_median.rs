@@ -33,7 +33,7 @@ pub struct DegrainMedianSettings {
     /// How far a sample may change, from 0 to 255 in steps of 8-bit video. 4 by default. Rounded down in
     /// whole numbers. 0 leaves the plane alone.
     pub most_change: f32,
-    /// The same for U and V.
+    /// The same for U and V. 4 by default.
     pub chroma_most_change: f32,
     /// Whether the samples to the left and right in the current frame are a pair too. True by
     /// default. False also removes noise that runs along rows, and with it thin level lines that move.

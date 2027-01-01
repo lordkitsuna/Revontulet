@@ -42,7 +42,7 @@ pub struct DetailMaskSettings {
     /// for how strong edges are: with the defaults, a step of 1 is one, so banding of 8-bit video
     /// is too.
     pub edge_strength: f32,
-    /// How edges are found.
+    /// How edges are found. [`DetailEdges::Kirsch`] by default.
     pub edge_method: DetailEdges,
     /// How much to blur before looking, so that noise is no detail: the standard deviation of the
     /// bell curve, from 0 to 64 samples. 0, which is not at all, by default.

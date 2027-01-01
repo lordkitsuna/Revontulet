@@ -11,9 +11,9 @@ pub struct Nnedi3Settings {
     /// Takes the mean of two networks that learned from different pictures. It costs twice
     /// the time, and is advised to double the height. Off by default.
     pub both_networks: bool,
-    /// What the network was trained for.
+    /// What the network was trained for. [`Nnedi3TrainedFor::AbsoluteError`] by default.
     pub trained_for: Nnedi3TrainedFor,
-    /// Where to use the network at all.
+    /// Where to use the network at all. [`Nnedi3Prescreen::Level0`] by default.
     pub prescreen: Nnedi3Prescreen,
 }
 

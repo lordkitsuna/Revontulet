@@ -21,18 +21,18 @@ const NAME: &str = "tweak";
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct TweakSettings {
-    /// How far to turn all colours around the colour circle, in degrees from -360
-    /// to 360.
+    /// How far to turn all colours around the colour circle, in degrees from -360 to 360. 0 by
+    /// default.
     pub hue: f32,
-    /// How strong colours are, from 0 for none to 100. 1 leaves them alone.
+    /// How strong colours are, from 0 for none to 100. 1, the default, leaves them alone.
     pub saturation: f32,
-    /// What to add, in steps of 8-bit video, from -255 to 255.
+    /// What to add, in steps of 8-bit video, from -255 to 255. 0 by default.
     pub brightness: f32,
-    /// How far samples are from black, from 0 to 100. 1 leaves them alone.
+    /// How far samples are from black, from 0 to 100. 1, the default, leaves them alone.
     pub contrast: f32,
-    /// Holds changed planes to black and white, and U and V to the colours between.
-    /// Otherwise samples of limited range may use the room beyond. Does nothing to
-    /// floats, which are always held to that.
+    /// Holds changed planes to black and white, and U and V to the colours between. Otherwise
+    /// samples of limited range may use the room beyond. Does nothing to floats, which are always
+    /// held to that. On by default.
     pub holds_range: bool,
 }
 

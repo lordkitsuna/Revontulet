@@ -20,7 +20,7 @@ use crate::sangnom;
 pub struct EnlargeSettings {
     /// How many times as wide and as high the picture gets: 2, 4 or 8. By default 2.
     pub times: usize,
-    /// Which sides get longer.
+    /// Which sides get longer. Both by default.
     pub sides: EnlargeSides,
     /// What makes the new samples. By default `nnedi3` with its default settings.
     pub doubler: Enlarger,

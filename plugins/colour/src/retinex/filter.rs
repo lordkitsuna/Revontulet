@@ -23,16 +23,15 @@ const NAME_RGB: &str = "retinex_rgb";
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RetinexSettings {
-    /// The sizes of the surroundings: standard deviations in samples, from 0.5 to
-    /// 1000. From 1 to 8 of them. Small ones bring out details, large ones keep the
-    /// mood.
+    /// The sizes of the surroundings: standard deviations in samples, from 0.5 to 1000. From 1 to 8
+    /// of them. Small ones bring out details, large ones keep the mood. 25, 80 and 250 by default.
     pub sizes: Vec<f32>,
-    /// The part of all samples that becomes black, from 0 to 0.4.
+    /// The part of all samples that becomes black, from 0 to 0.4. 0.001 by default.
     pub cut_dark: f32,
-    /// The part of all samples that becomes white, from 0 to 0.4.
+    /// The part of all samples that becomes white, from 0 to 0.4. 0.001 by default.
     pub cut_bright: f32,
-    /// How much U and V are kept from getting too strong, from 1 for not at all to
-    /// 100.
+    /// How much U and V are kept from getting too strong, from 1 for not at all to 100. 1.2 by
+    /// default.
     pub chroma_protect: f32,
 }
 
@@ -53,9 +52,9 @@ impl Default for RetinexSettings {
 pub struct RetinexRgbSettings {
     /// The same as for [`RetinexSettings::sizes`].
     pub sizes: Vec<f32>,
-    /// The part of all samples that becomes black, from 0 to 0.4.
+    /// The part of all samples that becomes black, from 0 to 0.4. 0.001 by default.
     pub cut_dark: f32,
-    /// The part of all samples that becomes white, from 0 to 0.4.
+    /// The part of all samples that becomes white, from 0 to 0.4. 0.001 by default.
     pub cut_bright: f32,
     /// How much to bring back of the colour that is lost, from 0.1 to 10000. 125 by default.
     pub restore: f32,

@@ -23,20 +23,20 @@ pub enum NlMeansWeighting {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct NlMeansSettings {
-    /// How different two patches of the first plane, or of any RGB plane, may
-    /// be and still count as alike: the root of their mean squared difference,
-    /// in steps of 8-bit video, whatever the sample format. Two or three times
-    /// the noise is a good start. 0 leaves the planes alone.
+    /// How different two patches of the first plane, or of any RGB plane, may be and still count as
+    /// alike: the root of their mean squared difference, in steps of 8-bit video, whatever the
+    /// sample format. Two or three times the noise is a good start. 0 leaves the planes alone. From
+    /// 0 to 255, and 4 by default.
     pub strength: f32,
-    /// The same for U and V.
+    /// The same for U and V. 4 by default.
     pub chroma_strength: f32,
-    /// Frames to look at before and after each frame, up to 8.
+    /// Frames to look at before and after each frame, up to 8. 1 by default.
     pub frames: usize,
-    /// Samples to look at on each side, up to 16.
+    /// Samples to look at on each side, up to 16. 2 by default.
     pub search_radius: usize,
-    /// Size of a patch on each side of its middle, up to 8.
+    /// Size of a patch on each side of its middle, up to 8. 3 by default.
     pub patch_radius: usize,
-    /// How much patches count that are not quite alike.
+    /// How much patches count that are not quite alike. [`NlMeansWeighting::Compact`] by default.
     pub weights: NlMeansWeighting,
     /// Patches are compared in this clip, if there is one. That can be a cleaner version of the clip,
     /// in which it is easier to see what is alike, or the picture that belongs to a clip of

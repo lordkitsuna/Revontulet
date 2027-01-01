@@ -197,6 +197,7 @@ and both blurs of aWarpSharp2 at two depths each.
 
 Differences from the originals, on purpose:
 
+- `blur_passes` is 2 by default with both blurs. The original takes 3 for type 1.
 - Both take floats, and `warp_sharp` does not round between steps there.
 - `warp_sharp` knows every chroma location, and takes it from the frame. For
   chroma in the centre of 4:2:0, the original rounds the edge mask twice, this
@@ -464,6 +465,7 @@ checksums of what the original's own C++ code makes, on the CPU and on the GPU: 
 Differences on purpose:
 
 - The field order works as in `bwdif`, and progressive frames stay as they are.
+- By default it makes a frame of each field, which is `mode` 1 there and not the default.
 - `length` can be 16 at most, where the original has no limit.
 - With one frame for each frame, the first field is always the one that stays. The
   original can keep the second (`field`).
@@ -639,6 +641,7 @@ brightness counting six times as much as each colour plane.
 
 Differences from the original:
 
+- Blocks share 4 samples by default, where `overlap` is 0.
 - Motion is looked for by brightness alone. How much the colours differ is added at the end, so
   that a block found in something of another colour counts less. The original looks at them all
   the time by default, for which `chroma=False` switches that off.
@@ -1131,6 +1134,7 @@ floats to a thousandth of a step of 8-bit video. Their settings in ours:
 
 Differences on purpose:
 
+- By default `patch_radius` is 3, where `s` is 4, and `strength` is 4, where `h` is 1.2.
 - `wmode` 1 and 3 and `wref` are missing. `frames` goes up to 8 and `search_radius` up to 16.
 - Each plane is compared on its own. `channels` can also compare several together.
 - At the edges of the picture the last samples repeat. The original has black there.

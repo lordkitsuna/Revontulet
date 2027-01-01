@@ -89,9 +89,9 @@ pub struct FilmGrainSettings {
     /// samples, from 0.3 to 3. 0.8 by default. The picture gets softer with it too, and the grain
     /// weaker.
     pub blur: f32,
-    /// Another number gives other grain.
+    /// Another number gives other grain. 0 by default.
     pub seed: u32,
-    /// Whether all frames get their grains at the same places.
+    /// Whether all frames get their grains at the same places. Off by default.
     pub is_static: bool,
 }
 

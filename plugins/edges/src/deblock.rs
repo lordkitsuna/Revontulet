@@ -48,15 +48,15 @@ const LIMITS: [u8; MAX_STRENGTH + 1] = [
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DeblockSettings {
-    /// How strong to filter, from 0 to 60. Nothing happens if this and one of the
-    /// offsets add up to less than 16.
+    /// How strong to filter, from 0 to 60. Nothing happens if this and one of the offsets add up to
+    /// less than 16. 25 by default.
     pub strength: u8,
-    /// Added to the strength where it decides how large a step to filter, and
-    /// how much. The sum is held to 0 to 60.
+    /// Added to the strength where it decides how large a step to filter, and how much. The sum is
+    /// held to 0 to 60. 0 by default.
     pub alpha_offset: i8,
-    /// Added to the strength where it decides how smooth both sides have to be.
+    /// Added to the strength where it decides how smooth both sides have to be. 0 by default.
     pub beta_offset: i8,
-    /// Whether to filter U and V too.
+    /// Whether to filter U and V too. On by default.
     pub filters_chroma: bool,
 }
 

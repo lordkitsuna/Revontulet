@@ -27,21 +27,21 @@ const MAX_GUIDED_RADIUS: usize = 3;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct TemporalSmoothSettings {
-    /// Frames to look at before and after each frame, from 1 to 6. With a guide,
-    /// 3 are the most.
+    /// Frames to look at before and after each frame, from 1 to 6. With a guide, 3 are the most. 3
+    /// by default.
     pub frames: usize,
-    /// Samples of the first plane, or of any RGB plane, have to differ by less
-    /// than this from the current one, and from the one in the next frame towards
-    /// it. 0 leaves the planes alone.
+    /// Samples of the first plane, or of any RGB plane, have to differ by less than this from the
+    /// current one, and from the one in the next frame towards it. 0 leaves the planes alone. 4 by
+    /// default.
     pub threshold: u8,
-    /// The same for U and V.
+    /// The same for U and V. 5 by default.
     pub chroma_threshold: u8,
-    /// Differences up to this do not lower the weight.
+    /// Differences up to this do not lower the weight. 2 by default.
     pub free: u8,
-    /// The same for U and V.
+    /// The same for U and V. 3 by default.
     pub chroma_free: u8,
-    /// Frames nearer than this have the full weight, from 1 to 8. Further ones
-    /// have a half, a third and so on.
+    /// Frames nearer than this have the full weight, from 1 to 8. Further ones have a half, a third
+    /// and so on. 2 by default.
     pub full_weight_frames: usize,
     /// Tells which samples stay alike, if given. With a clip that had its noise removed by other
     /// means, noise does not stop the mean, and things that move still do. None by default.

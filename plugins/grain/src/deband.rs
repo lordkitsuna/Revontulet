@@ -48,24 +48,24 @@ const PATTERN: usize = 16;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DebandSettings {
-    /// How far away to look at most in each direction, in luma samples, from 1 to
-    /// 255.
+    /// How far away to look at most in each direction, in luma samples, from 1 to 255. 15 by
+    /// default.
     pub radius: usize,
-    /// Differences below this are banding, in steps of 8-bit video, from 0 to
-    /// 128. In floats a step is 1/255. f3kdb's `y` is 64 times this. In RGB it is for all planes. 0 leaves
-    /// the plane alone.
+    /// Differences below this are banding, in steps of 8-bit video, from 0 to 128. In floats a step
+    /// is 1/255. f3kdb's `y` is 64 times this. In RGB it is for all planes. 0 leaves the plane
+    /// alone. 1 by default.
     pub threshold: f32,
-    /// The same for U and V.
+    /// The same for U and V. 1 by default.
     pub chroma_threshold: f32,
-    /// Which samples to look at.
+    /// Which samples to look at. [`DebandSamples::Square`] by default.
     pub samples: DebandSamples,
-    /// Whether the mean of the samples has to be close, rather than each of
-    /// them. That smooths more, and loses more detail.
+    /// Whether the mean of the samples has to be close, rather than each of them. That smooths
+    /// more, and loses more detail. On by default.
     pub compares_mean: bool,
     /// More conditions that keep detail. With them all samples are averaged at once, and
     /// `compares_mean` does nothing. In 8 bits it needs thresholds above 1. `None` by default.
     pub detail: Option<DebandDetail>,
-    /// Another number picks other samples.
+    /// Another number picks other samples. 0 by default.
     pub seed: u32,
 }
 

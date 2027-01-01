@@ -37,9 +37,9 @@ use smoothed::Smoothed;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SangnomSettings {
-    /// How much the rows above and below may differ along an edge, for each plane, from 0 to
-    /// 128. Where they differ more in every direction, the mean of the samples right above
-    /// and below is taken. By default 48 each.
+    /// How much the rows above and below may differ along an edge, for each plane, in steps of
+    /// 8-bit video from 0 to 128. Where they differ more in every direction, the mean of the
+    /// samples right above and below is taken. By default 48 each.
     pub threshold: [f32; 3],
 }
 

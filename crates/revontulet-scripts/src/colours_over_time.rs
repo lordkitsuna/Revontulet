@@ -35,7 +35,7 @@ pub struct ColoursOverTimeSettings {
     pub u: ColourLikeness,
     /// The same for V, with the defaults of U.
     pub v: ColourLikeness,
-    /// How much less frames count that are farther away.
+    /// How much less frames count that are farther away. By default all count alike.
     pub distance: ColourDistanceWeight,
     /// The change of brightness from one frame to the next that begins a scene, as for
     /// [`scene_starts`](crate::ScriptsExt::scene_starts). 25.5 by default. Frames of other scenes are
@@ -52,8 +52,9 @@ pub struct ColoursOverTimeSettings {
 #[non_exhaustive]
 pub struct ColourLikeness {
     /// The difference from which on it does not count, above 0 and up to 255, in steps of 8-bit
-    /// video. It has to be well above the noise, but colours that move fade and leave traces if they
-    /// differ by less from what is around them.
+    /// video. It has to be well above the noise, but colours that move fade and leave traces if
+    /// they differ by less from what is around them. See [`ColoursOverTimeSettings`] for the
+    /// defaults.
     pub most_difference: f32,
     /// How much it counts without a difference, from 0 to 1.
     pub strength: f32,
@@ -127,7 +128,7 @@ impl ColourLikeness {
     fn validate(&self, argument: &'static str) -> Result<()> {
         if !(self.most_difference > 0.0 && self.most_difference <= 255.0) {
             let reason = format!(
-                "its limit is {}, but must be above 0 and up to 255",
+                "its `most_difference` is {}, but must be above 0 and up to 255",
                 self.most_difference
             );
             return Err(invalid(argument, reason));

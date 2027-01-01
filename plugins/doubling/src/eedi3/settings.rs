@@ -50,7 +50,7 @@ impl Default for Eedi3Settings {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Eedi3DirectionCheck {
-    /// Which of the two sides counts: `vcheck`.
+    /// Which of the two sides counts: `vcheck`. [`Eedi3Strictness::Mean`] by default.
     pub strictness: Eedi3Strictness,
     /// From which difference to the samples right above and below on only the `fallback` is taken, in
     /// steps of 8-bit video: `vthresh0`. 32 by default.
