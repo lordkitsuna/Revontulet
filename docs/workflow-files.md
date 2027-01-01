@@ -92,6 +92,8 @@ save out.mkv
   names it. `ffdnet` and `dpir` take RGB in floats, so `convert layout=rgb bits=float` goes before.
   `artcnn` takes the brightness alone, in floats, which `plane 0` gives. A file can have 8 such steps.
 - A setting can be a word with numbers: `blur gaussian:1.5 gaussian:1.5`.
+- Others are `dfttest rule=threshold sigma=0:2,0.5:8,1:12`, which is stronger for finer details, and
+  `hdr_to_sdr curve=mobius:0.3 brightness=fixed:1000`. `revontulet help hdr_to_sdr` lists them all.
 - A setting can have settings: `deband detail_most_bend=2` turns `detail` on and sets that part of it.
 
 ## What it refuses
@@ -123,8 +125,9 @@ is enough for long films.
 
 ## What files cannot say yet
 
-These still need Rust: formulas for samples, and a few settings that hold lists or
-settings of their own, such as the curves of `hdr_to_sdr`.
+These still need Rust: formulas for samples, choosing fields or frames one by one, filters
+of your own along motion or in linear light, and a few settings of settings, such as how `qtgmc` finds
+noise.
 
 ## For developers
 

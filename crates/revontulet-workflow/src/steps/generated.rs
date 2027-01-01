@@ -1532,6 +1532,11 @@ fn bm3d(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 fn describe_compress_blocks(list: &mut Description) {
     let settings = CompressBlocksSettings::default();
     list.has(
+        "codec",
+        "MPEG-2 with a scale of 8 by default.",
+        &settings.codec,
+    );
+    list.has(
         "planes",
         "Which planes to damage. The others stay as they are. All by default.",
         &settings.planes,
@@ -1540,6 +1545,7 @@ fn describe_compress_blocks(list: &mut Description) {
 
 fn compress_blocks(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = CompressBlocksSettings::default();
+    given.set("codec", &mut settings.codec)?;
     given.set("planes", &mut settings.planes)?;
     clip.compress_blocks(&settings)
         .map_err(|error| error.to_string())
@@ -1565,6 +1571,16 @@ fn dct_filter(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 
 fn describe_dfttest(list: &mut Description) {
     let settings = DfttestSettings::default();
+    list.has(
+        "rule",
+        "What to do with each frequency. `wiener` with a power of 1 by default.",
+        &settings.rule,
+    );
+    list.has(
+        "sigma",
+        "How strong the noise is, or a factor: see `rule`. 8 by default.",
+        &settings.sigma,
+    );
     list.has(
         "block_size",
         "Rows and columns of a block, from 2 to 64. 16 by default.",
@@ -1600,6 +1616,8 @@ fn describe_dfttest(list: &mut Description) {
 
 fn dfttest(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = DfttestSettings::default();
+    given.set("rule", &mut settings.rule)?;
+    given.set("sigma", &mut settings.sigma)?;
     given.set("block_size", &mut settings.block_size)?;
     given.set("overlap", &mut settings.overlap)?;
     given.set("frames", &mut settings.frames)?;
@@ -1710,6 +1728,11 @@ fn describe_deband(list: &mut Description) {
     list.has("detail_most_bend", "How much a line may bend that goes from a sample through the middle to the one across: the sum of the two less twice the middle has to be smaller, in thresholds of the plane, from 0.01 to 100. Smaller keeps more texture. 1 by default.", &detail.most_bend);
     list.has("detail_is_gradual", "Whether smoothing fades out over the last third of each limit, instead of stopping at once at the limit. On by default, which is mode 6. Off is mode 5.", &detail.is_gradual);
     list.has(
+        "detail_slopes",
+        "Whether to smooth even slopes more, which is mode 7. `none` by default.",
+        &detail.slopes,
+    );
+    list.has(
         "seed",
         "Another number picks other samples. 0 by default.",
         &settings.seed,
@@ -1729,6 +1752,7 @@ fn deband(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     given.set("detail_most_difference", &mut detail.most_difference)?;
     given.set("detail_most_bend", &mut detail.most_bend)?;
     given.set("detail_is_gradual", &mut detail.is_gradual)?;
+    given.set("detail_slopes", &mut detail.slopes)?;
     settings.detail = has_detail.then_some(detail);
     given.set("seed", &mut settings.seed)?;
     clip.deband(&settings).map_err(|error| error.to_string())
@@ -2329,12 +2353,18 @@ fn describe_enlarge(list: &mut Description) {
         "Which sides get longer. Both by default.",
         &settings.sides,
     );
+    list.has(
+        "doubler",
+        "What makes the new samples. By default `nnedi3` with its default settings.",
+        &settings.doubler,
+    );
 }
 
 fn enlarge(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = EnlargeSettings::default();
     given.set("times", &mut settings.times)?;
     given.set("sides", &mut settings.sides)?;
+    given.set("doubler", &mut settings.doubler)?;
     clip.enlarge(&settings).map_err(|error| error.to_string())
 }
 
@@ -2348,6 +2378,11 @@ fn describe_descale(list: &mut Description) {
         "What was taken for samples beyond the edges. `mirrored` by default.",
         &settings.beyond_edges,
     );
+    list.has(
+        "area",
+        "Which part of the small picture was enlarged. `none`, the default, for all of it.",
+        &settings.area,
+    );
 }
 
 fn descale(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
@@ -2356,6 +2391,7 @@ fn descale(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = DescaleSettings::default();
     given.set("kernel", &mut settings.kernel)?;
     given.set("beyond_edges", &mut settings.beyond_edges)?;
+    given.set("area", &mut settings.area)?;
     clip.descale(width, height, &settings)
         .map_err(|error| error.to_string())
 }
@@ -2917,6 +2953,11 @@ fn tone_map(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 fn describe_hdr_to_sdr(list: &mut Description) {
     let settings = HdrToSdrSettings::default();
     list.has(
+        "brightness",
+        "How bright the video is. By default it is measured, with 24 frames before.",
+        &settings.brightness,
+    );
+    list.has(
         "gamut",
         "Which colours it uses. Those of digital cinema by default.",
         &settings.gamut,
@@ -2926,6 +2967,7 @@ fn describe_hdr_to_sdr(list: &mut Description) {
         "Where colours go that ordinary video cannot show. `perceptual` by default.",
         &settings.mapping,
     );
+    list.has("curve", "How the brightness is fitted into that of ordinary video. `spline` with a contrast of 0.5 by default.", &settings.curve);
     list.has(
         "detail",
         "Keeps contrast in small details.",
@@ -2942,8 +2984,10 @@ fn describe_hdr_to_sdr(list: &mut Description) {
 
 fn hdr_to_sdr(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = HdrToSdrSettings::default();
+    given.set("brightness", &mut settings.brightness)?;
     given.set("gamut", &mut settings.gamut)?;
     given.set("mapping", &mut settings.mapping)?;
+    given.set("curve", &mut settings.curve)?;
     let mut has_detail = settings.detail.is_some() || given.has_any("detail_");
     given.set("detail", &mut has_detail)?;
     let mut detail = settings.detail.take().unwrap_or_default();
@@ -3191,6 +3235,7 @@ fn yahr(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 fn describe_based_aa(list: &mut Description) {
     let settings = BasedAaSettings::default();
     list.has("enlargement", "How much larger to work, from 1 to 4: `rfactor` of the original. More keeps more detail and takes longer. 2 by default. Above 2 the picture is first made 4 times as wide and high.", &settings.enlargement);
+    list.has("doubler", "What enlarges the picture. By default `nnedi3` with its default settings. With an `enlargement` of 1 it has nothing to do.", &settings.doubler);
     list.has("directions_connects", "How much it counts that the samples around fit along a direction, from 0 to 1: `alpha` of the original. More connects more lines, and makes more mistakes.", &settings.directions.connects);
     list.has("directions_steepens", "How much flat directions cost, from 0 to 1: `beta`. More keeps to steep ones. With `directions_connects` it is at most 1 together. What is left of 1 counts how much the made sample differs from those above and below.", &settings.directions.steepens);
     list.has(
@@ -3216,6 +3261,7 @@ fn describe_based_aa(list: &mut Description) {
 fn based_aa(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = BasedAaSettings::default();
     given.set("enlargement", &mut settings.enlargement)?;
+    given.set("doubler", &mut settings.doubler)?;
     given.set("directions_connects", &mut settings.directions.connects)?;
     given.set("directions_steepens", &mut settings.directions.steepens)?;
     given.set(
@@ -3589,11 +3635,23 @@ fn overlay(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 
 fn describe_fix_edge_lines(list: &mut Description) {
     let settings = EdgeLinesSettings::default();
+    list.has(
+        "rows",
+        "The rows to correct, up to 64. None by default.",
+        &settings.rows,
+    );
+    list.has(
+        "columns",
+        "The columns to correct after that, up to 64. None by default.",
+        &settings.columns,
+    );
     list.has("protects_black_and_white", "Whether to leave black and white as they are, and what is close to them nearly so. On by default. It is not for U and V.", &settings.protects_black_and_white);
 }
 
 fn fix_edge_lines(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = EdgeLinesSettings::default();
+    given.set("rows", &mut settings.rows)?;
+    given.set("columns", &mut settings.columns)?;
     given.set(
         "protects_black_and_white",
         &mut settings.protects_black_and_white,

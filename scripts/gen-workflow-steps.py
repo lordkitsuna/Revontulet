@@ -53,12 +53,10 @@ FRAMES_AROUND = {
     "compensate_camera": "motion::as_far_as(settings.offset)",
 }
 
-# Choices whose default carries numbers, which a name cannot say.
-NOT_BY_NAME = {"DfttestRule", "HdrToneCurve"}
-
-# What by_hand.rs and phrases.rs read, as it has numbers of its own.
-CHOICES_BY_HAND = {"Blur", "DescaleKernel", "FilledRows", "InterpolateRate", "MotionMaskKind",
-                   "ResizeKernel", "ToneCurve"}
+# What by_hand.rs and the files with phrases read, as it has numbers of its own.
+CHOICES_BY_HAND = {"BlockCodec", "Blur", "DebandSlopes", "DescaleArea", "DescaleKernel", "DfttestRule",
+                   "DfttestSigma", "Doubler", "EdgeLine", "Enlarger", "FilledRows", "HdrBrightness",
+                   "HdrToneCurve", "InterpolateRate", "MotionMaskKind", "ResizeKernel", "ToneCurve"}
 
 # What a setting is that has to be there: of one step, or else of all.
 NEEDED = {
@@ -141,6 +139,8 @@ REWORDED = {
     "`Blur::Mean(8)`": "`mean:8`",
     "As in `calculate`, numbers go": "Numbers go",
     "`select_every(2, &[0])` keeps": "`select_every 2 0` keeps",
+    "see `dfttest_rule`": "see `rule`",
+    " The original takes `art_cnn` with the weights `R8F64`, for which the clip has to be in floats.": "",
     " For other ways to mix the two, make `over` with `calculate` first.": "",
     "mix the result with the clip, for example with `calculate` of `revontulet-filters`.":
         "mix the result with the clip, for example with `merge`.",
@@ -262,8 +262,6 @@ def main():
         kind = kind.strip()
         if kind in SIMPLE:
             return True
-        if kind in NOT_BY_NAME:
-            return False
         if kind in CHOICES_BY_HAND:
             return True
         if kind in enums and kind in crates and enums[kind]:

@@ -210,6 +210,7 @@ fn explain(name: &str) -> Result<String, String> {
     let mut text = format!("{name}\n{}\n", wrapped(step.about, 2));
     for setting in step.settings() {
         let default = match &setting.default {
+            Some(default) if default.is_empty() => "nothing if left out".to_owned(),
             Some(default) => format!("{default} if left out"),
             None => "needed".to_owned(),
         };

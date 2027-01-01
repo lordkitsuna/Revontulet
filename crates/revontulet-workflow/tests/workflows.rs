@@ -625,6 +625,73 @@ fn steps_that_follow_motion_find_it_themselves() {
     );
 }
 
+/// Each of them has to do something, and another thing than the others.
+#[test]
+fn words_reach_the_filters() {
+    let folder = Folder::new("reach");
+    all_differ(
+        &folder,
+        &[
+            "dfttest",
+            "dfttest rule=wiener:0.5",
+            "dfttest rule=threshold sigma=100",
+            "dfttest rule=multiply sigma=0.5",
+            "dfttest rule=multiply_range:10:500:1 sigma=0.5",
+            "dfttest rule=enhance:10:500 sigma=2",
+            "dfttest sigma=0:2,0.5:8,1:12",
+            "compress_blocks",
+            "compress_blocks codec=mpeg2:8:10",
+            "compress_blocks codec=jpeg:30",
+            "fix_edge_lines rows=0:10,-1:-5",
+            "fix_edge_lines columns=0:10,-1:-5",
+            "based_aa",
+            "based_aa doubler=eedi2",
+            "based_aa doubler=sangnom",
+        ],
+    );
+    all_differ(
+        &folder,
+        &[
+            "enlarge",
+            "enlarge doubler=eedi2",
+            "enlarge doubler=sangnom",
+        ],
+    );
+    all_differ(
+        &folder,
+        &[
+            // Large and smooth, as it only changes what is nearly even. With `detail`, 8 bits need more than 1.
+            "resize 768 512\nblur mean:20 mean:20",
+            "resize 768 512\nblur mean:20 mean:20\ndeband threshold=2 detail=yes",
+            "resize 768 512\nblur mean:20 mean:20\ndeband threshold=2 detail_slopes=3:90",
+            "plane 0\ndescale 72 48",
+            "plane 0\ndescale 72 48 area=0.5:0:71:48",
+        ],
+    );
+    let light = |setting: &str| {
+        format!(
+            "set_colour matrix=bt2020_non_constant primaries=bt2020 transfer=pq range=limited\n\
+             convert layout=rgb bits=float\nhdr_to_sdr {setting}\n\
+             convert layout=yuv420 bits=8 matrix=bt709 range=limited chroma_location=left"
+        )
+    };
+    let settings = [
+        "",
+        "curve=bt2390:1",
+        "curve=bt2446a",
+        "curve=st2094_10",
+        "curve=reinhard:0.5",
+        "curve=mobius:0.3",
+        "curve=gamma:0.3",
+        "curve=hable",
+        "curve=linear:1",
+        "curve=clip",
+        "brightness=fixed:1000",
+    ];
+    let steps = settings.map(light);
+    all_differ(&folder, &steps.each_ref().map(String::as_str));
+}
+
 #[test]
 fn words_can_have_numbers() {
     let folder = Folder::new("words");

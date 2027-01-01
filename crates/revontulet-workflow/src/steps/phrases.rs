@@ -18,12 +18,13 @@ use crate::setting_info::Choice;
 use crate::setting_info::Input;
 
 /// The numbers behind a word, all of which have to be there.
-fn numbers<T: FromStr, const N: usize>(text: &str) -> Option<[T; N]> {
+pub(super) fn numbers<T: FromStr, const N: usize>(text: &str) -> Option<[T; N]> {
     let numbers: Option<Vec<T>> = text.split(':').map(|one| one.parse().ok()).collect();
     numbers?.try_into().ok()
 }
 
-fn unfit<T: Setting>(text: &str) -> String {
+/// What is wrong with a text that no value has.
+pub(super) fn unfit<T: Setting>(text: &str) -> String {
     format!("it is `{text}`, but takes {}", T::input().describe())
 }
 
