@@ -1515,7 +1515,7 @@ video, the others to one.
 |---|---|---|
 | `crossfade` | kagefunc | fades from one clip into the next |
 | `overlay` | havsfunc | lays a clip over another, at a place and with a mask |
-| `fix_edge_lines` | `rektlvls` of rekt | corrects rows and columns that are too dark or too bright |
+| `fix_edge_lines` | `rektlvls` of rekt, `FixBorderBrightness` of vs-jetpack | corrects rows and columns that are too dark or too bright, or wrong in U and V |
 | `subtitle_mask` | `hardsubmask` of kagefunc | finds subtitles in the picture, with a clip without them |
 | `fading_subtitle_mask` | `hardsubmask_fades` of kagefunc | the same for any colour, and while they fade |
 | `descale_mask` | `mask_descale` of kagefunc | finds what was not enlarged with the rest |
@@ -1695,6 +1695,11 @@ Differences on purpose:
   `AVERAGE` is `Average` and `MATCH` is `Nearer`. `colour` is 255 times `color`, plus 128 for U and V.
   A whole picture as the colour of the fade is missing, and so is `planes`. A sample that is infinite
   or no number spoils its whole frame.
+- `fix_edge_lines` follows `rektlvls` for the brightness and `FixBorderBrightness` for U and V, where
+  `brighter` is 100 times its number less 100. That one multiplies the brightness by such a number too,
+  and can protect other ranges than black and white, which are both missing. It also leaves the lowest
+  and the highest numbers of U and V alone, which are corrected here. Where a row and a column cross,
+  whole numbers are rounded, and cut off at the ends of their range, after each of the two.
 - `deblend` chooses and calculates frames by the same rules as vs-jetpack's, which were checked by
   running the original (3.0.0, 2026-12-31). There, combed frames and scenes come from what `vfm` writes into
   frames. `deblend_bob` is `BlendedSource::Bobbed`, and gets `vinverse` too, unless it is turned off.

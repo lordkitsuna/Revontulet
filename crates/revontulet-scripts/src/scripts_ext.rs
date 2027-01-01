@@ -171,10 +171,12 @@ pub trait ScriptsExt: Sized {
     fn overlay(self, over: Clip, settings: &OverlaySettings) -> Result<Clip>;
 
     /// Makes single rows and columns brighter or darker, as those at the edges of a picture are
-    /// often wrong. It works on the brightness only, and takes whole numbers for limited range.
+    /// often wrong. U and V can be corrected too, which makes them more or less colourful. Whole
+    /// numbers are taken for full range in RGB and for limited range otherwise.
     ///
     /// # Errors
-    /// If the clip is RGB, or a line does not exist, is there twice or has a number out of range.
+    /// If a line does not exist, is there twice, has a number out of range or is for no plane of the
+    /// clip.
     fn fix_edge_lines(self, settings: &EdgeLinesSettings) -> Result<Clip>;
 
     /// White on subtitles that are part of the picture, from a clip without them. They have to

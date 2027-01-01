@@ -354,6 +354,113 @@ fn edge_lines_equal_the_original() {
     }
 }
 
+/// What `FixBorderBrightness` of vs-jetpack makes of this picture.
+#[test]
+fn edge_lines_of_u_and_v_equal_the_original() {
+    let clip = painted(PlaneLayout::Yuv420, [8, 8], 1, |at| {
+        (60 + (at.y * 29 + at.x * 17 + at.plane * 11) % 120) as f32
+    });
+    let line = |line, brighter| EdgeLine::in_planes(line, brighter, [false, true, true]);
+    let mut settings = EdgeLinesSettings::default();
+    settings.rows = vec![line(0, 30.0), line(-1, -50.0)];
+    settings.columns = vec![line(1, -20.0)];
+    let made = clip.clone().fix_edge_lines(&settings);
+    let made = made.expect("valid settings");
+    let expected: [[u8; 16]; 2] = [
+        [
+            54, 86, 98, 120, 100, 119, 134, 151, 129, 142, 163, 60, 143, 147, 100, 108,
+        ],
+        [
+            68, 98, 112, 134, 111, 128, 145, 162, 140, 151, 174, 71, 148, 103, 106, 114,
+        ],
+    ];
+    assert_eq!(plane(&made, 0, 0), plane(&clip, 0, 0), "Y stays");
+    for (number, expected) in [(1, expected[0]), (2, expected[1])] {
+        let found = plane(&made, 0, number);
+        let is_close = |(found, expected): (&u8, &u8)| found.abs_diff(*expected) <= 1;
+        let all_are = found.iter().zip(&expected).all(is_close);
+        assert!(all_are, "plane {number}: {found:?}, not {expected:?}");
+    }
+    revontulet_testkit::check_gpu(&made, 1.0);
+}
+
+#[test]
+fn edge_lines_of_rgb_change_all_or_the_chosen_planes() {
+    let mut settings = EdgeLinesSettings::default();
+    settings.protects_black_and_white = false;
+    // Twice as bright and half, as black is 0.
+    settings.rows = vec![
+        EdgeLine::new(0, 50.0),
+        EdgeLine::new(1, -50.0),
+        EdgeLine::in_planes(2, 50.0, [false, false, true]),
+    ];
+    let clip = flat(PlaneLayout::Rgb, [16, 16], [40.0, 100.0, 120.0]);
+    let made = clip.fix_edge_lines(&settings).expect("valid settings");
+    let expected = [[80, 20, 40, 40], [200, 50, 100, 100], [240, 60, 240, 120]];
+    for (number, expected) in expected.into_iter().enumerate() {
+        let found = plane(&made, 0, number);
+        let found = [0, 1, 2, 3].map(|y| found[y * 16]);
+        assert_eq!(found, expected, "plane {number}");
+    }
+}
+
+/// The same row of Y and U, the last column of U, and numbers that limited range does not have.
+#[test]
+fn planes_have_edge_lines_of_their_own() {
+    let u = |line, brighter| EdgeLine::in_planes(line, brighter, [false, true, false]);
+    let clip = || flat(PlaneLayout::Yuv420, [8, 8], [40.0, 10.0, 120.0]);
+    let mut settings = EdgeLinesSettings::default();
+    settings.rows = vec![EdgeLine::new(0, 0.0), u(0, -50.0), u(1, 5.0)];
+    settings.columns = vec![u(-1, -100.0)];
+    let made = clip().fix_edge_lines(&settings).expect("valid settings");
+    let made = &plane(&made, 0, 1)[..12];
+    assert_eq!(made, [69, 69, 69, 128, 4, 4, 4, 128, 10, 10, 10, 128]);
+    settings.rows = vec![u(0, 5.0), u(-4, 5.0)];
+    let error = clip()
+        .fix_edge_lines(&settings)
+        .expect_err("both are row 0");
+    assert!(error.to_string().contains("twice"), "{error}");
+}
+
+/// It stays if it is protected, and cannot get brighter.
+#[test]
+fn edge_lines_know_white_of_rgb_in_10_bits() {
+    let shape = FrameShape::new(SampleFormat::U10, PlaneLayout::Rgb, 8, 8);
+    let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
+    for (protects, brighter) in [(true, -50.0), (false, 50.0)] {
+        let properties = FrameProperties::default();
+        let clip = revontulet_testkit::painted_clip(info.clone(), properties, |_| 1023.0);
+        let mut settings = EdgeLinesSettings::default();
+        settings.protects_black_and_white = protects;
+        settings.rows = vec![EdgeLine::new(0, brighter)];
+        let made = clip.fix_edge_lines(&settings).expect("valid settings");
+        assert_eq!(first_stored(&made), 1023, "{protects}");
+    }
+}
+
+/// U and V have half as many rows here, and a grey clip has none.
+#[test]
+fn edge_lines_have_to_exist_in_their_planes() {
+    let with = |line: isize, planes| {
+        let mut settings = EdgeLinesSettings::default();
+        settings.rows = vec![EdgeLine::in_planes(line, 5.0, planes)];
+        settings
+    };
+    let clip = |layout| flat(layout, [16, 16], [40.0, 100.0, 120.0]);
+    let [only_y, only_u] = [[true, false, false], [false, true, false]];
+    for (layout, settings, is_possible) in [
+        (PlaneLayout::Yuv420, with(8, only_y), true),
+        (PlaneLayout::Yuv420, with(7, only_u), true),
+        (PlaneLayout::Yuv420, with(8, only_u), false),
+        (PlaneLayout::Yuv444, with(8, only_u), true),
+        (PlaneLayout::Grey, with(0, only_u), false),
+        (PlaneLayout::Yuv420, with(0, [false; 3]), false),
+    ] {
+        let made = clip(layout).fix_edge_lines(&settings);
+        assert_eq!(made.is_ok(), is_possible, "{layout:?}, {:?}", settings.rows);
+    }
+}
+
 #[test]
 fn impossible_edge_lines_are_refused() {
     let wrong = [
