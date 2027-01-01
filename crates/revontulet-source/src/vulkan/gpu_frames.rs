@@ -160,6 +160,7 @@ const UNUSED = {unused}u;
                 word(stride.div_ceil(GROUP_SIDE))?,
                 word(size.height.div_ceil(GROUP_SIDE))?,
             ],
+            work: size.row / self.sample_bytes * size.height,
         }))
     }
 }

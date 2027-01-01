@@ -55,8 +55,26 @@ impl TimelineSemaphore {
         self.promised.store(value, Ordering::Release);
     }
 
+    /// Whether at least `count` submissions are not done yet, if each signals the next higher
+    /// value.
+    pub(crate) fn has_in_flight(&self, count: u64) -> Result<bool, GpuError> {
+        // Once this one is done, fewer than `count` are left.
+        match (self.promised() + 1).checked_sub(count) {
+            None | Some(0) => Ok(false),
+            Some(value) => Ok(!self.wait_for(value, 0)?),
+        }
+    }
+
     /// Waits until the work that signals `value`, and all before it, is done.
     pub(crate) fn wait(&self, value: u64) -> Result<(), GpuError> {
+        // Without a limit: the driver resets a hung GPU, which ends the wait
+        // with a lost device.
+        self.wait_for(value, u64::MAX).map(|_| ())
+    }
+
+    /// Waits for at most `nanoseconds`. Returns whether the work that signals `value`, and all
+    /// before it, is done.
+    fn wait_for(&self, value: u64, nanoseconds: u64) -> Result<bool, GpuError> {
         use vulkanalia::vk::DeviceV1_2;
         use vulkanalia::vk::HasBuilder;
 
@@ -66,12 +84,10 @@ impl TimelineSemaphore {
         let info = vk::SemaphoreWaitInfo::builder()
             .semaphores(&semaphores)
             .values(&values);
-        // Without a limit: the driver resets a hung GPU, which ends the wait
-        // with a lost device.
         // SAFETY: the semaphore is a live timeline semaphore of the device.
-        unsafe { self.device.device().wait_semaphores(&info, u64::MAX) }
+        let code = unsafe { self.device.device().wait_semaphores(&info, nanoseconds) }
             .map_err(|code| self.device.error("vkWaitSemaphores", code))?;
-        Ok(())
+        Ok(code != vk::SuccessCode::TIMEOUT)
     }
 }
 

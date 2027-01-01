@@ -34,11 +34,6 @@ use crate::gpu::transfer;
 /// for every frame gets here.
 const MAX_SHADERS: usize = 1000;
 
-/// How many samples passes may write in one submission. Drivers reset a GPU
-/// that works on one submission for seconds, and other programs wait for its
-/// end. This is some milliseconds of work for a fast GPU.
-const SUBMITTED_SAMPLES: usize = 32_000_000;
-
 const ANOTHER_FAILED: &str = "the work of another thread panicked";
 
 /// The GPU's side of one render.
@@ -60,12 +55,6 @@ struct ShaderKey {
     shader: GpuShader,
     target: SampleKind,
     sources: Vec<SampleKind>,
-}
-
-/// A run and how many samples it makes.
-struct SizedRun {
-    run: ShaderRun,
-    size: usize,
 }
 
 impl std::fmt::Debug for Gpu {
@@ -134,7 +123,7 @@ impl Gpu {
         &self,
         passes: &[GpuPass],
         pictures: &mut Pictures<'_>,
-    ) -> Result<Vec<SizedRun>> {
+    ) -> Result<Vec<GpuCommand>> {
         let mut runs = Vec::with_capacity(passes.len());
         for pass in passes {
             runs.push(self.shader_run(pass, pictures)?);
@@ -145,22 +134,7 @@ impl Gpu {
         }
     }
 
-    /// Submits runs in several parts if there are many.
-    fn submit(&self, runs: Vec<SizedRun>) -> Result<()> {
-        let mut commands = Vec::new();
-        let mut samples = 0;
-        for SizedRun { run, size } in runs {
-            if samples > 0 && samples + size > SUBMITTED_SAMPLES {
-                self.submit_part(std::mem::take(&mut commands))?;
-                samples = 0;
-            }
-            samples += size;
-            commands.push(GpuCommand::Run(run));
-        }
-        self.submit_part(commands)
-    }
-
-    fn submit_part(&self, commands: Vec<GpuCommand>) -> Result<()> {
+    fn submit(&self, commands: Vec<GpuCommand>) -> Result<()> {
         self.queue.submit(commands).map_err(|error| failed(&error))
     }
 
@@ -178,12 +152,12 @@ impl Gpu {
         let command = transfer::upload(frame, transfer::planes(&samples)?)?;
         // Submitted first: once the frame has the samples, any thread may
         // submit work that reads them.
-        self.submit_part(vec![command])?;
+        self.submit(vec![command])?;
         internals::add_gpu_samples(frame, samples);
         Ok(())
     }
 
-    fn shader_run(&self, pass: &GpuPass, pictures: &mut Pictures<'_>) -> Result<SizedRun> {
+    fn shader_run(&self, pass: &GpuPass, pictures: &mut Pictures<'_>) -> Result<GpuCommand> {
         let shader = internals::shader(pass);
         let declared = internals::declared(shader);
         let mut sources = Vec::new();
@@ -226,18 +200,16 @@ impl Gpu {
             sources: sources.iter().map(|source| source.kind.as_read()).collect(),
         })?;
         let groups = target.groups()?;
-        let size = target.width * target.height;
+        let work = target.width * target.height;
         let mut memory = vec![target.range];
         memory.extend(sources.into_iter().map(|source| source.range));
-        Ok(SizedRun {
-            run: ShaderRun {
-                shader: compiled,
-                memory,
-                parameters,
-                groups,
-            },
-            size,
-        })
+        Ok(GpuCommand::Run(ShaderRun {
+            shader: compiled,
+            memory,
+            parameters,
+            groups,
+            work,
+        }))
     }
 
     /// Compiles a shader the first time.

@@ -33,11 +33,21 @@ const MAX_GROUPS: u32 = 65_535;
 const KEPT_ON_GPU: usize = 512 << 20;
 const KEPT_ON_HOST: usize = 128 << 20;
 
-/// How many submissions may be waiting or running. Most frames take one, and many are so small
-/// that the GPU is done with a few of them before the next one comes.
-const QUEUED: usize = 32;
-/// How many bytes they may write in all. They hold that memory until they are done.
+/// How many submissions may be waiting or running.
+const QUEUED: usize = 8;
+/// How many bytes they may write in all, with what is not submitted yet. They hold that memory
+/// until they are done.
 const QUEUED_BYTES: usize = 512 << 20;
+
+/// With so many submissions ahead, the GPU has enough to do, and more work waits to be submitted
+/// together: a submission takes the host about a millisecond, and many frames take the GPU less.
+const ENOUGH_IN_FLIGHT: u64 = 2;
+
+/// What one submission may hold. Drivers reset a GPU that works on one submission for seconds, and
+/// other programs wait for its end. This much work is some milliseconds for a fast GPU.
+const MOST_WORK: usize = 32_000_000;
+const MOST_COMMANDS: usize = 256;
+const MOST_WRITTEN: usize = QUEUED_BYTES / 4;
 
 const LOCK: &str = "nothing panics while the queue is locked";
 
@@ -60,6 +70,20 @@ struct State {
     ring: SubmissionRing,
     /// One for each entry of `ring`.
     slots: Vec<Slot>,
+    /// Not submitted yet.
+    waiting: Batch,
+    /// Once a submission has failed, nobody can tell which frames lack its results. So all that
+    /// comes later fails as well.
+    failed: Option<GpuError>,
+}
+
+/// Commands for one submission.
+#[derive(Default)]
+struct Batch {
+    commands: Vec<GpuCommand>,
+    work: usize,
+    /// How many bytes they write.
+    written: usize,
 }
 
 /// What a submission uses until the GPU is done with it.
@@ -92,6 +116,14 @@ impl GpuCommand {
             Self::Run(run) => run.memory.first().map_or(0, |range| range.size),
         }
     }
+
+    fn work(&self) -> usize {
+        match self {
+            // Copies are fast.
+            Self::Upload { .. } => 0,
+            Self::Run(run) => run.work,
+        }
+    }
 }
 
 /// One run of a shader.
@@ -104,6 +136,8 @@ pub struct ShaderRun {
     pub parameters: Vec<u32>,
     /// How many workgroups run, across and down.
     pub groups: [u32; 2],
+    /// About how long it takes, as the number of samples that a simple shader makes in that time.
+    pub work: usize,
 }
 
 /// A part of some memory.
@@ -128,12 +162,29 @@ impl MemoryRange {
 /// What [`ComputeQueue::shared`] hands out while somebody uses it.
 static SHARED: Mutex<Weak<ComputeQueue>> = Mutex::new(Weak::new());
 
+impl Batch {
+    fn add(&mut self, command: GpuCommand) {
+        self.work = self.work.saturating_add(command.work());
+        self.written = self.written.saturating_add(command.written_bytes());
+        self.commands.push(command);
+    }
+
+    /// Whether `command` has to go into the next one. An empty one takes everything.
+    fn is_full_for(&self, command: &GpuCommand) -> bool {
+        let is_over = |total: usize, more: usize, most| total.saturating_add(more) > most;
+        !self.commands.is_empty()
+            && (self.commands.len() >= MOST_COMMANDS
+                || is_over(self.work, command.work(), MOST_WORK)
+                || is_over(self.written, command.written_bytes(), MOST_WRITTEN))
+    }
+}
+
 impl State {
-    /// Waits until `written` more bytes are within [`QUEUED_BYTES`], or nothing else is left, and
-    /// lets go of what was waited for.
+    /// Waits until `written` more bytes and the next batch are within [`QUEUED_BYTES`], or nothing
+    /// else is left, and lets go of what was waited for.
     fn make_room(&mut self, written: usize) -> Result<(), GpuError> {
         let mut total: usize = self.slots.iter().map(|slot| slot.written).sum();
-        while total.saturating_add(written) > QUEUED_BYTES {
+        while total.saturating_add(written) > QUEUED_BYTES - MOST_WRITTEN {
             let writing = self.slots.iter_mut().filter(|slot| slot.written > 0);
             let Some(oldest) = writing.min_by_key(|slot| slot.done_at) else {
                 break;
@@ -207,6 +258,8 @@ impl ComputeQueue {
             state: Mutex::new(State {
                 ring: SubmissionRing::new(device, device.general_queue(), QUEUED)?,
                 slots: std::iter::repeat_with(Slot::default).take(QUEUED).collect(),
+                waiting: Batch::default(),
+                failed: None,
             }),
         })
     }
@@ -253,11 +306,14 @@ impl ComputeQueue {
         GpuBuffer::new_mapped(&self.device, size.max(4), usage, None)
     }
 
-    /// Starts `commands`, after everything submitted before. Waits only if the
-    /// GPU is several submissions behind.
+    /// Runs `commands` after everything submitted before. They may wait for more to come, so that
+    /// small ones share a submission. They start at the latest with the next [`download`], which
+    /// is the only way to see their results. Waits if the GPU is far behind.
+    ///
+    /// [`download`]: Self::download
     ///
     /// # Errors
-    /// A command does not fit its memory or shader, or the GPU failed.
+    /// A command does not fit its memory or shader, or the GPU failed, maybe at earlier commands.
     ///
     /// # Panics
     /// If an earlier call panicked, which is a bug.
@@ -265,27 +321,25 @@ impl ComputeQueue {
         for command in &commands {
             self.check(command)?;
         }
-        let written = commands.iter().map(GpuCommand::written_bytes).sum();
         let mut state = self.state.lock().expect(LOCK);
-        state.make_room(written)?;
-        let State { ring, slots } = &mut *state;
-        let command_buffer = ring.begin()?;
-        let slot = &mut slots[ring.wait_for_entry()?];
-        // The entry's last work is done, so this lets go of its memory.
-        slot.source = None;
-        slot.commands = commands;
-        slot.written = written;
-        self.record_barrier(command_buffer);
-        self.record(command_buffer, slot)?;
-        slot.done_at = self.finish(ring)?;
-        Ok(())
+        for command in commands {
+            if state.waiting.is_full_for(&command) {
+                self.start(&mut state, None)?;
+            }
+            state.waiting.add(command);
+        }
+        let is_waiting = !state.waiting.commands.is_empty();
+        if is_waiting && !state.ring.done().has_in_flight(ENOUGH_IN_FLIGHT)? {
+            self.start(&mut state, None)?;
+        }
+        state.failed.clone().map_or(Ok(()), Err)
     }
 
     /// Starts copying a range to main memory, after everything submitted
     /// before.
     ///
     /// # Errors
-    /// The range is outside its memory, or the GPU failed.
+    /// The range is outside its memory, or the GPU failed, maybe at earlier commands.
     ///
     /// # Panics
     /// If an earlier call panicked, which is a bug.
@@ -296,22 +350,58 @@ impl ComputeQueue {
             None => self.host_buffer(range.size, vk::BufferUsageFlags::TRANSFER_DST)?,
         };
         let mut state = self.state.lock().expect(LOCK);
-        let State { ring, slots } = &mut *state;
-        let command_buffer = ring.begin()?;
-        let slot = &mut slots[ring.wait_for_entry()?];
-        slot.commands.clear();
-        slot.written = 0;
-        slot.source = Some(Arc::clone(&range.memory));
-        self.record_barrier(command_buffer);
-        self.record_download(command_buffer, range, &target);
-        let arrived = self.finish(ring)?;
+        let arrived = self.start(&mut state, Some((range, &target)))?;
         Ok(Download::new(
             target,
             &self.download_pool,
             range.size,
-            ring.done(),
+            state.ring.done(),
             arrived,
         ))
+    }
+
+    /// Submits what is waiting, and then a copy to main memory. Returns what the ring's semaphore
+    /// reaches when all of it is done.
+    fn start(
+        &self,
+        state: &mut State,
+        copy: Option<(&MemoryRange, &GpuBuffer)>,
+    ) -> Result<u64, GpuError> {
+        if let Some(error) = &state.failed {
+            return Err(error.clone());
+        }
+        let batch = std::mem::take(&mut state.waiting);
+        let started = self.try_start(state, batch, copy);
+        if let Err(error) = &started {
+            state.failed = Some(error.clone());
+        }
+        started
+    }
+
+    fn try_start(
+        &self,
+        state: &mut State,
+        batch: Batch,
+        copy: Option<(&MemoryRange, &GpuBuffer)>,
+    ) -> Result<u64, GpuError> {
+        state.make_room(batch.written)?;
+        let State { ring, slots, .. } = state;
+        let command_buffer = ring.begin()?;
+        let slot = &mut slots[ring.wait_for_entry()?];
+        // The entry's last work is done, so this lets go of its memory.
+        slot.source = copy.map(|(range, _)| Arc::clone(&range.memory));
+        slot.commands = batch.commands;
+        slot.written = batch.written;
+        self.record_barrier(command_buffer);
+        self.record(command_buffer, slot)?;
+        if let Some((range, target)) = copy {
+            if !slot.commands.is_empty() {
+                self.record_barrier(command_buffer);
+            }
+            self.record_download(command_buffer, range, target);
+        }
+        slot.done_at = self.finish(ring)?;
+        Ok(slot.done_at)
     }
 
     fn finish(&self, ring: &mut SubmissionRing) -> Result<u64, GpuError> {

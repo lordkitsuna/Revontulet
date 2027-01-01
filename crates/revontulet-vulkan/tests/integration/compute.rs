@@ -68,6 +68,7 @@ fn step(
         memory: vec![all(to), all(from)],
         parameters: vec![parameter],
         groups: [u32::try_from(COUNT.div_ceil(8)).expect("few groups"), 1],
+        work: COUNT,
     }
 }
 
@@ -113,6 +114,9 @@ fn every_step_sees_the_one_before() {
     check_chain(&queue, 40, 100);
     check_chain(&queue, 40, 1);
     check_chain(&queue, 41, 3);
+    // More than one submission holds.
+    check_chain(&queue, 600, 1);
+    check_chain(&queue, 600, 600);
 }
 
 /// The GPU can be far behind, and work that waits holds its memory.
