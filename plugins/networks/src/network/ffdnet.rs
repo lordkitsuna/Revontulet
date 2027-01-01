@@ -3,6 +3,7 @@
 use super::builder::Builder;
 use super::builder::Reason;
 use super::builder::Step;
+use super::layer::Bend;
 use super::layer::Kind;
 use super::layer::Network;
 use super::layer::Packing;
@@ -21,7 +22,9 @@ pub(crate) fn network(weights: &Weights, planes: usize) -> Result<Network, Reaso
     let count = named.count();
     for layer in 0..count.max(1) {
         let mut step = Step::new(Kind::Around, layer);
-        step.is_limited = layer + 1 < count;
+        if layer + 1 < count {
+            step.bend = Bend::Limited;
+        }
         builder.add(step, &name(layer, "weight"), Some(&name(layer, "bias")))?;
     }
     builder.check()?;
@@ -34,6 +37,8 @@ pub(crate) fn network(weights: &Weights, planes: usize) -> Result<Network, Reaso
     Ok(Network {
         planes,
         packing,
+        made_as: packing,
+        is_held: false,
         step: packing.scale(),
         // Each layer looks one sample farther, so nothing beyond this counts at all.
         reach: count * packing.scale(),

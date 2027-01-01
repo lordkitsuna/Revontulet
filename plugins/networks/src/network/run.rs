@@ -1,10 +1,16 @@
 //! Running a network on the CPU.
 
+use super::layer::Bend;
 use super::layer::FOUR;
 use super::layer::Kind;
 use super::layer::Layer;
 use super::layer::Network;
 use super::layer::Packing;
+
+/// Holds a sample between black and white. What is no number becomes black.
+pub(crate) fn held(sample: f32) -> f32 {
+    if sample > 0.0 { sample.min(1.0) } else { 0.0 }
+}
 
 /// Some planes of the same size, one after the other.
 #[derive(Clone, Debug)]
@@ -39,8 +45,8 @@ impl Planes {
 }
 
 impl Network {
-    /// Cleans a part of a frame. `picture` has its planes one after the other, and so has the
-    /// result.
+    /// What the network makes of a part of a frame. `picture` has its planes one after the other,
+    /// and so has the result.
     pub(crate) fn run(&self, picture: &[f32], size: [usize; 2], strength: f32) -> Vec<f32> {
         // The last layer that needs each picture.
         let mut last_uses = vec![0; self.layers.len() + 1];
@@ -85,17 +91,24 @@ impl Network {
         packed
     }
 
-    fn unpacked(&self, made: &Planes, [width, height]: [usize; 2]) -> Vec<f32> {
-        let scale = self.packing.scale();
+    /// `size` is that of the part of the frame before.
+    fn unpacked(&self, made: &Planes, size: [usize; 2]) -> Vec<f32> {
+        let [width, height] = size.map(|side| side * self.enlarges());
+        let scale = self.made_as.scale();
         let mut picture = vec![0.0; width * height * self.planes];
-        for plane in 0..self.packing.strength_plane(self.planes) {
-            let to = self.packing.place(plane);
+        for plane in 0..self.made_as.strength_plane(self.planes) {
+            let to = self.made_as.place(plane);
             for y in 0..made.size[1] {
                 let row = (to.plane * height + y * scale + to.y) * width;
                 let samples = picture[row + to.x..].iter_mut().step_by(scale);
                 for (to, from) in samples.zip(made.row(plane, y)) {
                     *to = *from;
                 }
+            }
+        }
+        if self.is_held {
+            for sample in &mut picture {
+                *sample = held(*sample);
             }
         }
         picture
@@ -129,10 +142,12 @@ impl Network {
         if let Some(other) = layer.added_after {
             made.add(picture(other));
         }
-        if layer.is_limited {
-            for sample in &mut made.samples {
-                *sample = sample.max(0.0);
-            }
+        for sample in &mut made.samples {
+            *sample = match layer.bend {
+                Bend::Straight => break,
+                Bend::Limited => sample.max(0.0),
+                Bend::Smooth => *sample / (1.0 + (-*sample).exp()),
+            };
         }
         made
     }

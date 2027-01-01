@@ -7,6 +7,7 @@ use revontulet_api::GpuWork;
 
 use super::around::Around;
 use super::stretch;
+use crate::network::Bend;
 use crate::network::FOUR;
 use crate::network::Kind;
 use crate::network::Layer;
@@ -53,9 +54,11 @@ pub(super) fn after(layer: &Layer) -> String {
     if layer.added_after.is_some() {
         text += "    made += added_after(at);\n";
     }
-    if layer.is_limited {
-        text += "    made = max(made, vec4(0.0));\n";
-    }
+    text += match layer.bend {
+        Bend::Straight => "",
+        Bend::Limited => "    made = max(made, vec4(0.0));\n",
+        Bend::Smooth => "    made = made / (1.0 + exp(-made));\n",
+    };
     text + "    return made;\n}\n"
 }
 

@@ -1,5 +1,6 @@
 //! Putting a network together from the tables of a file.
 
+use super::layer::Bend;
 use super::layer::FOUR;
 use super::layer::Kind;
 use super::layer::Layer;
@@ -31,7 +32,7 @@ pub(super) struct Step {
     pub source: usize,
     pub added_before: Option<usize>,
     pub added_after: Option<usize>,
-    pub is_limited: bool,
+    pub bend: Bend,
 }
 
 impl Step {
@@ -41,7 +42,7 @@ impl Step {
             source,
             added_before: None,
             added_after: None,
-            is_limited: false,
+            bend: Bend::Straight,
         }
     }
 }
@@ -113,7 +114,7 @@ impl<'weights> Builder<'weights> {
             source: step.source,
             added_before: step.added_before,
             added_after: step.added_after,
-            is_limited: step.is_limited,
+            bend: step.bend,
             biases,
             weights,
         });

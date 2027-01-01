@@ -1,5 +1,6 @@
 //! The recipes of `docs/filters.md` that are more than one filter. They stand there word for word.
 
+use revontulet_api::ChromaLocation;
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::ColourDescription;
@@ -16,15 +17,19 @@ use revontulet_edges::EdgeMaskSettings;
 use revontulet_edges::EdgeOperator;
 use revontulet_edges::EdgesExt;
 use revontulet_filters::Blur;
+use revontulet_filters::Conversion;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::Read;
+use revontulet_filters::ResizeKernel;
 use revontulet_grain::DebandSettings;
 use revontulet_grain::GrainExt;
 use revontulet_motion::CompensateSettings;
 use revontulet_motion::MotionExt;
 use revontulet_motion::SearchSettings;
+use revontulet_networks::NetworksExt;
+use revontulet_networks::Weights;
 use revontulet_scripts::ScriptsExt;
 use revontulet_testkit::Position;
 
@@ -344,4 +349,56 @@ fn dark_places_are_white() {
     check(&made, |at| {
         ((128.0 - at.x as f32 * 4.0) * 5.0).clamp(0.0, 255.0)
     });
+}
+
+fn twice_as_large(clip: Clip, weights: &Weights) -> Result<Clip> {
+    let (width, height) = (2 * clip.info().width, 2 * clip.info().height);
+    let layout = clip.info().layout;
+    let mut floats = Conversion::default();
+    floats.sample = Some(SampleFormat::F32);
+    let clip = clip.convert(&floats)?;
+    let brightness = clip.clone().plane(0)?.artcnn(weights)?;
+    let colours = clip.resize(width, height, ResizeKernel::Bicubic { b: 0.0, c: 0.5 })?;
+    let [u, v] = [colours.clone().plane(1)?, colours.plane(2)?];
+    brightness.join_planes([u, v], layout)
+}
+
+#[test]
+fn colours_follow_the_enlarged_brightness() -> Result<()> {
+    let weights = Weights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Yuv420, SIDE, SIDE);
+    let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
+    let mut stated = FrameProperties::default();
+    stated.colour.range = ColourRange::Limited;
+    stated.colour.matrix = MatrixCoefficients::Bt709;
+    stated.colour.chroma_location = ChromaLocation::Left;
+    let paint = |at: Position| [60 + at.x + at.y, 90 + at.x, 150 + at.y][at.plane] as f32;
+    let clip = revontulet_testkit::painted_clip(info, stated, paint);
+    let made = twice_as_large(clip.clone(), &weights)?;
+    let found = revontulet_testkit::render_frame(&made, 0)?;
+    assert_eq!(made.info().layout, PlaneLayout::Yuv420);
+    assert_eq!([made.info().width, made.info().height], [2 * SIDE; 2]);
+
+    let mut floats = Conversion::default();
+    floats.sample = Some(SampleFormat::F32);
+    let alone = clip.convert(&floats)?.plane(0)?.artcnn(&weights)?;
+    let alone = revontulet_testkit::render_frame(&alone, 0)?;
+    for (alone, found) in alone.rows::<f32>(0)?.zip(found.rows::<f32>(0)?) {
+        for (alone, found) in alone.iter().zip(found) {
+            // Putting planes together can change the last digits.
+            let is_same = (alone - found).abs() < 1e-6;
+            assert!(is_same, "the brightness is {found}, and {alone} alone");
+        }
+    }
+    // 112 is the most that U or V can be away from 128, which is then 0.5.
+    let middle = |plane: usize| -> Result<f32> {
+        let row = found.rows::<f32>(plane)?.nth(SIDE / 2);
+        Ok(row.expect("a row in the middle")[SIDE / 2] * 224.0 + 128.0)
+    };
+    for (plane, expected) in [(1, 90.0 + 16.0), (2, 150.0 + 16.0)] {
+        let found = middle(plane)?;
+        assert!((found - expected).abs() < 0.5, "{plane}: {found}");
+    }
+    revontulet_testkit::check_gpu(&made, 0.0001);
+    Ok(())
 }

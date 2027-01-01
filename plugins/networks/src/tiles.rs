@@ -25,6 +25,16 @@ impl Span {
     pub(crate) fn size(self) -> usize {
         self.end - self.start
     }
+
+    /// The same span in a picture that is this many times as large.
+    pub(crate) fn enlarged(self, times: usize) -> Self {
+        Self {
+            start: self.start * times,
+            end: self.end * times,
+            first: self.first * times,
+            last: self.last * times,
+        }
+    }
 }
 
 /// Cuts `side` into `count` parts, whose ends are multiples of `step`.

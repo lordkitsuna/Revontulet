@@ -7,6 +7,7 @@
 use super::builder::Builder;
 use super::builder::Reason;
 use super::builder::Step;
+use super::layer::Bend;
 use super::layer::Kind;
 use super::layer::Network;
 use super::layer::Packing;
@@ -35,7 +36,7 @@ fn pairs(
             break;
         }
         let mut step = Step::new(Kind::Around, picture);
-        step.is_limited = true;
+        step.bend = Bend::Limited;
         let between = builder.add(step, &name(0), None)?;
         let mut step = Step::new(Kind::Around, between);
         step.added_after = Some(picture);
@@ -89,6 +90,8 @@ pub(crate) fn network(weights: &Weights, planes: usize) -> Result<Network, Reaso
     Ok(Network {
         planes,
         packing,
+        made_as: packing,
+        is_held: false,
         step: 1 << SIZES,
         reach: REACH,
         layers: builder.layers,

@@ -35,6 +35,11 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {
 ";
 
 /// Makes the picture that the network gets from a tile that begins at `left`, `top`.
+/// 0 for what is no number, too.
+const HELD: &str = "
+fn held(sample: f32) -> f32 { return select(0.0, min(sample, 1.0), sample > 0.0); }
+";
+
 fn pack(network: &Network) -> GpuShader {
     let planes = &PLANES[..network.planes];
     let fours = network.packing.fours(network.planes);
@@ -49,10 +54,7 @@ fn pack(network: &Network) -> GpuShader {
     made.push("strength()".to_owned());
     made.resize(fours * FOUR, "0.0".to_owned());
     let mut text = format!(
-        "
-// 0 for what is no number, too.
-fn held(sample: f32) -> f32 {{ return select(0.0, min(sample, 1.0), sample > 0.0); }}
-
+        "{HELD}
 fn pixel(at: vec2<i32>) -> vec4<f32> {{
     let p = {scale} * vec2(at.x, at.y / {fours}) + vec2(i32(left()), i32(top()));
     let group = at.y % {fours};
@@ -76,15 +78,22 @@ fn tile_name(number: usize) -> String {
 
 /// Puts a plane of the frame together from what the network made of each tile.
 fn unpack(network: &Network, tiles: &Tiles, plane: usize) -> GpuShader {
-    let mut text = String::from("fn pixel(at: vec2<i32>) -> f32 {\n");
-    for (number, [across, down]) in tiles.all().enumerate() {
+    let enlarges = network.enlarges();
+    let mut text = format!("{HELD}\nfn pixel(at: vec2<i32>) -> f32 {{\n");
+    for (number, spans) in tiles.all().enumerate() {
+        let [across, down] = spans.map(|span| span.enlarged(enlarges));
         let name = tile_name(number);
-        let taken = match network.packing {
+        let taken = match network.made_as {
             Packing::Whole => format!("{name}(p)[{plane}]"),
             Packing::Quarters => format!(
                 "{name}(vec2(p.x / 2, p.y / 2 * {fours} + {plane}))[p.y % 2 * 2 + p.x % 2]",
                 fours = network.planes,
             ),
+        };
+        let taken = if network.is_held {
+            format!("held({taken})")
+        } else {
+            taken
         };
         // The tiles before it have already taken what is above and to the left.
         text += &format!(

@@ -21,6 +21,7 @@ licence file but without email addresses.
 | KAIR | `ffdnet`, `dpir` | Copyright (c) 2019 Kai Zhang |
 | DPIR | `dpir` | Copyright (c) 2020 Kai Zhang |
 | vs-dpir | `dpir` | Copyright (c) 2021 HolyWu |
+| ArtCNN | `artcnn` | Copyright (c) 2024 João Chrisóstomo |
 | vs-ffdnet | `ffdnet` | Copyright (c) 2021 HolyWu |
 | kagefunc | `crossfade`, `subtitle_mask`, `fading_subtitle_mask`, `descale_mask`, `dark_edge_mask` | Copyright (c) 2017 kageru |
 | rekt | `fix_edge_lines` | Copyright (c) 2023 OpusGang |

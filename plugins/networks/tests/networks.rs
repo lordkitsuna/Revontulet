@@ -87,6 +87,34 @@ fn dpir_equals_the_reference() -> Result<()> {
     Ok(())
 }
 
+fn artcnn_weights(name: &str) -> Weights {
+    Weights::open(format!("tests/data/{name}.onnx")).expect("the file is there")
+}
+
+#[test]
+fn artcnn_equals_the_reference() -> Result<()> {
+    for name in ["artcnn_small", "artcnn_large"] {
+        let made = floats(PlaneLayout::Grey).artcnn(&artcnn_weights(name))?;
+        assert_eq!(made.info().width, 2 * WIDTH, "{name}");
+        assert_eq!(made.info().height, 2 * HEIGHT, "{name}");
+        check(&made, name);
+    }
+    Ok(())
+}
+
+#[test]
+fn artcnn_takes_only_what_fits() {
+    let small = artcnn_weights("artcnn_small");
+    let error = message(floats(PlaneLayout::Rgb).artcnn(&small));
+    assert!(error.contains("it is for a single plane"), "{error}");
+    for other in [artcnn_weights("artcnn_other"), weights("ffdnet_gray")] {
+        let error = message(floats(PlaneLayout::Grey).artcnn(&other));
+        assert!(error.contains("not of a network of ArtCNN"), "{error}");
+    }
+    let error = message(floats(PlaneLayout::Grey).ffdnet(&small, 5.0));
+    assert!(error.ends_with("it has no table model.0.weight"), "{error}");
+}
+
 fn message(made: Result<Clip>) -> String {
     match made {
         Ok(_) => panic!("it was accepted"),

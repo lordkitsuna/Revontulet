@@ -503,6 +503,7 @@ dependencies = [
  "revontulet-frequency",
  "revontulet-grain",
  "revontulet-motion",
+ "revontulet-networks",
  "revontulet-nl-means",
  "revontulet-sharpen",
  "revontulet-smooth",

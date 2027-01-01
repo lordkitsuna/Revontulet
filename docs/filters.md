@@ -1200,7 +1200,8 @@ A render that makes one 1080p frame after the other needs up to 700 MB on the GP
 
 ## The networks plugin
 
-`plugins/networks` removes noise with neural networks. You need a file with the trained numbers
+`plugins/networks` removes noise with neural networks, and [doubles the
+size](#doubling-the-size-with-artcnn) with them. You need a file with the trained numbers
 of the network, its weights, which is not part of Revontulet (decision 0022). The authors offer
 them at <https://github.com/cszn/KAIR/releases/tag/v1.0>. That project is under the MIT licence:
 
@@ -1259,6 +1260,55 @@ On a Radeon RX 6800 XT, a 1080p frame in colour takes `ffdnet` 0.13 to 0.15 seco
 - Interlaced frames and linear light are refused.
 
 SCUNet, which is newer, is not ported. It has other kinds of layers.
+
+### Doubling the size with ArtCNN
+
+`artcnn` doubles the width and height of a grey clip in floats, after ArtCNN (MIT). Its author offers
+the weights at <https://github.com/Artoriuz/ArtCNN>, as files that end in `.onnx`. `Weights::open`
+takes only tables of 32-bit floats from them.
+
+It is made for the brightness of video. This enlarges U and V of a YUV clip with a plain curve, and
+the brightness with the network:
+
+```rust
+fn twice_as_large(clip: Clip, weights: &Weights) -> Result<Clip> {
+    let (width, height) = (2 * clip.info().width, 2 * clip.info().height);
+    let layout = clip.info().layout;
+    let mut floats = Conversion::default();
+    floats.sample = Some(SampleFormat::F32);
+    let clip = clip.convert(&floats)?;
+    let brightness = clip.clone().plane(0)?.artcnn(weights)?;
+    let colours = clip.resize(width, height, ResizeKernel::Bicubic { b: 0.0, c: 0.5 })?;
+    let [u, v] = [colours.clone().plane(1)?, colours.plane(2)?];
+    brightness.join_planes([u, v], layout)
+}
+```
+
+The first frame of ten real 1080p clips, two of them computer animation, made half as large and
+then doubled again. The mean for the brightness, and the seconds for a 1080p frame that
+becomes a 4K one:
+
+| | PSNR | SSIMULACRA2 | Butteraugli | Radeon | Arc |
+|---|---|---|---|---|---|
+| `resize` with Lanczos, 3 taps | 37.0 | 75.8 | 1.56 | | |
+| `good_resize`, which takes `nnedi3` | 37.2 | 75.5 | 1.64 | | |
+| `C4F16` | 38.3 | 80.0 | 1.42 | 0.04 | 0.05 |
+| `C4F32` | 38.5 | 80.4 | 1.38 | 0.08 | 0.11 |
+| `R8F64` | 38.8 | 81.0 | 1.32 | 0.76 | 1.0 |
+| `R16F96` | 38.8 | 81.1 | 1.30 | not measured | not measured |
+
+`C4F32_DS` is for soft sources: it sharpens, so it is farther from the original here, with 37.4, 75.9
+and 1.58.
+
+With the author's weights, samples differ by less than 0.001 steps of 8-bit video from those of a
+plain second implementation. The author's shaders for video players, run by libplacebo with
+half-precision floats, differ from both by 0.11 to 0.13 steps on average.
+
+- Tiles overlap by as much as the network looks around, so they change nothing.
+- The networks for U and V (`Chroma` and `JPEG420` in their names) are refused, as are all others
+  with other steps.
+- Interlaced frames and linear light are refused. Samples are held between 0 and 1, before and after.
+- 8K can become 16K. Larger frames are an error when the clip is made.
 
 ## QTGMC
 
@@ -1424,7 +1474,7 @@ the last step. Then no sample is off by more than 0.9 steps of 8-bit video, and 
 are equal. With an `enlargement` of 1.5 up to 2 steps, as this scales once more. Differences on
 purpose:
 
-- `nnedi3` enlarges by default. In the original it is ArtCNN, a neural network that is missing here.
+- `nnedi3` enlarges by default. In the original it is ArtCNN, which `based_aa` does not offer here.
 - The bilateral filter that cleans halos is exact. The original's leaves out some samples. For the
   comparison it had an exact one.
 - The original can leave out what is far from edges while it looks for directions. That saves time
@@ -1886,8 +1936,8 @@ Differences on purpose:
   way back is the same curve, a resize differs a little, most of all in the dark. In sRGB, where both
   have the same curve, floats differ by less than 0.05 of a step away from the edges.
 - `good_resize` doubles a side up to three times, and moves the picture back into place with Spline36
-  before the last step. The original does both in one. The option for enlarging animation is
-  missing, as it needs the network ArtCNN.
+  before the last step. The original does both in one. The option for enlarging animation with
+  ArtCNN is missing. [`artcnn`](#doubling-the-size-with-artcnn) is a filter of its own.
 - `filter_along_motion` takes the motion from the script and works with any number of frames that it
   is known for. The original searches by itself, with 2 frames to each side, and moves single
   samples with `Flow`, where this moves blocks.

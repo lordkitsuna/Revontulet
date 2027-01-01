@@ -1,4 +1,5 @@
-//! Filters that remove noise and the edges of blocks with trained neural networks.
+//! Filters that remove noise and the edges of blocks, or double the size, with trained neural
+//! networks.
 //!
 //! The trained numbers are not part of this plugin: download them once, and name the file.
 //!
@@ -15,7 +16,7 @@
 
 #![forbid(unsafe_code)]
 
-mod denoised;
+mod filter;
 mod network;
 mod networks_ext;
 mod settings;

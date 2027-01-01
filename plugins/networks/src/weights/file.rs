@@ -13,6 +13,8 @@ use revontulet_api::Result;
 
 use super::archive::Archive;
 use super::error::Unusable;
+use super::onnx;
+use super::onnx::Read as Found;
 use super::saved;
 use super::tensor::Tensor;
 
@@ -29,10 +31,13 @@ const MOST_BYTES: u64 = 1 << 30;
 /// ```
 ///
 /// Files of PyTorch (`.pth`) can be programs that do anything. This reader runs nothing: a file
-/// that asks for more than tables and plain values is an error.
+/// that asks for more than tables and plain values is an error. Of files of ONNX (`.onnx`) it takes
+/// the tables.
 #[derive(Clone)]
 pub struct Weights {
     tensors: Arc<HashMap<String, Tensor>>,
+    /// What each step of the network does. Only files of ONNX say that.
+    steps: Arc<[String]>,
     path: PathBuf,
 }
 
@@ -46,7 +51,8 @@ impl fmt::Debug for Weights {
 }
 
 impl Weights {
-    /// Reads a file that PyTorch has saved, in its present format or that before version 1.6.
+    /// Reads a file of ONNX, or one that PyTorch has saved, in its present format or that before
+    /// version 1.6.
     ///
     /// # Errors
     /// If the file cannot be read, has more than 1 GiB, asks for anything but tables and plain
@@ -54,18 +60,23 @@ impl Weights {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let bytes = read(path)?;
-        let tensors = tensors(&bytes).map_err(|unusable| Error::Open {
+        let found = found(&bytes).map_err(|unusable| Error::Open {
             file: path.to_owned(),
             reason: unusable.to_string(),
         })?;
         Ok(Self {
-            tensors: Arc::new(tensors),
+            tensors: Arc::new(found.tensors),
+            steps: found.steps.into(),
             path: path.to_owned(),
         })
     }
 
     pub(crate) fn tensor(&self, name: &str) -> Option<&Tensor> {
         self.tensors.get(name)
+    }
+
+    pub(crate) fn steps(&self) -> &[String] {
+        &self.steps
     }
 
     pub(crate) fn count(&self) -> usize {
@@ -96,7 +107,17 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn tensors(bytes: &[u8]) -> std::result::Result<HashMap<String, Tensor>, Unusable> {
+fn found(bytes: &[u8]) -> std::result::Result<Found, Unusable> {
+    if onnx::is_onnx(bytes) {
+        return onnx::read(bytes);
+    }
+    Ok(Found {
+        tensors: saved(bytes)?,
+        steps: Vec::new(),
+    })
+}
+
+fn saved(bytes: &[u8]) -> std::result::Result<HashMap<String, Tensor>, Unusable> {
     if Archive::is_archive(bytes) {
         saved::from_archive(&Archive::new(bytes)?)
     } else {
@@ -111,19 +132,21 @@ mod tests {
     const OLD: &[u8] = include_bytes!("../../tests/data/ffdnet_color.pth");
     const NEW: &[u8] = include_bytes!("../../tests/data/ffdnet_gray.pth");
 
+    const ONNX: &[u8] = include_bytes!("../../tests/data/artcnn_small.onnx");
+
     fn reason(bytes: &[u8]) -> String {
-        match tensors(bytes) {
-            Ok(tensors) => panic!("it was read, with {} tables", tensors.len()),
+        match found(bytes) {
+            Ok(found) => panic!("it was read, with {} tables", found.tensors.len()),
             Err(unusable) => unusable.to_string(),
         }
     }
 
     #[test]
     fn files_that_end_early_are_refused() {
-        for file in [OLD, NEW] {
-            assert!(tensors(file).is_ok());
+        for file in [OLD, NEW, ONNX] {
+            assert!(found(file).is_ok());
             for size in 0..file.len() {
-                assert!(tensors(&file[..size]).is_err(), "{size} bytes are enough");
+                assert!(found(&file[..size]).is_err(), "{size} bytes are enough");
             }
         }
     }
@@ -131,13 +154,13 @@ mod tests {
     /// Whatever is in a file, reading it ends, and without a panic.
     #[test]
     fn damaged_files_do_no_harm() {
-        for file in [OLD, NEW] {
+        for file in [OLD, NEW, ONNX] {
             let mut damaged = file.to_vec();
             for at in 0..file.len() {
                 for change in [0x01, 0x80, 0xFF] {
                     damaged[at] ^= change;
                     // It may still be a good file, with another number in it.
-                    drop(tensors(&damaged));
+                    drop(found(&damaged));
                     damaged[at] = file[at];
                 }
             }
@@ -219,7 +242,7 @@ mod tests {
     fn tables_can_share_a_store() -> std::result::Result<(), Unusable> {
         let numbers: Vec<f32> = (0..10_u8).map(f32::from).collect();
         let tables = [("a", 0, 0, [2, 2], [2, 1]), ("b", 0, 4, [2, 3], [3, 1])];
-        let read = tensors(&file(&tables, &[&numbers]))?;
+        let read = found(&file(&tables, &[&numbers]))?.tensors;
         assert_eq!(read["a"].numbers, numbers[..4]);
         assert_eq!(read["b"].numbers, numbers[4..]);
         assert_eq!(read["b"].shape, [2, 3]);
@@ -281,7 +304,7 @@ mod tests {
     #[test]
     fn archives_with_tricks_are_refused() {
         let nothing: &[u8] = b"\x80\x02}.";
-        assert!(tensors(&archive(&[("x/data.pkl", nothing, 0)], 0)).is_ok());
+        assert!(found(&archive(&[("x/data.pkl", nothing, 0)], 0)).is_ok());
         assert_eq!(
             reason(&archive(&[("x/data.pkl", nothing, 0)], 8)),
             "x/data.pkl in it is compressed, which PyTorch does not do"

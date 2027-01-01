@@ -6,8 +6,9 @@ use revontulet_api::Result;
 use crate::DpirSettings;
 use crate::Removes;
 use crate::Weights;
-use crate::denoised;
-use crate::denoised::Task;
+use crate::filter;
+use crate::filter::Task;
+use crate::network::artcnn;
 use crate::network::dpir;
 use crate::network::ffdnet;
 
@@ -41,6 +42,18 @@ pub trait NetworksExt: Sized {
     /// # Errors
     /// The same as for [`ffdnet`](Self::ffdnet).
     fn dpir(self, weights: &Weights, settings: &DpirSettings) -> Result<Clip>;
+
+    /// Doubles the width and height with ArtCNN, which was trained on drawn animation. Only for grey
+    /// clips: take the brightness with `plane(0)`, and enlarge U and V with `resize`.
+    ///
+    /// The weights are in files such as `ArtCNN_R8F64.onnx`. `C4F16` is the fastest and
+    /// `R16F96` the best. `DS` in a name stands for one that also sharpens, and `DN` for one that
+    /// softens; both remove noise.
+    ///
+    /// # Errors
+    /// If the weights are not those of such a network, if the clip is not grey in floats, or if its
+    /// frames are too large. When rendering, if a frame is interlaced or in linear light.
+    fn artcnn(self, weights: &Weights) -> Result<Clip>;
 }
 
 impl NetworksExt for Clip {
@@ -52,7 +65,7 @@ impl NetworksExt for Clip {
             strength,
             steps: NOISE_STEPS,
         };
-        denoised::denoised(self, &task)
+        filter::filtered(self, &task)
     }
 
     fn dpir(self, weights: &Weights, settings: &DpirSettings) -> Result<Clip> {
@@ -66,6 +79,18 @@ impl NetworksExt for Clip {
                 Removes::Blocks => BLOCK_STEPS,
             },
         };
-        denoised::denoised(self, &task)
+        filter::filtered(self, &task)
+    }
+
+    fn artcnn(self, weights: &Weights) -> Result<Clip> {
+        let task = Task {
+            name: "artcnn",
+            weights,
+            network: artcnn::network,
+            // It has none.
+            strength: 0.0,
+            steps: 1.0,
+        };
+        filter::filtered(self, &task)
     }
 }

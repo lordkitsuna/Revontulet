@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Makes tiny networks for the tests of plugins/networks, and what they should give.
 
-The weights are random. They are saved the way PyTorch does it, but without PyTorch. The results
-come from a second implementation, which is as plain as it can be. Needs NumPy.
+The weights are random. They are saved the way PyTorch does it, but without PyTorch, and those of
+ArtCNN as a file of ONNX. The results come from a second implementation, which is as plain as it
+can be. Needs NumPy.
 """
 
 import io
@@ -99,6 +100,30 @@ def save(path, tables, is_old):
         add("version", "3\n")
 
 
+def field(number, content):
+    """A field of a message of Protocol Buffers: a number, or some bytes."""
+
+    def packed(number):
+        made = b""
+        while number > 0x7F:
+            made += bytes([number & 0x7F | 0x80])
+            number >>= 7
+        return made + bytes([number])
+
+    if isinstance(content, int):
+        return packed(number << 3) + packed(content)
+    return packed(number << 3 | 2) + packed(len(content)) + content
+
+
+def save_onnx(path, tables, steps):
+    graph = b"".join(field(1, field(4, step.encode())) for step in steps)
+    for name, table in tables.items():
+        sides = b"".join(field(1, side) for side in table.shape)
+        numbers = field(9, table.astype("<f4").tobytes())
+        graph += field(5, sides + field(2, 1) + field(8, name.encode()) + numbers)
+    path.write_bytes(field(1, 10) + field(2, b"test") + field(7, graph))
+
+
 def picture(planes):
     plane, y, x = np.mgrid[0:planes, 0:HEIGHT, 0:WIDTH]
     made = (x * 7 + y * 13 + x * y + plane * 29) % 64 / 63 * 1.2 - 0.1
@@ -181,6 +206,47 @@ def dpir(tables, planes, strength):
     return around(made + kept[0], tables["m_tail.weight"])
 
 
+def artcnn(tables, is_large):
+    """Returns the picture, and the steps that a file of ONNX would name."""
+    count = sum(name.startswith("kernel") for name in tables)
+    steps = []
+
+    def layer(made, number):
+        steps.append("Conv")
+        return around(made, tables[f"kernel_oih_{number}"], tables[f"const_{2 * number + 1}"])
+
+    first = made = layer(picture(1), 0)
+    if is_large:
+        for number in range(1, count - 2, 3):
+            before = made
+            for inner in (number, number + 1):
+                made = layer(made, inner)
+                made = made * (1 / (1 + np.exp(-made)))
+                steps += ["Sigmoid", "Mul"]
+            made = layer(made, number + 2) + before
+            steps.append("Add")
+    else:
+        for number in range(1, count - 2):
+            made = np.maximum(layer(made, number), 0)
+            steps.append("Relu")
+    made = layer(made, count - 2) + first
+    steps.append("Add")
+    made = layer(made, count - 1)
+    steps += ["DepthToSpace", "Clip"]
+    whole = np.zeros((1, 2 * HEIGHT, 2 * WIDTH))
+    for number, quarter in enumerate(made):
+        whole[0, number // 2 :: 2, number % 2 :: 2] = quarter
+    return np.clip(whole, 0, 1), steps
+
+
+def artcnn_shapes(layers, side):
+    for layer in range(layers):
+        read = 1 if layer == 0 else side
+        made = 4 if layer + 1 == layers else side
+        yield f"kernel_oih_{layer}", (made, read, 3, 3)
+        yield f"const_{2 * layer + 1}", (made,)
+
+
 def random_tables(shapes, seed):
     source = np.random.default_rng(seed)
     tables = OrderedDict()
@@ -229,6 +295,26 @@ def main():
         save(DATA / f"{name}.pth", tables, is_old)
         made = run(tables, planes, strength)[:, :HEIGHT, :WIDTH]
         (DATA / f"{name}.f32").write_bytes(made.astype("<f4").tobytes())
+    for seed, (name, layers, side) in enumerate([("small", 7, 5), ("large", 9, 6)], 6):
+        tables = random_tables(artcnn_shapes(layers, side), seed)
+        # So that most of the picture is between black and white.
+        tables[f"const_{2 * layers - 1}"] += 0.5
+        made, steps = artcnn(tables, name == "large")
+        (DATA / f"artcnn_{name}.f32").write_bytes(made.astype("<f4").tobytes())
+        # Black and white.
+        tables["const_98"] = np.zeros((), "f4")
+        tables["const_99"] = np.ones((), "f4")
+        save_onnx(DATA / f"artcnn_{name}.onnx", tables, steps)
+        if name == "small":
+            # The same tables, but other steps between them.
+            steps[2] = "Tanh"
+            save_onnx(DATA / "artcnn_other.onnx", tables, steps)
+            # Two that do not fit: one with a table too many, and one that makes too many planes.
+            steps[2] = "Relu"
+            save_onnx(DATA / "artcnn_more.onnx", tables | {"other": np.ones(2, "f4")}, steps)
+            for last in (f"kernel_oih_{layers - 1}", f"const_{2 * layers - 1}"):
+                tables[last] = np.concatenate([tables[last]] * 2)
+            save_onnx(DATA / "artcnn_wide.onnx", tables, steps)
     # Two that do not fit: one with a table too many, and one that makes too many planes.
     more = [*ffdnet_shapes([5, 7, 4]), ("other", (2,))]
     save(DATA / "ffdnet_more.pth", random_tables(more, 4), True)

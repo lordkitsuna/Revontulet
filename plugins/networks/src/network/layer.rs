@@ -24,6 +24,17 @@ impl Kind {
     }
 }
 
+/// What happens to each result of a layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Bend {
+    /// Nothing.
+    Straight,
+    /// Results below 0 become 0 (ReLU).
+    Limited,
+    /// Results far below 0 become nearly 0, without a corner: `x / (1 + exp(-x))` (SiLU).
+    Smooth,
+}
+
 /// One step of a network. Pictures have many planes here, in groups of four, and are known by
 /// their numbers: 0 is what the network gets, and layer `n` makes `n + 1`.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,8 +48,7 @@ pub(crate) struct Layer {
     pub added_before: Option<usize>,
     /// A picture to add to the result.
     pub added_after: Option<usize>,
-    /// Whether results below 0 become 0.
-    pub is_limited: bool,
+    pub bend: Bend,
     /// Where its biases begin, one for each plane of the result, counted in fours.
     pub biases: Option<usize>,
     /// Where its weights begin, counted in fours. For each group of the result, each tap, each
@@ -62,6 +72,10 @@ pub(crate) struct Network {
     /// How many planes the picture has: 1 or 3.
     pub planes: usize,
     pub packing: Packing,
+    /// How the planes of the last layer make the picture. There is none for the strength.
+    pub made_as: Packing,
+    /// Whether the result is held between black and white.
+    pub is_held: bool,
     pub layers: Vec<Layer>,
     pub numbers: Vec<f32>,
     /// Sides of pictures have to be multiples of this.
@@ -102,6 +116,11 @@ impl Packing {
 }
 
 impl Network {
+    /// How many samples it makes of one, each way.
+    pub(crate) fn enlarges(&self) -> usize {
+        self.made_as.scale() / self.packing.scale()
+    }
+
     /// The size of each picture between the layers, for a part of the frame of `size`.
     pub(crate) fn sizes(&self, size: [usize; 2]) -> Vec<[usize; 2]> {
         let mut sizes = vec![size.map(|side| side / self.packing.scale())];

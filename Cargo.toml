@@ -35,6 +35,7 @@ revontulet-filters = { path = "crates/revontulet-filters" }
 revontulet-frequency = { path = "plugins/frequency" }
 revontulet-grain = { path = "plugins/grain" }
 revontulet-motion = { path = "plugins/motion" }
+revontulet-networks = { path = "plugins/networks" }
 revontulet-nl-means = { path = "plugins/nl-means" }
 revontulet-sharpen = { path = "plugins/sharpen" }
 revontulet-smooth = { path = "plugins/smooth" }

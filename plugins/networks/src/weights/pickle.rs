@@ -9,7 +9,7 @@ use super::error::Unusable;
 const MOST_VALUES: usize = 200_000;
 
 /// Longer texts are no names. PyTorch writes about 30 characters.
-const MOST_TEXT: usize = 1024;
+pub(super) const MOST_TEXT: usize = 1024;
 
 /// More sides than any table here has.
 const MOST_SIDES: usize = 8;

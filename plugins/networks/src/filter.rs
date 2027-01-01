@@ -21,6 +21,7 @@ use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 
 use crate::Weights;
+use crate::network;
 use crate::network::Network;
 use crate::network::Reason;
 use crate::shaders::Ends;
@@ -44,7 +45,7 @@ const MOST_ROWS: usize = 65_535 * 8;
 const CLIP: usize = 0;
 const WEIGHTS: usize = 1;
 
-struct Denoised {
+struct Filtered {
     name: &'static str,
     output: ClipInfo,
     network: Arc<Network>,
@@ -70,12 +71,12 @@ pub(crate) struct Task<'weights> {
     pub steps: f32,
 }
 
-pub(crate) fn denoised(clip: Clip, task: &Task<'_>) -> Result<Clip> {
-    denoised_with(clip, task, LARGEST_PICTURE)
+pub(crate) fn filtered(clip: Clip, task: &Task<'_>) -> Result<Clip> {
+    filtered_with(clip, task, LARGEST_PICTURE)
 }
 
 /// Cuts frames so that no picture has more than `largest` bytes.
-fn denoised_with(clip: Clip, task: &Task<'_>, largest: usize) -> Result<Clip> {
+fn filtered_with(clip: Clip, task: &Task<'_>, largest: usize) -> Result<Clip> {
     let &Task {
         name,
         weights,
@@ -114,17 +115,25 @@ fn denoised_with(clip: Clip, task: &Task<'_>, largest: usize) -> Result<Clip> {
         )
     })?;
     let size = [info.width, info.height];
-    let tiles = tiles(&network, size, largest).ok_or_else(|| {
-        wrong(
-            "clip",
-            format!("frames of {}x{} are too large", size[0], size[1]),
-        )
-    })?;
+    let too_large = || {
+        let reason = format!("frames of {}x{} are too large", size[0], size[1]);
+        wrong("clip", reason)
+    };
+    let tiles = tiles(&network, size, largest).ok_or_else(too_large)?;
+    let mut output = info;
+    for side in [&mut output.width, &mut output.height] {
+        *side = side.saturating_mul(network.enlarges());
+    }
+    output.validate()?;
+    // The result is a picture too.
+    if output.width * output.height * size_of::<f32>() > LARGEST_PICTURE {
+        return Err(too_large());
+    }
     let network = Arc::new(network);
     let store = store::clip(&network)?;
-    let filter = Denoised {
+    let filter = Filtered {
         name,
-        output: info,
+        output,
         strength: strength / steps,
         ends: Ends::new(&network, &tiles),
         layers: network.layers.iter().map(LayerShaders::new).collect(),
@@ -151,7 +160,7 @@ fn needs(network: &Network, tile: [usize; 2]) -> PictureNeeds {
     needs
 }
 
-impl Denoised {
+impl Filtered {
     fn check(&self, properties: &FrameProperties) -> Result<()> {
         let reason = if properties.colour.transfer == TransferFunction::Linear {
             "it is in linear light, for which the network was not trained"
@@ -177,18 +186,14 @@ fn cut(planes: &[Vec<&[f32]>], [across, down]: [std::ops::Range<usize>; 2]) -> V
     for rows in planes {
         for y in down.clone() {
             let row = rows[y.min(rows.len() - 1)];
-            let held = |x: usize| {
-                let sample = row[x.min(row.len() - 1)];
-                // Not for what is no number, either.
-                if sample > 0.0 { sample.min(1.0) } else { 0.0 }
-            };
-            samples.extend(across.clone().map(held));
+            let sample = |x: usize| network::held(row[x.min(row.len() - 1)]);
+            samples.extend(across.clone().map(sample));
         }
     }
     samples
 }
 
-impl Filter for Denoised {
+impl Filter for Filtered {
     fn name(&self) -> &'static str {
         self.name
     }
@@ -210,12 +215,15 @@ impl Filter for Denoised {
             planes.push(frame.rows::<f32>(plane)?.collect::<Vec<_>>());
         }
         let mut output = context.new_frame_like(frame);
+        let enlarges = self.network.enlarges();
         for [across, down] in self.tiles.all() {
             let size = [across.size(), down.size()];
             let tile = cut(&planes, [across.start..across.end, down.start..down.end]);
             let made = self.network.run(&tile, size, self.strength);
-            for (plane, made) in made.chunks_exact(size[0] * size[1]).enumerate() {
-                let made = made.chunks_exact(size[0]).skip(down.first - down.start);
+            let [width, height] = size.map(|side| side * enlarges);
+            let [across, down] = [across, down].map(|span| span.enlarged(enlarges));
+            for (plane, made) in made.chunks_exact(width * height).enumerate() {
+                let made = made.chunks_exact(width).skip(down.first - down.start);
                 let rows = output.rows_mut::<f32>(plane)?.skip(down.first);
                 let count = down.last - down.first;
                 for (row, made) in rows.zip(made).take(count) {
@@ -232,7 +240,7 @@ impl Filter for Denoised {
     }
 }
 
-impl GpuFilter for Denoised {
+impl GpuFilter for Filtered {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
         let frame = inputs.get(CLIP, n)?;
         self.check(frame.properties())?;
@@ -273,6 +281,7 @@ mod tests {
     use revontulet_api::FrameShape;
 
     use super::*;
+    use crate::network::artcnn;
     use crate::network::dpir;
     use crate::network::ffdnet;
 
@@ -301,10 +310,66 @@ mod tests {
         let task = task(&weights, ffdnet::network);
         let clip = clip(PlaneLayout::Rgb, 101, 66);
         let network = ffdnet::network(&weights, 3).expect("the weights fit");
-        let whole = denoised_with(clip.clone(), &task, LARGEST_PICTURE)?;
+        let whole = filtered_with(clip.clone(), &task, LARGEST_PICTURE)?;
         // Less than half of the frame.
         let largest = needs(&network, [64, 40]).bytes;
-        let cut = denoised_with(clip, &task, largest)?;
+        let cut = filtered_with(clip, &task, largest)?;
+        let whole = revontulet_testkit::render_frame(&whole, 0)?;
+        let made = revontulet_testkit::render_frame(&cut, 0)?;
+        assert_eq!(revontulet_testkit::first_difference(&made, &whole), None);
+        revontulet_testkit::check_gpu(&cut, 1e-5);
+        Ok(())
+    }
+
+    #[test]
+    fn enlarged_frames_can_be_too_large() -> Result<()> {
+        let weights = Weights::open("tests/data/artcnn_small.onnx")?;
+        let task = task(&weights, artcnn::network);
+        // 8K becomes 16K.
+        assert!(filtered(clip(PlaneLayout::Grey, 7680, 4320), &task).is_ok());
+        let error = |width, height| {
+            let made = filtered(clip(PlaneLayout::Grey, width, height), &task);
+            made.expect_err("it is too large").to_string()
+        };
+        let found = error(8192, 6144);
+        assert!(found.contains("8192x6144 are too large"), "{found}");
+        let found = error(40_000, 1);
+        assert!(found.contains("the size is 80000x2"), "{found}");
+        Ok(())
+    }
+
+    /// Such weights make infinite samples, and what is no number.
+    #[test]
+    fn results_are_held_whatever_the_weights() -> Result<()> {
+        let weights = Weights::open("tests/data/artcnn_large.onnx")?;
+        let task = task(&weights, |weights, planes| {
+            let mut network = artcnn::network(weights, planes)?;
+            for number in &mut network.numbers {
+                *number *= 1e10;
+            }
+            Ok(network)
+        });
+        let made = filtered(clip(PlaneLayout::Grey, 21, 13), &task)?;
+        let frame = revontulet_testkit::render_frame(&made, 0)?;
+        for sample in frame.rows::<f32>(0)?.flatten() {
+            assert!((0.0..=1.0).contains(sample), "{sample}");
+        }
+        // Which samples become what depends on the order of the sums. But all are numbers.
+        revontulet_testkit::check_gpu(&made, 1.0);
+        Ok(())
+    }
+
+    #[test]
+    fn enlarged_tiles_leave_no_seams() -> Result<()> {
+        let weights = Weights::open("tests/data/artcnn_large.onnx")?;
+        let task = task(&weights, artcnn::network);
+        let clip = clip(PlaneLayout::Grey, 61, 47);
+        let network = artcnn::network(&weights, 1).expect("the weights fit");
+        let whole = filtered_with(clip.clone(), &task, LARGEST_PICTURE)?;
+        let largest = needs(&network, [40, 36]).bytes;
+        let count = tiles(&network, [61, 47], largest).map(|tiles| tiles.all().count());
+        assert!(count.is_some_and(|count| count >= 4), "{count:?}");
+        let cut = filtered_with(clip, &task, largest)?;
         let whole = revontulet_testkit::render_frame(&whole, 0)?;
         let made = revontulet_testkit::render_frame(&cut, 0)?;
         assert_eq!(revontulet_testkit::first_difference(&made, &whole), None);
@@ -322,8 +387,8 @@ mod tests {
         let largest = needs(&network, [232, 48]).bytes;
         let count = tiles(&network, [301, 43], largest).map(|tiles| tiles.all().count());
         assert_eq!(count, Some(2));
-        let whole = denoised_with(clip.clone(), &task, LARGEST_PICTURE)?;
-        let cut = denoised_with(clip, &task, largest)?;
+        let whole = filtered_with(clip.clone(), &task, LARGEST_PICTURE)?;
+        let cut = filtered_with(clip, &task, largest)?;
         let whole = revontulet_testkit::render_frame(&whole, 0)?;
         let made = revontulet_testkit::render_frame(&cut, 0)?;
         assert_eq!(revontulet_testkit::first_difference(&made, &whole), None);
@@ -336,7 +401,7 @@ mod tests {
     fn high_and_narrow_frames_fit() -> Result<()> {
         let weights = Weights::open("tests/data/ffdnet_gray.pth")?;
         let task = task(&weights, ffdnet::network);
-        let cut = denoised_with(clip(PlaneLayout::Grey, 2, 60_000), &task, LARGEST_PICTURE)?;
+        let cut = filtered_with(clip(PlaneLayout::Grey, 2, 60_000), &task, LARGEST_PICTURE)?;
         revontulet_testkit::check_gpu(&cut, 1e-5);
         let network = ffdnet::network(&weights, 1).expect("the weights fit");
         // 8 planes make two fours, and a block is made of 8 rows of the frame.
