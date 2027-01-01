@@ -37,6 +37,20 @@ fn the_list_marks_the_chosen_one() {
     assert!(text.contains("asks for one that is not there"), "{text}");
 }
 
+/// Vulkan can be installed without a driver for any GPU.
+#[test]
+fn a_computer_without_a_driver_has_an_empty_list() {
+    let output = Command::new(env!("CARGO_BIN_EXE_revontulet"))
+        .arg("gpus")
+        .env("VK_DRIVER_FILES", "/there/is/no/such/file.json")
+        .env("VK_ICD_FILENAMES", "/there/is/no/such/file.json")
+        .output()
+        .expect("the program runs");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "that is no error: {output:?}");
+    assert!(text.contains("the CPU does all the work"), "{text}");
+}
+
 /// The CPU could do the work, but that is not what the user asked for.
 #[test]
 fn a_wrong_choice_is_an_error() {

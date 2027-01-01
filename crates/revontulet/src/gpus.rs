@@ -29,7 +29,9 @@ pub struct GpuInfo {
 pub fn gpus() -> Result<Vec<GpuInfo>> {
     let list = match VideoDevice::list() {
         Ok(list) => list,
-        Err(GpuError::NoLoader(_) | GpuError::VersionTooOld { .. }) => Vec::new(),
+        Err(GpuError::NoLoader(_) | GpuError::VersionTooOld { .. } | GpuError::NoDevice) => {
+            Vec::new()
+        }
         Err(error) => return Err(Error::gpu(error.to_string())),
     };
     let list = list.into_iter().map(|info| GpuInfo {

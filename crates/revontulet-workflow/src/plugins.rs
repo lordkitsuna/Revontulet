@@ -78,7 +78,7 @@ pub(crate) fn added(place: usize) -> &'static Added {
     &steps[place]
 }
 
-/// Says that there is no such step, and why if its plugin is not here.
+/// Why there is no such step, if that is because its plugin is not here.
 pub(crate) fn missing_plugin(step: &str) -> Option<String> {
     let (plugin, _) = step.split_once('.')?;
     let start = format!("{plugin}.");
