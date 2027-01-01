@@ -23,6 +23,9 @@ pub(crate) enum FrameOutput {
     TimesOnly,
 }
 
+/// Otherwise `shot%d.png` is not that file, but a series that starts with `shot1.png`.
+const ONE_FILE: [&str; 2] = ["-pattern_type", "none"];
+
 /// Decodes the first video track, from the last keyframe at or before
 /// `start_microseconds` or from the beginning. Nothing is converted, repeated,
 /// dropped or turned.
@@ -45,6 +48,9 @@ pub(crate) fn decode(
         // The frames before the wanted one are dropped by us, by their times.
         command.args(["-seek_timestamp", "1", "-noaccurate_seek", "-ss"]);
         command.arg(format!("{start}us"));
+    }
+    if description.may_be_series {
+        command.args(ONE_FILE);
     }
     input(&mut command, file);
     command.args(["-map", "0:V:0", "-fps_mode", "passthrough", "-noautoscale"]);
@@ -92,6 +98,8 @@ pub(crate) fn probe(file: &Path, settings: &SourceSettings, arguments: &[&str]) 
     // and gives a wider frame than ffmpeg writes.
     command.args(["-flags", "unaligned"]);
     command.args(["-select_streams", "V:0"]).args(arguments);
+    // It takes this for any file, unlike ffmpeg.
+    command.args(ONE_FILE);
     input(&mut command, file);
     command
 }

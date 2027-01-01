@@ -25,6 +25,8 @@ use crate::SourceSettings;
 #[derive(Clone, Debug)]
 pub(crate) struct Description {
     pub(crate) codec: String,
+    /// FFmpeg would take the name for a series of pictures.
+    pub(crate) may_be_series: bool,
     pub(crate) width: usize,
     pub(crate) height: usize,
     /// FFmpeg's name for `format`.
@@ -53,7 +55,7 @@ impl Description {
                 "stream=codec_name,time_base,avg_frame_rate,r_frame_rate,field_order\
                  :frame=width,height,pix_fmt,color_range,color_space,color_primaries,\
                  color_transfer,chroma_location,interlaced_frame,top_field_first\
-                 :frame_side_data",
+                 :frame_side_data:format=format_name",
                 "-of",
                 "default",
             ],
@@ -113,6 +115,7 @@ impl Description {
         let rates = [get("avg_frame_rate"), get("r_frame_rate")];
         Ok(Self {
             codec,
+            may_be_series: get("format_name") == "image2",
             width,
             height,
             detour: PixelFormat::detour(found),

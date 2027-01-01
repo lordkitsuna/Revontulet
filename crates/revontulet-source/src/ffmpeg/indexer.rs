@@ -172,6 +172,7 @@ mod tests {
         let format = PixelFormat::from_name("yuv420p").expect("a known format");
         let description = Description {
             codec: "h264".to_owned(),
+            may_be_series: false,
             width: 96,
             height: 64,
             pixel_format: "yuv420p".to_owned(),

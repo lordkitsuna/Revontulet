@@ -14,6 +14,7 @@ use revontulet::PlaneLayout;
 use revontulet::SampleFormat;
 use revontulet::source;
 use revontulet::source::IndexCache;
+use revontulet::source::Indexing;
 use revontulet::source::SourceSettings;
 
 const WIDTH: usize = 34;
@@ -247,4 +248,26 @@ fn colours_from_a_list_are_looked_up() {
         assert!(plane(&frame, channel) == expected, "plane {channel}");
     }
     fs::remove_file(file).expect("it is there");
+}
+
+#[test]
+fn a_name_is_that_of_one_file() {
+    let other = write("shot1.png", "gray", &[9; WIDTH * HEIGHT]);
+    for name in ["shot%d.png", "shot%1d%%.png", "shot%d.mkv"] {
+        // FFmpeg would write a series, too.
+        let plain = write(&name.replace('%', "_"), "gray", &[200; WIDTH * HEIGHT]);
+        let file = plain.with_file_name(name);
+        fs::rename(plain, &file).expect("the same folder");
+        for indexing in [Indexing::default(), Indexing::Decode] {
+            let mut settings = SourceSettings::default();
+            settings.index_cache = IndexCache::Off;
+            settings.indexing = indexing;
+            let clip = source::open_with(&file, &settings).expect(name);
+            let frame = revontulet_testkit::render_frame(&clip, 0).expect("it decodes");
+            let near = |sample: &u16| sample.abs_diff(200) < 9;
+            assert!(plane(&frame, 0).iter().all(near), "{name}");
+        }
+        fs::remove_file(file).expect("it is there");
+    }
+    fs::remove_file(other).expect("it is there");
 }
