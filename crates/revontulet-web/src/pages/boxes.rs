@@ -38,7 +38,7 @@ pub(crate) fn editor(drawing: &Drawing) -> Markup {
                 && let Some(node) = graph.nodes.get(&id) {
                 (settings::settings(graph, id, node))
             } @else {
-                p { "Click a box for its settings. Drag from the dot on its right to the dot of \
+                p { "Click a node for its settings. Drag from the dot on its right to the dot of \
                      another to connect them." }
             }
         }
@@ -107,7 +107,7 @@ fn wires(
             @let start = places[&from];
             path.near[selected == Some(from) || selected == Some(to)] d=(curve((start.0 + WIDTH, start.1 + HEAD / 2), (right, top + down)))
                 data-from=(from) data-to=(to) data-input=(input) data-down=(down) {
-                title { "Click to take this wire away" }
+                title { "Click to take this connection away" }
             }
         }
     }
@@ -146,7 +146,7 @@ fn one_box(id: usize, node: &Node, place: (i32, i32), is_selected: bool) -> Mark
                 }
                 (node.step.replace('_', " "))
                 @if node.step != "save" {
-                    span.dot.out title="Drag to another box" {}
+                    span.dot.out title="Drag to another node" {}
                 }
             }
             @for setting in clip_settings(node) {

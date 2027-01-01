@@ -154,7 +154,7 @@ function redraw(html, isOtherText) {
       action[name] = renumber(action[name]);
       if (action[name] !== undefined) continue;
       if (waiting.includes(action)) waiting.splice(waiting.indexOf(action), 1);
-      tell("A change was left out, as its box is gone.");
+      tell("A change was left out, as its node is gone.");
     }
     if (action.selected !== undefined) action.selected = renumber(action.selected) ?? "";
   }
@@ -242,7 +242,7 @@ async function show() {
   pictures.last = new AbortController();
   if (!(await settled()) || turn !== pictures.turn) return;
   const box = selected();
-  if (!box) return tell("Select a box first.");
+  if (!box) return tell("Select a node first.");
   const before = $(`.box[data-box="${box.dataset.before}"]`)?.dataset.line;
   const name = $(".head", box).textContent.trim();
   const words = $("#preview-text");

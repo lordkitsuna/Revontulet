@@ -90,7 +90,7 @@ fn change(mut graph: Graph, selected: Option<usize>, fields: &Fields) -> Result<
         let id = fields
             .number("box")
             .filter(|id| graph.nodes.contains_key(id));
-        id.ok_or_else(|| "that box is gone".to_owned())
+        id.ok_or_else(|| "that node is gone".to_owned())
     };
     let selected = match fields.text("action") {
         "" => {
@@ -123,7 +123,7 @@ fn change(mut graph: Graph, selected: Option<usize>, fields: &Fields) -> Result<
                 "" => node.input = None,
                 name => {
                     let from = fields.number("from");
-                    let clips = node.clips.get_mut(name).ok_or("that wire is gone")?;
+                    let clips = node.clips.get_mut(name).ok_or("that connection is gone")?;
                     // The same clip may be there twice.
                     if let Some(place) = clips.iter().position(|clip| Some(*clip) == from) {
                         clips.remove(place);
@@ -158,7 +158,7 @@ fn change(mut graph: Graph, selected: Option<usize>, fields: &Fields) -> Result<
 
 fn node(graph: &mut Graph, id: usize) -> Result<&mut Node, String> {
     let node = graph.nodes.get_mut(&id);
-    node.ok_or_else(|| "that box is gone".to_owned())
+    node.ok_or_else(|| "that node is gone".to_owned())
 }
 
 fn place(fields: &Fields) -> Option<(i32, i32)> {
@@ -206,7 +206,7 @@ fn add(graph: &mut Graph, after: Option<usize>, fields: &Fields) -> Result<usize
 
 fn wire(graph: &mut Graph, from: Option<usize>, to: usize, input: &str) -> Result<(), String> {
     let source = from.and_then(|from| graph.nodes.get(&from).map(|node| (from, node)));
-    let (from, source) = source.ok_or("that box is gone")?;
+    let (from, source) = source.ok_or("that node is gone")?;
     if source.step == "save" {
         return Err("`save` gives no clip to go on with".to_owned());
     }

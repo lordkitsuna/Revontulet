@@ -1,6 +1,6 @@
 # The page in the browser
 
-`revontulet-web` shows workflow files as boxes and wires. Each box is a step, and each wire a
+`revontulet-web` shows workflow files as a node graph. Each node is a step, and each connection a
 clip. What the page saves are the files that [the guide to them](workflow-files.md) describes,
 so both ways of working can be mixed.
 
@@ -16,15 +16,15 @@ needs FFmpeg.
 
 ## Building a workflow
 
-- Click a step in the list: it goes behind the selected box. Or drag it to where you want it, and
+- Click a step in the list: it goes behind the selected node. Or drag it to where you want it, and
   connect it yourself.
-- Drag from the dot on the right of a box to a dot on the left of another. The upper dot is the
+- Drag from the dot on the right of a node to a dot on the left of another. The upper dot is the
   clip that a step changes, and those below are for other clips, such as the logo for `overlay`.
-- Click a wire to take it away. Delete removes the selected box. The settings of a box also have
-  a list for each of its wires, for working without a mouse.
-- "Show the picture here" makes a frame as it is after the selected box. "Without this step" switches
+- Click a connection to take it away. Delete removes the selected node. The settings of a node also have
+  a list for each of its connections, for working without a mouse.
+- "Show the picture here" makes a frame as it is after the selected node. "Without this step" switches
   to the one before it, to compare them. HDR is shown as SDR there.
-- Mistakes show below the boxes, and the box that they are in turns red.
+- Mistakes show below the graph, and the node that they are in turns red.
 
 ## Running it
 

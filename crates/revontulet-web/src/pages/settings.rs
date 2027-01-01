@@ -29,7 +29,7 @@ pub(crate) fn settings(graph: &Graph, id: usize, node: &Node) -> Markup {
                 }
             }
             @if node.step != "open" {
-                (wire(graph, id, "", "clip", "The box whose clip this one changes.", node.input.as_slice(), false))
+                (wire(graph, id, "", "clip", "The node whose clip this one changes.", node.input.as_slice(), false))
             }
             @for setting in &settings {
                 @if revontulet_workflow::takes_clips(&setting.input) {
@@ -47,7 +47,7 @@ pub(crate) fn settings(graph: &Graph, id: usize, node: &Node) -> Markup {
                     }
                 }
             }
-            button type="button" data-do="remove" { "Remove this box" }
+            button type="button" data-do="remove" { "Remove this node" }
         }
     }
 }
@@ -64,7 +64,7 @@ fn wire(
 ) -> Markup {
     let named = |id: usize| {
         let step = graph.nodes.get(&id).map_or("", |node| node.step.as_str());
-        format!("{}, box {id}", step.replace('_', " "))
+        format!("{}, node {id}", step.replace('_', " "))
     };
     let can_come = |from: usize, node: &Node| node.step != "save" && !graph.depends(from, id);
     html! {
@@ -73,9 +73,9 @@ fn wire(
                 span { (name.replace('_', " ")) }
                 select data-wire=(input) {
                     @if takes_several {
-                        option value="" { "Add a wire from…" }
+                        option value="" { "Add a connection from…" }
                     } @else {
-                        option value="" selected[now.is_empty()] { "no wire" }
+                        option value="" selected[now.is_empty()] { "no connection" }
                     }
                     @for (from, node) in &graph.nodes {
                         @if can_come(*from, node) {

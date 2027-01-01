@@ -37,14 +37,14 @@ pub(crate) fn shell(file: &str, seen: &str, drawing: &Drawing, has_password: boo
                         button type="button" data-do="save-as" { "Save as" }
                         button type="button" data-do="undo" title="Ctrl+Z" { "Undo" }
                         button type="button" data-do="redo" title="Ctrl+Y" { "Redo" }
-                        button type="button" data-do="tidy" title="Lines the boxes up" { "Tidy" }
+                        button type="button" data-do="tidy" title="Lines the nodes up" { "Tidy" }
                         button.main type="button" data-do="run" { "Run" }
                         @if has_password {
                             form method="post" action="/logout" { button { "Log out" } }
                         }
                     }
                 }
-                noscript { p { "Boxes and wires need JavaScript. The command line does not." } }
+                noscript { p { "The node graph needs JavaScript. The command line does not." } }
                 main {
                     aside #steps aria-label="Steps" { (steps()) }
                     div #work { (boxes::editor(drawing)) }
@@ -55,7 +55,7 @@ pub(crate) fn shell(file: &str, seen: &str, drawing: &Drawing, has_password: boo
                             output #frame-number {}
                             button type="button" #before disabled aria-pressed="false" { "Without this step" }
                         }
-                        p #preview-text role="status" { "Select a box to see what it does." }
+                        p #preview-text role="status" { "Select a node to see what it does." }
                         img #picture alt="The frame after the selected step" hidden;
                     }
                     section #jobs aria-label="Jobs" { }

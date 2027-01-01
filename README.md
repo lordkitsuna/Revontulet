@@ -51,7 +51,7 @@ makes the program, and `revontulet run dvd.workflow` does what the file says.
 
 ## In the browser
 
-`revontulet-web` shows the same files as boxes and wires, with pictures of each step and
+`revontulet-web` shows the same files as a node graph, with pictures of each step and
 the progress of what runs. `cargo install --git https://github.com/lordkitsuna/Revontulet revontulet-web`
 makes it, `revontulet-web my-videos` starts it, and it is then at <http://127.0.0.1:8420/>.
 [Its guide](docs/web-page.md) says how to reach it from elsewhere.
