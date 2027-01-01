@@ -332,6 +332,36 @@ fn the_memory_budget_limits_how_many_frames_are_started() {
     assert!(render_slowly(1000).0 > 3, "a large budget uses the threads");
 }
 
+/// The output can be much smaller than what it is made of.
+#[test]
+fn large_frames_on_the_way_count_for_the_budget() {
+    let large = info(24);
+    let frame_bytes = large.shape().byte_count().expect("a small frame");
+    let most = Arc::new(AtomicUsize::new(0));
+    let slow = Slow {
+        output: large,
+        active: Arc::default(),
+        most: Arc::clone(&most),
+    };
+    let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 8, 1);
+    let small = Gather {
+        output: ClipInfo::try_new(shape, 24).expect("a valid clip"),
+        before: 0,
+        made: Arc::default(),
+    };
+    let clip = Clip::from_filter(vec![Clip::from_filter(Vec::new(), slow)], small);
+    let settings = settings(8, 3 * frame_bytes, CacheMode::On);
+    let output = Output::start(&clip, (0..24).collect(), &settings).expect("a valid graph");
+    let memory = Arc::clone(output.memory());
+    for frame in output {
+        frame.expect("no filter fails");
+    }
+    let most = most.load(Ordering::SeqCst);
+    assert!((1..=3).contains(&most), "{most} frames at once, budget 3");
+    let peak = memory.peak().div_ceil(frame_bytes);
+    assert!(peak <= 4, "{peak} frames in memory, budget 3");
+}
+
 /// Reads frame `n` and `before` more before it, and makes a frame of its own size.
 struct Gather {
     output: ClipInfo,

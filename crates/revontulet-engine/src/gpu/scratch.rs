@@ -10,8 +10,11 @@ use revontulet_vulkan::GpuMemory;
 
 use crate::gpu::failure::failed;
 
-/// How many bytes are kept in case another filter's next frame needs them. What
-/// the last frame used is kept in any case.
+/// How many bytes are kept besides as many as the largest frame so far has used.
+///
+/// Filters take turns, so memory that one gives up is soon needed again. Giving it up does not even
+/// free it: that has to wait for the GPU, and a slow filter is many frames behind. Each of those
+/// would hold memory of its own.
 const KEPT: usize = 512 << 20;
 
 /// Memory that no frame uses right now.
@@ -19,6 +22,8 @@ const KEPT: usize = 512 << 20;
 pub(crate) struct Scratch {
     /// Those used longest ago come first.
     free: Vec<Arc<GpuMemory>>,
+    /// The most bytes that one frame has used.
+    largest: usize,
     /// Counts them.
     counted: Option<GpuSamples>,
 }
@@ -41,10 +46,11 @@ impl Scratch {
         if used.is_empty() {
             return;
         }
-        let used_count = used.len();
+        let bytes = |memory: &[Arc<GpuMemory>]| memory.iter().map(|memory| memory.size()).sum();
+        self.largest = self.largest.max(bytes(&used));
         self.free.extend(used);
-        let mut size: usize = self.free.iter().map(|memory| memory.size()).sum();
-        while size > KEPT && self.free.len() > used_count {
+        let mut size: usize = bytes(&self.free);
+        while size > self.largest.saturating_add(KEPT) {
             size -= self.free.remove(0).size();
         }
         // First the old count goes, so that nothing counts twice.

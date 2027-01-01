@@ -106,6 +106,16 @@ impl Graph {
             .map(|(position, _)| position)
     }
 
+    /// The bytes of the largest frame that is made for each output frame, or again and again. A clip
+    /// of a single frame, such as the numbers of a neural network, has it made only once.
+    pub(crate) fn largest_frame(&self) -> usize {
+        let is_made_again = |node: &&Node| node.clip.info().frame_count > 1;
+        let output = self.nodes.iter().take(1);
+        let others = self.nodes.iter().filter(is_made_again);
+        let bytes = |node: &Node| node.clip.info().shape().byte_count().unwrap_or(usize::MAX);
+        output.chain(others).map(bytes).max().unwrap_or(0)
+    }
+
     /// Asks every filter whether it works on the GPU, and remembers it.
     ///
     /// # Errors

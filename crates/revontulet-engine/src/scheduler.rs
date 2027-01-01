@@ -60,6 +60,8 @@ pub(crate) struct Scheduler {
     memory: std::sync::Arc<MemoryUse>,
     memory_budget: usize,
     gpu_memory_budget: usize,
+    /// What a frame takes on its way to the output, at the step where it is largest.
+    frame_bytes: usize,
     /// How many output frames may be started but not handed out yet.
     max_in_flight: usize,
     /// The nodes that are sources. "Source" means a place in this list.
@@ -208,6 +210,7 @@ impl Scheduler {
             });
         }
         let depths = graph.depths();
+        let frame_bytes = graph.largest_frame();
         let scheduler = Self {
             graph,
             gpu,
@@ -215,6 +218,7 @@ impl Scheduler {
             memory: std::sync::Arc::default(),
             memory_budget: settings.memory_budget,
             gpu_memory_budget: settings.gpu_memory_budget,
+            frame_bytes,
             // Twice the threads, so that one slow frame leaves others to do.
             max_in_flight: threads.saturating_mul(2),
             sources,
@@ -462,17 +466,15 @@ impl Scheduler {
     /// render cannot get stuck.
     fn start_output_frames(&self, state: &mut State) {
         while self.is_over_budget(0) && state.cache.remove_oldest() {}
-        let output = self.graph.clip(Graph::OUTPUT).info();
-        let frame_bytes = output.shape().byte_count().unwrap_or(usize::MAX);
         while state.started < self.order.len() {
             let in_flight = state.started - state.delivered;
             if in_flight >= self.max_in_flight {
                 return;
             }
             // Frames that are started but not finished have not taken all
-            // their memory yet: count at least the output frame of each.
+            // their memory yet: count at least one frame for each.
             let unfinished = in_flight - state.finished.len();
-            let expected = frame_bytes.saturating_mul(unfinished + 1);
+            let expected = self.frame_bytes.saturating_mul(unfinished + 1);
             while self.is_over_budget(expected) {
                 if !state.cache.remove_oldest() {
                     if in_flight > 0 {
