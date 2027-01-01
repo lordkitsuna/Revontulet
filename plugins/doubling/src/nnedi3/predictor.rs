@@ -74,6 +74,11 @@ impl Predictor {
         self.size
     }
 
+    /// How often the shader reads for a sample: the window, and four weights at a time.
+    pub(crate) fn reads(&self) -> usize {
+        self.size.0 * self.size.1 + self.pairs.len() / 4
+    }
+
     /// How many pairs of neurons there are.
     pub(crate) fn count(&self) -> usize {
         self.pairs.len() / self.pair_length()

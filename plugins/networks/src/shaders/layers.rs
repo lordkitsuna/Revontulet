@@ -130,7 +130,9 @@ impl LayerShaders {
             Self::Stretch(shader) => {
                 let pass = GpuPass::new(shader, pictures.target);
                 let pass = pictures.after(pictures.before(pass, layer), layer);
-                work.run(pass.number(layer.weights as f32));
+                // Four columns of a matrix, and what it is multiplied by.
+                let reads = 5 * layer.kind.taps() * layer.fours_in;
+                work.run(pass.number(layer.weights as f32).reads_per_sample(reads));
             }
         }
     }

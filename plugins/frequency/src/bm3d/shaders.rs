@@ -112,6 +112,11 @@ impl Window {
         (2 * range + 1).div_ceil(4)
     }
 
+    /// Samples that hold the differences of a block.
+    fn differences_per_block(&self) -> usize {
+        self.places * (2 * self.range + 1) * Self::width(self.range)
+    }
+
     /// `blocks` is how many blocks a round has in a row and a column.
     fn scratch(&self, work: &mut GpuWork, blocks: [usize; 2]) -> GpuPicture {
         work.vector_scratch(
@@ -375,7 +380,9 @@ fn pixel(at: vec2<i32>) -> f32 {
                     pass = pass.read(&scratch.best[last]);
                 }
                 work.run(round.add_to(pass));
-                let mut pass = GpuPass::new(&window.best, &scratch.best[frame]).read(target);
+                let mut pass = GpuPass::new(&window.best, &scratch.best[frame])
+                    .read(target)
+                    .reads_per_sample(window.differences_per_block());
                 if let Some(last) = last {
                     pass = pass.read(&scratch.best[last]);
                 }

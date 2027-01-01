@@ -278,7 +278,8 @@ impl Around {
 
         let products = work.vector_scratch(columns, rows * SUMS * fours_out);
         let pass = GpuPass::new(&self.multiply, &products).read(&weights);
-        work.run(pass.read(&sums));
+        // Four columns of a matrix, and what it is multiplied by.
+        work.run(pass.read(&sums).reads_per_sample(5 * fours_in));
 
         let back = work.vector_scratch(columns, height * READ * fours_out);
         work.run(GpuPass::new(&self.back_down, &back).read(&products));

@@ -26,6 +26,7 @@ use crate::gpu::scratch::Scratch;
 use crate::gpu::shader_text;
 use crate::gpu::shaders::Shaders;
 use crate::gpu::transfer;
+use crate::gpu::work;
 
 const ANOTHER_FAILED: &str = "the work of another thread panicked";
 
@@ -140,7 +141,7 @@ fn shader_runs(
 ) -> Result<Vec<GpuCommand>> {
     let mut runs = Vec::with_capacity(passes.len());
     for (pass, shader) in passes.iter().zip(shaders) {
-        runs.push(shader_run(pass, shader, pictures)?);
+        add_runs(pass, &shader, pictures, &mut runs)?;
     }
     match pictures.missing_plane() {
         Some(plane) => Err(wrong(format!("no pass writes plane {plane} of the output"))),
@@ -148,11 +149,13 @@ fn shader_runs(
     }
 }
 
-fn shader_run(
+/// Adds one run, or several if the pass takes long.
+fn add_runs(
     pass: &GpuPass,
-    shader: Arc<ComputeShader>,
+    shader: &Arc<ComputeShader>,
     pictures: &mut Pictures<'_>,
-) -> Result<GpuCommand> {
+    runs: &mut Vec<GpuCommand>,
+) -> Result<()> {
     let mut sources = Vec::new();
     for place in internals::sources(pass) {
         sources.push(pictures.source(place)?);
@@ -162,16 +165,17 @@ fn shader_run(
         return Err(wrong("a pass reads the picture that it writes"));
     }
     let (numbers, tables) = (internals::numbers(pass), internals::tables(pass));
-    let parameters = shader_text::parameters(&target, &sources, numbers, tables)?;
-    let groups = target.groups()?;
-    let work = target.width * target.height;
-    let mut memory = vec![target.range];
-    memory.extend(sources.into_iter().map(|source| source.range));
-    Ok(GpuCommand::Run(ShaderRun {
-        shader,
-        memory,
-        parameters,
-        groups,
-        work,
-    }))
+    let ranges = std::iter::once(&target).chain(&sources);
+    let memory: Vec<_> = ranges.map(|picture| picture.range.clone()).collect();
+    let row_work = work::of_row(target.width, internals::reads_per_sample(pass));
+    for rows in work::parts(target.height, row_work) {
+        runs.push(GpuCommand::Run(ShaderRun {
+            shader: Arc::clone(shader),
+            memory: memory.clone(),
+            parameters: shader_text::parameters(&target, &sources, numbers, tables, rows.start)?,
+            groups: target.groups(rows.len())?,
+            work: row_work.saturating_mul(rows.len()),
+        }));
+    }
+    Ok(())
 }

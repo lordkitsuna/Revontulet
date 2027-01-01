@@ -35,6 +35,10 @@ pub use settings::Nnedi3TrainedFor;
 pub use settings::Nnedi3Window;
 use wide::Wide;
 
+/// The predictor has to guess at most about one in so many samples of usual pictures, if there is a
+/// prescreener.
+const LEFT_BY_PRESCREENER: usize = 4;
+
 struct Nnedi3 {
     /// `None` if the predictor makes every sample.
     prescreener: Option<Prescreener>,
@@ -189,7 +193,13 @@ impl Method for Nnedi3 {
             pictures.scratch.push(scratch.clone());
             scratch
         });
-        let mut guess = GpuPass::new(&self.guess, &scratch.guesses).read(&input.picture);
+        let mut reads = self.predictors.iter().map(Predictor::reads).sum();
+        if self.prescreener.is_some() {
+            reads /= LEFT_BY_PRESCREENER;
+        }
+        let mut guess = GpuPass::new(&self.guess, &scratch.guesses)
+            .read(&input.picture)
+            .reads_per_sample(reads);
         let mut finish = GpuPass::new(&self.finish, &GpuWork::output(plane))
             .read(&input.picture)
             .read(&scratch.guesses);

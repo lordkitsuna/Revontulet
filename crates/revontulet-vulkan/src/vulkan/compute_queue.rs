@@ -44,8 +44,9 @@ const QUEUED_BYTES: usize = 512 << 20;
 const ENOUGH_IN_FLIGHT: u64 = 2;
 
 /// What one submission may hold. Drivers reset a GPU that works on one submission for seconds, and
-/// other programs wait for its end. This much work is some milliseconds for a fast GPU.
-const MOST_WORK: usize = 32_000_000;
+/// other programs wait for its end. This much work is at most some hundredths of a second for a fast
+/// GPU.
+const MOST_WORK: usize = 256_000_000;
 const MOST_COMMANDS: usize = 256;
 const MOST_WRITTEN: usize = QUEUED_BYTES / 4;
 

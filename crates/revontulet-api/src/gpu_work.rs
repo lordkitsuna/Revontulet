@@ -82,6 +82,7 @@ pub struct GpuPass {
     pub(crate) numbers: Vec<f32>,
     // Shared because a table is often the same for every frame.
     pub(crate) tables: Vec<Arc<[f32]>>,
+    pub(crate) reads_per_sample: usize,
 }
 
 impl GpuWork {
@@ -156,6 +157,7 @@ impl GpuPass {
             sources: Vec::new(),
             numbers: Vec::new(),
             tables: Vec::new(),
+            reads_per_sample: 1,
         }
     }
 
@@ -170,6 +172,18 @@ impl GpuPass {
     #[must_use]
     pub fn number(mut self, value: f32) -> Self {
         self.numbers.push(value);
+        self
+    }
+
+    /// About how often the shader reads a source or a table for one sample, on average. It only
+    /// needs stating if that is hundreds of times or more, as for a neural network.
+    ///
+    /// The result stays the same. But drivers stop a program whose work keeps the GPU busy for
+    /// seconds, and other programs wait meanwhile. So a pass that takes long is run in parts, which
+    /// needs an idea of how long it takes.
+    #[must_use]
+    pub fn reads_per_sample(mut self, count: usize) -> Self {
+        self.reads_per_sample = count;
         self
     }
 

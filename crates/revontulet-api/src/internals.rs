@@ -250,6 +250,12 @@ pub fn numbers(pass: &GpuPass) -> &[f32] {
     &pass.numbers
 }
 
+/// How often the shader of a pass reads something for one sample.
+#[must_use]
+pub fn reads_per_sample(pass: &GpuPass) -> usize {
+    pass.reads_per_sample
+}
+
 /// The tables of a pass.
 #[must_use]
 pub fn tables(pass: &GpuPass) -> &[Arc<[f32]>] {

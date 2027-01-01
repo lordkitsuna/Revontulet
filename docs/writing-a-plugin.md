@@ -163,6 +163,10 @@ fn main() {
   those that are needed again.
 - **The same on both ways.** The GPU may be off by a rounding step. `check_gpu`
   compares both, and does nothing on a computer without a GPU.
+- **Long work in parts.** Drivers stop a program whose work keeps the GPU busy for
+  seconds. If a shader reads hundreds of samples or numbers for each sample it
+  makes, say so with `GpuPass::reads_per_sample`, and the engine cuts the pass
+  into parts. The result stays the same.
 - **Errors, not guesses.** A filter that needs to know the range or the colours
   refuses a frame that does not state them. Properties come with each frame, so
   that is found out when rendering. All else is checked when the filter is made.

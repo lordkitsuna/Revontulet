@@ -126,13 +126,13 @@ impl Picture {
             && self.range.offset == other.range.offset
     }
 
-    /// How many workgroups make the whole picture.
-    pub(crate) fn groups(&self) -> Result<[u32; 2]> {
+    /// How many workgroups make `rows` rows of the picture.
+    pub(crate) fn groups(&self, rows: usize) -> Result<[u32; 2]> {
         let count = |invocations: usize| {
             u32::try_from(invocations.div_ceil(GROUP_SIDE))
                 .map_err(|_| wrong("a picture is too large"))
         };
-        Ok([count(self.stride)?, count(self.height)?])
+        Ok([count(self.stride)?, count(rows)?])
     }
 }
 

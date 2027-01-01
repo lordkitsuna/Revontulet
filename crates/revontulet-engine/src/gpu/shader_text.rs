@@ -96,7 +96,7 @@ fn {name}(at: vec2<i32>) -> {result} {{
         )
         .expect(WRITING);
     }
-    let numbers = PER_PICTURE * (sources.len() + 1);
+    let numbers = first_row_place(sources.len()) + 1;
     for (number, name) in declared.numbers.iter().enumerate() {
         let place = numbers + number;
         writeln!(
@@ -120,27 +120,28 @@ fn {name}(index: i32) -> f32 {{
         )
         .expect(WRITING);
     }
-    text.push_str(&entry_point(target));
+    text.push_str(&entry_point(target, first_row_place(sources.len())));
     text
 }
 
-fn entry_point(target: SampleKind) -> String {
+fn entry_point(target: SampleKind, first_row_place: usize) -> String {
     let store = match target {
         SampleKind::Byte => packed(target.per_invocation(), 8, u16::from(u8::MAX)),
         SampleKind::Short { max } => packed(target.per_invocation(), 16, max),
         SampleKind::Float => {
-            "revontulet_target[place] = bitcast<u32>(pixel(vec2<i32>(id.xy)));".to_owned()
+            "revontulet_target[place] = bitcast<u32>(pixel(vec2<i32>(at)));".to_owned()
         }
-        SampleKind::Vector => "revontulet_target[place] = pixel(vec2<i32>(id.xy));".to_owned(),
+        SampleKind::Vector => "revontulet_target[place] = pixel(vec2<i32>(at));".to_owned(),
     };
     format!(
         "@compute @workgroup_size({GROUP_SIDE}, {GROUP_SIDE})
 fn revontulet_main(@builtin(global_invocation_id) id: vec3<u32>) {{
     let stride = revontulet_parameters[2];
-    if id.x >= stride || id.y >= revontulet_parameters[1] {{
+    let at = vec2(id.x, id.y + revontulet_parameters[{first_row_place}]);
+    if at.x >= stride || at.y >= revontulet_parameters[1] {{
         return;
     }}
-    let place = id.y * stride + id.x;
+    let place = at.y * stride + at.x;
     {store}
 }}
 "
@@ -153,8 +154,8 @@ fn packed(count: usize, bits: usize, max: u16) -> String {
     for number in 0..count {
         writeln!(
             text,
-            "    word |= revontulet_integer_sample(pixel(vec2<i32>(i32(id.x) * {count} + {number}, \
-             i32(id.y))), {max}u) << {}u;",
+            "    word |= revontulet_integer_sample(pixel(vec2<i32>(i32(at.x) * {count} + {number}, \
+             i32(at.y))), {max}u) << {}u;",
             number * bits
         )
         .expect(WRITING);
@@ -163,12 +164,19 @@ fn packed(count: usize, bits: usize, max: u16) -> String {
     text
 }
 
-/// The values for the last binding of a shader made by [`complete`].
+/// The place of the first row to make. It follows what the pictures take.
+fn first_row_place(source_count: usize) -> usize {
+    PER_PICTURE * (source_count + 1)
+}
+
+/// The values for the last binding of a shader made by [`complete`], which makes the rows from
+/// `first_row` on.
 pub(crate) fn parameters(
     target: &Picture,
     sources: &[Picture],
     numbers: &[f32],
     tables: &[Arc<[f32]>],
+    first_row: usize,
 ) -> Result<Vec<u32>> {
     // Shaders count in `i32`.
     let word = |value: usize| {
@@ -182,6 +190,7 @@ pub(crate) fn parameters(
             words.push(word(value)?);
         }
     }
+    words.push(word(first_row)?);
     words.extend(numbers.iter().map(|number| number.to_bits()));
     let mut start = words.len() + PER_TABLE * tables.len();
     for table in tables {

@@ -18,6 +18,7 @@ use revontulet_api::FrameShape;
 use revontulet_api::GpuFilter;
 use revontulet_api::GpuInputs;
 use revontulet_api::GpuPass;
+use revontulet_api::GpuPicture;
 use revontulet_api::GpuShader;
 use revontulet_api::GpuUse;
 use revontulet_api::GpuWork;
@@ -341,6 +342,117 @@ fn passes_see_what_earlier_ones_wrote() {
     assert_eq!(samples(&frame.expect("the plan is sound")), [expected; 15]);
 }
 
+/// A pass that says it takes long is run in parts, which must not show. The samples are of each
+/// kind that a picture can have, and the last part has fewer rows than the others.
+#[test]
+fn long_passes_are_whole() {
+    const TEXT: &str = "fn pixel(at: vec2<i32>) -> f32 {
+        return offset() + list(at.y) + f32((at.x * 7 + at.y * 31 + i32(source(at))) % 200);
+    }";
+    let plan: Plan = |inputs, n| {
+        let list: Arc<[f32]> = (0..43).map(|number| (number % 5) as f32).collect();
+        let source = inputs.get(0, n)?.plane(0);
+        let mut work = GpuWork::new(FrameProperties::default());
+        let shader = GpuShader::new(TEXT).source("source");
+        let shader = shader.number("offset").table("list");
+        let pass = |target: &GpuPicture, reads| {
+            let pass = GpuPass::new(&shader, target).read(&source).number(3.0);
+            pass.table(&list).reads_per_sample(reads)
+        };
+        let [light, heavy] = [1, usize::MAX].map(|reads| {
+            let picture = work.scratch(51, 43);
+            work.run(pass(&picture, reads));
+            picture
+        });
+        let vectors = work.vector_scratch(51, 43);
+        let text = "fn pixel(at: vec2<i32>) -> vec4<f32> { return vec4(heavy(at)); }";
+        let shader = GpuShader::new(text).source("heavy");
+        work.run(
+            GpuPass::new(&shader, &vectors)
+                .read(&heavy)
+                .reads_per_sample(usize::MAX),
+        );
+        // How many samples differ, and how many are not 0.
+        let text = "fn pixel(at: vec2<i32>) -> f32 {
+            var count = 0;
+            for (var y = 0; y < 43; y++) {
+                for (var x = 0; x < 51; x++) {
+                    let all = vec4(light(vec2(x, y)));
+                    if at.y > 0 {
+                        count += i32(all.x >= 3.0);
+                    } else if any(vectors(vec2(x, y)) != all) {
+                        count++;
+                    }
+                }
+            }
+            return f32(count);
+        }";
+        let shader = GpuShader::new(text).source("light");
+        let shader = shader.vector_source("vectors");
+        let pass = GpuPass::new(&shader, &GpuWork::output(0)).read(&light);
+        work.run(pass.read(&vectors));
+        Ok(work)
+    };
+    let Some(frame) = first_planned(plan, GpuUse::Required) else {
+        return;
+    };
+    let found = samples(&frame.expect("the plan is sound"));
+    assert_eq!(found[..5], [0.0; 5], "samples that differ");
+    assert_eq!(found[5..], [51.0 * 43.0; 10], "samples that were made");
+}
+
+/// Frames of whole numbers have several samples to a word.
+#[test]
+fn long_passes_make_whole_frames() {
+    for (sample, tolerance) in [(SampleFormat::U8, 0.0), (SampleFormat::U10, 0.0)] {
+        let info = ClipInfo::try_new(FrameShape::new(sample, PlaneLayout::Yuv420, 50, 46), 2);
+        let clip = revontulet_testkit::generated_clip(info.expect("a valid clip"));
+        let heavy = Clip::from_filter(vec![clip.clone()], HeavyCopy(clip.info().clone()));
+        revontulet_testkit::check_gpu(&heavy, tolerance);
+    }
+}
+
+fn copy() -> GpuShader {
+    GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return source(at); }").source("source")
+}
+
+/// Changes nothing, and says that it takes long.
+struct HeavyCopy(ClipInfo);
+
+impl Filter for HeavyCopy {
+    fn name(&self) -> &'static str {
+        "test.heavy_copy"
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.0
+    }
+
+    fn request(&self, n: usize, requests: &mut Requests) {
+        requests.frame(0, n);
+    }
+
+    fn render(&self, n: usize, inputs: &Inputs, _: &RenderContext<'_>) -> Result<Frame> {
+        Ok(inputs.get(0, n)?.clone())
+    }
+
+    fn gpu(&self) -> Option<&dyn GpuFilter> {
+        Some(self)
+    }
+}
+
+impl GpuFilter for HeavyCopy {
+    fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
+        let frame = inputs.get(0, n)?;
+        let mut work = GpuWork::new(frame.properties().clone());
+        for plane in 0..3 {
+            let pass = GpuPass::new(&copy(), &GpuWork::output(plane)).read(&frame.plane(plane));
+            work.run(pass.reads_per_sample(usize::MAX));
+        }
+        Ok(work)
+    }
+}
+
 /// The side of the pictures between passes.
 const SIDE: usize = 1024;
 
@@ -535,9 +647,6 @@ fn check_long_work(plan: Plan, pictures: usize) {
 
 #[test]
 fn wrong_work_says_what_is_wrong() {
-    fn copy() -> GpuShader {
-        GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return source(at); }").source("source")
-    }
     fn work() -> GpuWork {
         GpuWork::new(FrameProperties::default())
     }
