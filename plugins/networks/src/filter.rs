@@ -43,6 +43,9 @@ use crate::tiles::Tiles;
 /// or more.
 const LARGEST_PICTURE: usize = 512 << 20;
 
+/// How much larger pictures can be if frames cannot be cut, as the frame would be refused.
+const WHOLE_TIMES: usize = 2;
+
 /// The most rows of such a picture. Vulkan only promises to run 65535 groups of 8 rows.
 const MOST_ROWS: usize = 65_535 * 8;
 
@@ -176,6 +179,10 @@ fn filtered_with(feed: Feed, task: Task<'_>, largest: usize) -> Result<Clip> {
 }
 
 fn tiles(network: &Network, size: [usize; 2], largest: usize) -> Option<Tiles> {
+    let largest = match network.fit.reach {
+        Some(_) => largest,
+        None => WHOLE_TIMES * largest,
+    };
     Tiles::new(size, &network.fit, |tile| {
         network.sizes(tile).is_some_and(|sizes| {
             let needs = shaders::needs(&network.program, &sizes);
@@ -511,6 +518,21 @@ mod tests {
             }
             revontulet_testkit::check_gpu(&cut, 1e-5);
         }
+        Ok(())
+    }
+
+    /// RIFE needs 4K frames as a whole.
+    #[test]
+    fn frames_that_cannot_be_cut_may_be_larger() -> Result<()> {
+        let model = NetworkModel::open("tests/data/steps_compact.onnx")?;
+        let mut network = model.network(1, false).expect("the network fits");
+        network.fit.reach = None;
+        let size = [64, 40];
+        let bytes = needs(&network, size).bytes;
+        let whole = tiles(&network, size, bytes.div_ceil(2));
+        let count = whole.map(|tiles| tiles.all().count());
+        assert_eq!(count, Some(1), "twice as large as others");
+        assert!(tiles(&network, size, bytes / 2 - 1).is_none(), "the end");
         Ok(())
     }
 

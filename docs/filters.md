@@ -1412,18 +1412,22 @@ fn sixty(clip: Clip) -> Result<Clip> {
 }
 ```
 
-The files are in the folder `rife` of vs-mlrt's models. All ten there, 4.0 to 4.10, give what ONNX
-Runtime gives, to 0.001 steps of 8-bit video.
+The files are in the folder `rife` of vs-mlrt's models. The ten of its main
+archive, 4.0 to 4.10, and nine newer ones up to 4.26, give what ONNX Runtime gives, to 0.001 steps of
+8-bit video.
 
 On 2027-01-01 every second frame was taken out of ten real 1080p clips, and made again. This is how
 near those came to the real frames, in the mean of 16 frames of each:
 
-| Measure | `interpolate` | RIFE 4.0 | RIFE 4.6 | RIFE 4.10 |
-|---|---|---|---|---|
-| SSIMULACRA2 (more is better) | 2.8 | 2.7 | 6.7 | 5.4 |
-| Butteraugli, 3-norm (less is better) | 13.7 | 13.0 | 12.5 | 12.8 |
-| XPSNR in dB (more is better) | 35.2 | 34.8 | 35.3 | 35.3 |
-| New frames a second, on the Arc A750 | [more than 100](#speed) | 15 | 13 | 8 |
+| Measure | `interpolate` | RIFE 4.0 | RIFE 4.6 | RIFE 4.10 | RIFE 4.15 | RIFE 4.25 lite | RIFE 4.26 |
+|---|---|---|---|---|---|---|---|
+| SSIMULACRA2 (more is better) | 2.8 | 2.7 | 6.7 | 5.4 | 10.1 | 0.8 | 5.2 |
+| Butteraugli, 3-norm (less is better) | 13.7 | 13.0 | 12.5 | 12.8 | 12.1 | 13.3 | 12.6 |
+| XPSNR in dB (more is better) | 35.2 | 34.8 | 35.3 | 35.3 | 35.7 | 34.7 | 35.1 |
+| New frames a second, on the Arc A750 | [more than 100](#speed) | 15 | 13 | 8 | 8 | 12 | 9 |
+| The same on the Radeon RX 6800 XT | | 24 | 21 | 11 | | | |
+
+4.15 came nearest. The newer ones measured are not nearer.
 
 RIFE is ahead where blurred things move fast in front (`pedestrian_area`, `rush_hour`) and in
 `sunflower`. `interpolate` is ahead where the camera moves past many details (`park_joy`,
@@ -1433,8 +1437,8 @@ RIFE is ahead where blurred things move fast in front (`pedestrian_area`, `rush_
   scenes. In 43,000 frames of a real episode, the default of 0.1 found 519 of 537 cuts. It also saw
   one in 0.7 % of the other frames, such as at flashes and fast movement. There the nearer frame is
   shown again.
-- It looks anywhere in a frame, so frames are not cut into tiles. RIFE 4.6 takes 4K frames, and 4.10,
-  which is larger, refuses them.
+- It looks anywhere in a frame, so frames are not cut into tiles. 4K frames fit, and the Arc makes 1 to 2
+  new ones a second.
 - Only the files in the folder `rife` fit, and not those in `rife_v2` or for ensembles. There is no
   setting for `scale`, which lets old versions follow faster movement in large frames.
 
