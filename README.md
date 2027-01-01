@@ -50,6 +50,18 @@ fn main() -> Result<()> {
 `cargo run --release | x264 --demuxer y4m -o out.264 -` then encodes what it makes.
 Some files do not say everything about their colours. A filter that needs to know it then says
 what is missing, and `set_colour` states it.
+
+Y4M holds neither sound nor the colour standard. FFmpeg can take the sound from the original, and
+an HDR clip needs its colours stated again:
+
+```sh
+cargo run --release | ffmpeg -i - -i video.mkv -map 0:v -map 1:a -c:a copy -c:v libx265 \
+  -vf setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc out.mkv
+```
+
+Leave out `-vf` and its text for other clips, or put theirs there, such as `bt709` three times.
+After `trim`, the sound needs the same cut.
+
 Filters of a plugin work the same way: add the crate, and import its trait, such as
 `revontulet_grain::GrainExt`. `docs/filters.md` lists them all, and
 `docs/writing-a-plugin.md` shows how to write one.
@@ -64,7 +76,8 @@ Docker instead.
 ## Reports wanted
 
 Decoding on the GPU is tested on AMD cards with Mesa's RADV driver and on an Intel
-Arc A750 with Mesa's ANV, which needs `ANV_DEBUG=video-decode`. With another GPU, please run
+Arc A750 with Mesa's ANV, which needs `ANV_DEBUG=video-decode`. That driver gets VP9 wrong now
+and then, so the CPU decodes it there. With another GPU, please run
 `cargo run --release -p revontulet --example check_decoding` and open an issue
 with what it prints. It names the GPU and its driver, but no files of yours.
 

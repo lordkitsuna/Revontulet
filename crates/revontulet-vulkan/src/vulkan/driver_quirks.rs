@@ -23,6 +23,12 @@ fn fault(driver: vk::DriverId, profile: CodecProfile) -> Option<&'static str> {
         (vk::DriverId::MESA_RADV, CodecProfile::Vp9Profile2) => {
             Some("RADV decodes 10-bit VP9 inter frames wrong")
         }
+        // Mesa 26.3: now and then a decoder gets every inter frame wrong, in
+        // one of 40 runs of FFmpeg's Vulkan decoder too. The others are right.
+        (
+            vk::DriverId::INTEL_OPEN_SOURCE_MESA,
+            CodecProfile::Vp9Profile0 | CodecProfile::Vp9Profile2,
+        ) => Some("Mesa's Intel driver sometimes decodes VP9 inter frames wrong"),
         _ => None,
     }
 }
@@ -32,7 +38,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_listed_pair_is_refused() {
+    fn only_the_listed_pairs_are_refused() {
         let radv = vk::DriverId::MESA_RADV;
         assert!(fault(radv, CodecProfile::Vp9Profile2).is_some(), "listed");
         assert_eq!(
@@ -41,6 +47,15 @@ mod tests {
             "other profile"
         );
         let anv = vk::DriverId::INTEL_OPEN_SOURCE_MESA;
-        assert_eq!(fault(anv, CodecProfile::Vp9Profile2), None, "other driver");
+        for profile in [CodecProfile::Vp9Profile0, CodecProfile::Vp9Profile2] {
+            assert!(fault(anv, profile).is_some(), "{profile:?}");
+        }
+        assert_eq!(fault(anv, CodecProfile::H264), None, "other codec");
+        let other = vk::DriverId::NVIDIA_PROPRIETARY;
+        assert_eq!(
+            fault(other, CodecProfile::Vp9Profile2),
+            None,
+            "other driver"
+        );
     }
 }

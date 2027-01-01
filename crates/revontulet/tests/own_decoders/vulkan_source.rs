@@ -32,7 +32,7 @@ use revontulet_vulkan::VideoDevice;
 use crate::common;
 
 /// What Vulkan has to decode.
-const DECODED: [&str; 24] = [
+const DECODED: [&str; 22] = [
     "av1_container_colour.mkv",
     "av1_plain.mkv",
     "h264_bframes.mkv",
@@ -55,8 +55,6 @@ const DECODED: [&str; 24] = [
     "hevc_open_gop.mkv",
     "hevc_wide_pixels.mkv",
     "variable_rate.mkv",
-    "vp9_altref.webm",
-    "vp9_container_colour.webm",
 ];
 
 /// What it has to turn down, and a part of the reason.
@@ -79,8 +77,28 @@ const REFUSED: [(&str, &str); 16] = [
     ("vp8_altref.webm", "VP8"),
 ];
 
-/// Drivers that decode this wrong turn it down.
-const REFUSED_BY_SOME: &str = "vp9_10bit.webm";
+/// What drivers that decode it wrong turn down, and how the reason begins for them.
+const REFUSED_BY_SOME: [(&str, &[&str]); 3] = [
+    ("vp9_10bit.webm", &["RADV decodes", "Mesa's Intel driver"]),
+    ("vp9_altref.webm", &["Mesa's Intel driver"]),
+    ("vp9_container_colour.webm", &["Mesa's Intel driver"]),
+];
+
+/// All that the driver of this GPU has to decode.
+fn decoded_here() -> Vec<&'static str> {
+    let mut names = DECODED.to_vec();
+    for (name, drivers) in REFUSED_BY_SOME {
+        match source::open_with(common::clip_file(name), &common::settings(Decoder::Vulkan)) {
+            Ok(_) => names.push(name),
+            Err(error) => {
+                let error = error.to_string();
+                let is_known = drivers.iter().any(|driver| error.contains(driver));
+                assert!(is_known, "{name}: {error}");
+            }
+        }
+    }
+    names
+}
 
 /// Whether there is a GPU to test. Says why if not.
 fn has_gpu() -> bool {
@@ -108,24 +126,12 @@ fn clips_decode_exactly() {
     if !has_gpu() {
         return;
     }
-    for name in DECODED {
+    for name in decoded_here() {
         common::check(
             name,
             &format!("{name}.crc"),
             &common::settings(Decoder::Vulkan),
         );
-    }
-    let name = REFUSED_BY_SOME;
-    match source::open_with(common::clip_file(name), &common::settings(Decoder::Vulkan)) {
-        Ok(_) => common::check(
-            name,
-            &format!("{name}.crc"),
-            &common::settings(Decoder::Vulkan),
-        ),
-        Err(error) => assert!(
-            error.to_string().contains("not supported by the GPU"),
-            "{error}"
-        ),
     }
 }
 
@@ -171,11 +177,7 @@ fn clips_decode_exactly_for_filters_on_the_gpu() {
         return;
     }
     let settings = common::settings(Decoder::Vulkan);
-    let mut names = DECODED.to_vec();
-    if source::open_with(common::clip_file(REFUSED_BY_SOME), &settings).is_ok() {
-        names.push(REFUSED_BY_SOME);
-    }
-    for name in names {
+    for name in decoded_here() {
         let clip = common::open(name, &settings);
         // It is not in the way.
         let clip = clip.set_colour(ColourDescription::default());
@@ -272,7 +274,8 @@ fn every_clip_is_in_one_of_the_lists() {
         let name = entry.expect("a readable folder").file_name();
         let name = name.into_string().expect("plain names");
         let is_listed = DECODED.contains(&name.as_str())
-            || [REFUSED_BY_SOME, common::LATE_GRAIN].contains(&name.as_str())
+            || REFUSED_BY_SOME.iter().any(|(some, _)| *some == name)
+            || name == common::LATE_GRAIN
             || REFUSED.iter().any(|(refused, _)| *refused == name);
         assert!(is_listed || name.ends_with(".crc"), "{name}");
     }
@@ -285,7 +288,7 @@ fn both_decoders_describe_a_clip_alike() {
     }
     let mut without_grain = common::settings(Decoder::Vulkan);
     without_grain.film_grain = FilmGrain::Remove;
-    let clips = DECODED.into_iter().chain(["av1_grain.mkv"]);
+    let clips = decoded_here().into_iter().chain(["av1_grain.mkv"]);
     common::compare_descriptions(clips, &without_grain);
 }
 

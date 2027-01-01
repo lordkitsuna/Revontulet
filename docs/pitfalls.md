@@ -9,7 +9,11 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   (Mesa 26.3.1). Without it the device has no video extension and no video queue.
   Mesa reads the variable once, when the driver loads. H.265 also needs the HuC
   firmware. Mesa can be built without H.264 and H.265. With it, all our decoding tests
-  pass on an Arc A750.
+  but those of VP9 pass on an Arc A750.
+- ANV (Mesa 26.3.2, Arc A750) now and then has a VP9 decoder that gets every inter frame wrong,
+  from the first to the last, with right key frames. FFmpeg's Vulkan decoder did so in one run of
+  40. Clearing the session's memory first does not help. `driver_quirks` refuses VP9 there.
+  Decode a clip a hundred times before trusting a newer version.
 - RADV (Mesa 26.3) decodes every inter frame of 10-bit VP9 (profile 2) wrong, in
   FFmpeg's Vulkan decoder too. `driver_quirks` refuses it. Try again with newer
   Mesa versions, using `vp9_profile2.ivf`.
