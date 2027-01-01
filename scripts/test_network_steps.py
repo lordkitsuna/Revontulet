@@ -204,9 +204,16 @@ def reshape(source, shape):
     return source.reshape([int(new) or old for new, old in zip(shape, source.shape)])
 
 
+def batches(layer):
+    """Runs a layer on one picture after the other."""
+    return lambda source, *tables, **settings: np.concatenate(
+        [layer(one[None], *tables, **settings) for one in source]
+    )
+
+
 STEPS = {
-    "Conv": conv,
-    "ConvTranspose": conv_transpose,
+    "Conv": batches(conv),
+    "ConvTranspose": batches(conv_transpose),
     "Relu": lambda x: np.maximum(x, 0),
     "LeakyRelu": lambda x, alpha: np.where(x < 0, x * alpha, x),
     "PRelu": lambda x, slopes: np.where(x < 0, x * slopes, x),
@@ -349,11 +356,37 @@ def filled():
     return net
 
 
+def between():
+    """Like RIFE: takes two frames, how far the result is between them, and places. Runs layers on
+    both frames at once."""
+    net = Network(11, 24)
+    frames, time, places, steps = net.step("Split", "input", [6, 1, 2, 2], count=4, axis=1)
+    pair = net.step("Reshape", frames, [2, 3, 0, 0])
+    seen = net.step("LeakyRelu", net.conv(pair, 3, 5, strides=[2, 2], pads=[1] * 4), alpha=0.2)
+    seen = net.conv(
+        seen, 5, 6, (4, 4), True, "ConvTranspose", strides=[2, 2], pads=[1] * 4
+    )
+    some, _ = net.step("Split", seen, [2, 4], count=2, axis=1)
+    both = net.step("Concat", pair, some, axis=1)
+    both = net.step("Concat", net.step("Reshape", both, [1, 10, 0, 0]), time, axis=1)
+    moves = net.step("Mul", net.conv(both, 11, 4, pads=[1] * 4), 2.0)
+    moves = net.step("Mul", net.step("Reshape", moves, [2, 2, 0, 0]), steps)
+    moves = net.step("Transpose", net.step("Add", places, moves), perm=[0, 2, 3, 1])
+    moved = net.step(
+        "GridSample", pair, moves, mode="bilinear", padding_mode="border", align_corners=1
+    )
+    before, after = net.step("Split", moved, [1, 1], count=2, axis=0)
+    before = net.step("Mul", before, net.step("Sub", 1.0, time))
+    net.step("Add", before, net.step("Mul", after, time))
+    return net
+
+
 # How each is made, what the sides of a picture have to be a multiple of, and what fills one more
-# plane.
+# plane. Or `halfway`, for one that makes a picture halfway between two.
 NETWORKS = {
     "unet": (unet, 2, None),
     "compact": (compact, 2, None),
     "flow": (flow, 2, None),
     "filled": (filled, 1, 0.25),
+    "between": (between, 2, "halfway"),
 }

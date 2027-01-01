@@ -1228,7 +1228,8 @@ A render that makes one 1080p frame after the other needs up to 700 MB on the GP
 ## The networks plugin
 
 `plugins/networks` removes noise with neural networks, [doubles the
-size](#doubling-the-size-with-artcnn) with them, and [runs others from
+size](#doubling-the-size-with-artcnn) with them, [makes frames in
+between](#new-frames-between-others-with-rife), and [runs others from
 files](#running-any-network-from-a-file). You need a file with the trained numbers
 of the network, its weights, which is not part of Revontulet (decision 0022). The authors offer
 them at <https://github.com/cszn/KAIR/releases/tag/v1.0>. That project is under the MIT licence:
@@ -1388,8 +1389,53 @@ All 71 networks for single frames in that collection give what ONNX Runtime give
   numbers, and a number for each plane; joining, splitting, cutting, padding and resizing;
   blocks to planes and back; means of planes; and fetching samples from other places. Opsets 9
   to 17 were tried.
-- RIFE, which needs two frames, and networks with attention, such as SCUNet, do not run yet.
+- Networks with attention, such as SCUNet, do not run yet. For RIFE there is `rife`.
 - Interlaced frames and linear light are refused. Samples are held between 0 and 1, before and after.
+
+A plugin can give a network several frames, numbers and places with `NetworkInputs` and
+`NetworkModel::run` (decision 0039).
+
+### New frames between others, with RIFE
+
+`rife` changes the frame rate like `interpolate`, but a network makes the new frames:
+
+```rust
+fn sixty(clip: Clip) -> Result<Clip> {
+    let model = NetworkModel::open("rife_v4.6.onnx")?;
+    let mut floats = Conversion::default();
+    floats.sample = Some(SampleFormat::F32);
+    floats.layout = Some(PlaneLayout::Rgb);
+    let mut settings = RifeSettings::default();
+    settings.rate = RifeRate::Exactly(Rational::new(60, 1));
+    clip.convert(&floats)?.rife(&model, &settings)
+}
+```
+
+The files are in the folder `rife` of vs-mlrt's models. All ten there, 4.0 to 4.10, give what ONNX
+Runtime gives, to 0.001 steps of 8-bit video.
+
+On 2027-01-01 every second frame was taken out of ten real 1080p clips, and made again. This is how
+near those came to the real frames, in the mean of 16 frames of each:
+
+| Measure | `interpolate` | RIFE 4.0 | RIFE 4.6 | RIFE 4.10 |
+|---|---|---|---|---|
+| SSIMULACRA2 (more is better) | 2.8 | 2.7 | 6.7 | 5.4 |
+| Butteraugli, 3-norm (less is better) | 13.7 | 13.0 | 12.5 | 12.8 |
+| XPSNR in dB (more is better) | 35.2 | 34.8 | 35.3 | 35.3 |
+| New frames a second, on the Arc A750 | [more than 100](#speed) | 15 | 13 | 8 |
+
+RIFE is ahead where blurred things move fast in front (`pedestrian_area`, `rush_hour`) and in
+`sunflower`. `interpolate` is ahead where the camera moves past many details (`park_joy`,
+`old_town_cross`, `crowd_run`), and it needs no file.
+
+- `scene_change` is the mean difference between two frames from which on they are of different
+  scenes. In 43,000 frames of a real episode, the default of 0.1 found 519 of 537 cuts. It also saw
+  one in 0.7 % of the other frames, such as at flashes and fast movement. There the nearer frame is
+  shown again.
+- It looks anywhere in a frame, so frames are not cut into tiles. RIFE 4.6 takes 4K frames, and 4.10,
+  which is larger, refuses them.
+- Only the files in the folder `rife` fit, and not those in `rife_v2` or for ensembles. There is no
+  setting for `scale`, which lets old versions follow faster movement in large frames.
 
 ## QTGMC
 

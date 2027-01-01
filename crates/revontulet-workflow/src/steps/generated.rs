@@ -90,6 +90,7 @@ use revontulet_networks::DpirSettings;
 use revontulet_networks::DpirTask;
 use revontulet_networks::FfdnetSettings;
 use revontulet_networks::NetworksExt;
+use revontulet_networks::RifeSettings;
 use revontulet_networks::RunNetworkSettings;
 use revontulet_nl_means::NlMeansExt;
 use revontulet_nl_means::NlMeansSettings;
@@ -613,6 +614,13 @@ pub(crate) const STEPS: &[StepInfo] = &[
         about: "Runs a network from a file of ONNX, such as those of waifu2x, Real-ESRGAN and Real-CUGAN, which enlarge drawn animation. Most networks of convolutions fit. An error names the part of a network that is not supported.\nA network for 3 planes takes RGB clips, and one for 1 plane grey ones. Large frames are cut into parts that overlap by up to 64 samples. Where a network looks further than that, which hardly changes a sample, its results there differ a little from those for a whole frame.",
         describe: describe_run_network,
         apply: Apply::Filter(run_network),
+    },
+    StepInfo {
+        name: "rife",
+        group: "neural networks",
+        about: "Changes the frame rate with RIFE, which makes new frames between those that are there. Every frame that is at the time of an old one stays as it is.\nThe model is a file such as `rife_v4.6.onnx` from the folder `rife` of the models for vs-mlrt. Those in its folder `rife_v2`, and ones for ensembles, do not fit.",
+        describe: describe_rife,
+        apply: Apply::Filter(rife),
     },
     StepInfo {
         name: "degrain",
@@ -2462,6 +2470,29 @@ fn run_network(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let mut settings = RunNetworkSettings::default();
     given.set("extra_plane", &mut settings.extra_plane)?;
     clip.run_network(&model, &settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_rife(list: &mut Description) {
+    list.needs::<PathBuf>(
+        "model",
+        "The file of the network, in the format ONNX, which you have to get yourself.",
+    );
+    let settings = RifeSettings::default();
+    list.has(
+        "rate",
+        "The new frame rate. Twice that of the clip by default.",
+        &settings.rate,
+    );
+    list.has("scene_change", "From how large a difference between two frames on they show different scenes, as the mean over the whole picture, where 1 is the difference between black and white. Between two scenes no new picture is made: the nearer one is shown, or the earlier one halfway. From 0 to 1, where 1 is for never. 0.1 by default.", &settings.scene_change);
+}
+
+fn rife(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let model = given.model("model")?;
+    let mut settings = RifeSettings::default();
+    given.set("rate", &mut settings.rate)?;
+    given.set("scene_change", &mut settings.scene_change)?;
+    clip.rife(&model, &settings)
         .map_err(|error| error.to_string())
 }
 

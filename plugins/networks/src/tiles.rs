@@ -65,6 +65,12 @@ fn spans(side: usize, count: usize, fit: &Fit) -> Vec<Span> {
 }
 
 impl Tiles {
+    /// The sides of all that the network gets, with what is beyond the frame.
+    pub(crate) fn whole(&self) -> [usize; 2] {
+        let end = |spans: &[Span]| spans.iter().map(|span| span.end).max().unwrap_or_default();
+        [end(&self.across), end(&self.down)]
+    }
+
     /// The spans across and down of each tile, row by row.
     pub(crate) fn all(&self) -> impl Iterator<Item = [Span; 2]> {
         let row = |down: Span| self.across.iter().map(move |&across| [across, down]);

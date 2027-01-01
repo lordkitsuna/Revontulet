@@ -6,14 +6,14 @@ use revontulet_api::GpuPicture;
 use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
 
+use crate::feed::Fed;
+use crate::feed::Feed;
 use crate::network::FOUR;
 use crate::network::Network;
 use crate::network::Packing;
+use crate::network::Taken;
 use crate::store;
 use crate::tiles::Tiles;
-
-/// The names of the planes in shaders.
-const PLANES: [&str; 3] = ["first", "second", "third"];
 
 pub(crate) struct Ends {
     weights: GpuShader,
@@ -40,18 +40,19 @@ const HELD: &str = "
 fn held(sample: f32) -> f32 { return select(0.0, min(sample, 1.0), sample > 0.0); }
 ";
 
-fn pack(network: &Network) -> GpuShader {
-    let planes = &PLANES[..network.planes];
-    let fours = network.packing.fours(network.planes);
-    let sample = |plane: &str, x: usize, y: usize| format!("held({plane}(p + vec2({x}, {y})))");
-    let mut made: Vec<String> = match network.packing {
-        Packing::Whole => planes.iter().map(|plane| sample(plane, 0, 0)).collect(),
-        Packing::Quarters => planes
-            .iter()
-            .flat_map(|plane| (0..4).map(|part| sample(plane, part % 2, part / 2)))
-            .collect(),
+fn pack(network: &Network, feed: &Feed, tiles: &Tiles) -> GpuShader {
+    let whole = tiles.whole();
+    let fours = network.program.forms[0].fours();
+    let sample = |taken: Taken| match &feed.planes[taken.plane] {
+        Fed::Plane { .. } => {
+            let Taken { plane, x, y } = taken;
+            format!("held(plane_{plane}(p + vec2({x}, {y})))")
+        }
+        Fed::Number(_) => format!("number_{}()", taken.plane),
+        Fed::Place(place) => place.text(whole),
     };
-    made.push("strength()".to_owned());
+    let made = feed.taken(network.packing).into_iter().map(sample);
+    let mut made: Vec<String> = made.collect();
     made.resize(fours * FOUR, "0.0".to_owned());
     let mut text = format!(
         "{HELD}
@@ -66,10 +67,15 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
         text += &format!("    if group == {group} {{ return vec4({made}); }}\n");
     }
     text += "    return vec4(0.0);\n}\n";
-    let sources = planes
-        .iter()
-        .fold(GpuShader::new(text), |shader, plane| shader.source(plane));
-    sources.number("strength").number("left").number("top")
+    let mut shader = GpuShader::new(text).number("left").number("top");
+    for (number, plane) in feed.planes.iter().enumerate() {
+        shader = match plane {
+            Fed::Plane { .. } => shader.source(&format!("plane_{number}")),
+            Fed::Number(_) => shader.number(&format!("number_{number}")),
+            Fed::Place(_) => shader,
+        };
+    }
+    shader
 }
 
 fn tile_name(number: usize) -> String {
@@ -117,10 +123,10 @@ fn unpack(network: &Network, tiles: &Tiles, plane: usize) -> GpuShader {
 }
 
 impl Ends {
-    pub(crate) fn new(network: &Network, tiles: &Tiles) -> Self {
+    pub(crate) fn new(network: &Network, feed: &Feed, tiles: &Tiles) -> Self {
         Self {
             weights: GpuShader::new(WEIGHTS).source("numbers"),
-            pack: pack(network),
+            pack: pack(network, feed, tiles),
             unpack: (0..network.planes)
                 .map(|plane| unpack(network, tiles, plane))
                 .collect(),
@@ -134,21 +140,26 @@ impl Ends {
         weights
     }
 
-    /// Makes the picture `target` from a part of the frame that begins at `left`, `top`.
+    /// Makes the picture `target` from a part of the frames that begins at `left`, `top`. `n` is
+    /// the number of the frame to make.
     pub(crate) fn pack(
         &self,
         work: &mut GpuWork,
-        frame: &GpuFrame,
+        (feed, n): (&Feed, usize),
+        frames: &[GpuFrame],
         target: &GpuPicture,
         [left, top]: [usize; 2],
-        strength: f32,
     ) {
         let mut pass = GpuPass::new(&self.pack, target);
-        for plane in 0..self.unpack.len() {
-            pass = pass.read(&frame.plane(plane));
+        pass = pass.number(left as f32).number(top as f32);
+        for plane in &feed.planes {
+            pass = match plane {
+                Fed::Plane { frame, plane } => pass.read(&frames[*frame].plane(*plane)),
+                Fed::Number(number) => pass.number(number(n)),
+                Fed::Place(_) => pass,
+            };
         }
-        let pass = pass.number(strength).number(left as f32);
-        work.run(pass.number(top as f32));
+        work.run(pass);
     }
 
     /// Makes the output frame from what the network made of all tiles.

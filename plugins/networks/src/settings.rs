@@ -1,4 +1,6 @@
-//! What to choose for FFDNet and DPIR.
+//! What to choose for the filters.
+
+use revontulet_api::Rational;
 
 /// How [`ffdnet`](crate::NetworksExt::ffdnet) removes noise.
 #[derive(Clone, Debug)]
@@ -56,4 +58,38 @@ pub struct RunNetworkSettings {
     /// of DPIR it is the strength, where 1 is 255 steps of 8-bit video. From 0 to 1, and none
     /// by default.
     pub extra_plane: Option<f32>,
+}
+
+/// How [`rife`](crate::NetworksExt::rife) works.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct RifeSettings {
+    /// The new frame rate. Twice that of the clip by default.
+    pub rate: RifeRate,
+    /// From how large a difference between two frames on they show different scenes, as the mean
+    /// over the whole picture, where 1 is the difference between black and white. Between two
+    /// scenes no new picture is made: the nearer one is shown, or the earlier one halfway. From 0
+    /// to 1, where 1 is for never. 0.1 by default.
+    pub scene_change: f32,
+}
+
+/// A new frame rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RifeRate {
+    /// So many times as many frames, up to 100. With less than 1 there are fewer, some of them
+    /// still between two.
+    Times(Rational),
+    /// So many frames per second. The clip needs to have a constant frame rate, and at most 100
+    /// times as many frames are made.
+    Exactly(Rational),
+}
+
+impl Default for RifeSettings {
+    fn default() -> Self {
+        Self {
+            rate: RifeRate::Times(Rational::new(2, 1)),
+            scene_change: 0.1,
+        }
+    }
 }

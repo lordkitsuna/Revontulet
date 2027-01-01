@@ -8,16 +8,17 @@ use super::planes::Planes;
 
 impl Network {
     /// What the network makes of each tile of a frame. The planes of a tile are one after the
-    /// other, and so are those of its result. `sizes` are those of the tiles.
+    /// other, and so are those of its result. `sizes` are those of the tiles, and `taken` says for
+    /// each plane that the network gets where it is in them.
     pub(crate) fn run(
         &self,
         tiles: &[Vec<f32>],
         sizes: &[[usize; 2]],
         parts: &[Part],
-        strength: f32,
+        taken: &[Taken],
     ) -> Vec<Vec<f32>> {
         let packed = tiles.iter().zip(sizes);
-        let packed = packed.map(|(tile, size)| self.packed(tile, *size, strength));
+        let packed = packed.map(|(tile, size)| self.packed(tile, *size, taken));
         let made = self.program.run(packed.collect(), parts);
         let unpacked = made.iter().zip(sizes);
         unpacked
@@ -25,13 +26,12 @@ impl Network {
             .collect()
     }
 
-    fn packed(&self, picture: &[f32], [width, height]: [usize; 2], strength: f32) -> Planes {
+    fn packed(&self, picture: &[f32], [width, height]: [usize; 2], taken: &[Taken]) -> Planes {
         let scale = self.packing.scale();
         let size = [width / scale, height / scale];
-        let mut packed = Planes::new(size, self.packing.fours(self.planes));
-        for y in 0..size[1] {
-            for plane in 0..self.packing.strength_plane(self.planes) {
-                let from = self.packing.place(plane);
+        let mut packed = Planes::new(size, self.program.forms[0].fours());
+        for (plane, from) in taken.iter().enumerate() {
+            for y in 0..size[1] {
                 let row = (from.plane * height + y * scale + from.y) * width;
                 let samples = picture[row + from.x..][..width - from.x]
                     .iter()
@@ -40,8 +40,6 @@ impl Network {
                     *to = *from;
                 }
             }
-            let plane = self.packing.strength_plane(self.planes);
-            packed.row_mut(plane, y).fill(strength);
         }
         packed
     }
@@ -72,17 +70,18 @@ impl Network {
 
 /// Which samples of a picture a plane has: every second one in every second row, if the network
 /// takes quarters, beginning at this place.
-struct First {
-    plane: usize,
-    x: usize,
-    y: usize,
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Taken {
+    pub plane: usize,
+    pub x: usize,
+    pub y: usize,
 }
 
 impl Packing {
-    fn place(self, plane: usize) -> First {
+    fn place(self, plane: usize) -> Taken {
         match self {
-            Self::Whole => First { plane, x: 0, y: 0 },
-            Self::Quarters => First {
+            Self::Whole => Taken { plane, x: 0, y: 0 },
+            Self::Quarters => Taken {
                 plane: plane / 4,
                 x: plane % 2,
                 y: plane % 4 / 2,

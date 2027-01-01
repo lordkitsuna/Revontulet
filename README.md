@@ -21,8 +21,8 @@ removes noise and blurs along it and makes frames in between, and `plugins/doubl
 and deinterlaces along edges with SangNom, nnedi3, EEDI2 and EEDI3. `plugins/quality` measures
 how much a clip differs from another, with SSIMULACRA2, Butteraugli, XPSNR, SSIM and GMSD.
 `plugins/networks` removes noise and blocks with the neural networks FFDNet and DPIR,
-doubles the size with ArtCNN, and runs others from ONNX files, such as those of waifu2x,
-Real-ESRGAN and Real-CUGAN. You download their weights. `revontulet-scripts` puts filters
+doubles the size with ArtCNN, makes frames in between with RIFE, and runs others from ONNX
+files, such as those of waifu2x, Real-ESRGAN and Real-CUGAN. You download their weights. `revontulet-scripts` puts filters
 of all these together: so far it has
 QTGMC, the deinterlacer, and removes halos and ringing, and has masks for subtitles and
 credits, an overlay and a crossfade. All of them work on the GPU if there is one, and on the

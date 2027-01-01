@@ -89,7 +89,7 @@ pub(crate) enum Packing {
 
 #[derive(Debug)]
 pub(crate) struct Network {
-    /// How many planes the picture has: 1 or 3.
+    /// How many planes the result has: 1 or 3.
     pub planes: usize,
     pub packing: Packing,
     /// How the planes of the last layer make the picture. There is none for the strength.
@@ -117,11 +117,6 @@ impl Packing {
             Self::Whole => 1,
             Self::Quarters => 2,
         }
-    }
-
-    /// How many groups of planes the network gets for `planes` of the picture.
-    pub(crate) fn fours(self, planes: usize) -> usize {
-        self.strength_plane(planes) / FOUR + 1
     }
 
     /// The plane that holds the strength.

@@ -56,7 +56,8 @@ FRAMES_AROUND = {
 # What by_hand.rs and the files with phrases read, as it has numbers of its own.
 CHOICES_BY_HAND = {"BlockCodec", "Blur", "DebandSlopes", "DescaleArea", "DescaleKernel", "DfttestRule",
                    "DfttestSigma", "Doubler", "EdgeLine", "Enlarger", "FilledRows", "HdrBrightness",
-                   "HdrToneCurve", "InterpolateRate", "MotionMaskKind", "ResizeKernel", "ToneCurve"}
+                   "HdrToneCurve", "InterpolateRate", "MotionMaskKind", "ResizeKernel",
+                   "RifeRate", "ToneCurve"}
 
 # What a setting is that has to be there: of one step, or else of all.
 NEEDED = {

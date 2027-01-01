@@ -99,9 +99,8 @@ fn operations_do_what_they_say() {
     // Far more than a division could tell.
     check((x() * 1e7) % 7.0, |x| (x * 1e7) % 7.0);
     check((x() * 1.1e12) % 7.7, |x| (x * 1.1e12) % 7.7);
-    check((x() * 1e36 + 1e30) % 3e-30 * 1e30, |x| {
-        (x * 1e36 + 1e30) % 3e-30 * 1e30
-    });
+    // No sum before it: some GPUs round a product and a sum only once, and then these numbers differ.
+    check((x() * 1e36) % 3e-30 * 1e30, |x| (x * 1e36) % 3e-30 * 1e30);
     check(Formula::from(16_777_215.0) % (x() / x()), |_| 0.0);
     check(x().min(50.0).max(20.0), |x| x.clamp(20.0, 50.0));
     check(x().clamp(20.0, 50.0), |x| x.clamp(20.0, 50.0));

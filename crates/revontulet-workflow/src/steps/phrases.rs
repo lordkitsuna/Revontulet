@@ -10,6 +10,7 @@ use revontulet_doubling::FilledRows;
 use revontulet_doubling::KeptField;
 use revontulet_motion::InterpolateRate;
 use revontulet_motion::MotionMaskKind;
+use revontulet_networks::RifeRate;
 
 use crate::setting::Choose;
 use crate::setting::Clips;
@@ -90,27 +91,37 @@ impl Setting for ToneCurve {
     }
 }
 
-impl Setting for InterpolateRate {
-    fn input() -> Input {
-        Input::Phrase("2x for twice as many frames, or frames a second, such as 60 or 60000/1001")
-    }
+/// Two plugins have such a type, as neither can use that of the other.
+macro_rules! read_rate {
+    ($rate:ty) => {
+        impl Setting for $rate {
+            fn input() -> Input {
+                Input::Phrase(
+                    "2x for twice as many frames, or frames a second, such as 60 or 60000/1001",
+                )
+            }
 
-    fn read(text: &str, clips: &Clips) -> Result<Self, String> {
-        let read = match text.strip_suffix('x') {
-            Some(times) => Rational::read(times, clips).map(Self::Times),
-            None => Rational::read(text, clips).map(Self::Exactly),
-        };
-        read.map_err(|_| unfit::<Self>(text))
-    }
+            fn read(text: &str, clips: &Clips) -> Result<Self, String> {
+                let read = match text.strip_suffix('x') {
+                    Some(times) => Rational::read(times, clips).map(Self::Times),
+                    None => Rational::read(text, clips).map(Self::Exactly),
+                };
+                read.map_err(|_| unfit::<Self>(text))
+            }
 
-    fn show(&self) -> String {
-        match self {
-            Self::Times(times) => format!("{}x", times.show()),
-            Self::Exactly(rate) => rate.show(),
-            _ => "a value that files cannot name".to_owned(),
+            fn show(&self) -> String {
+                match self {
+                    Self::Times(times) => format!("{}x", times.show()),
+                    Self::Exactly(rate) => rate.show(),
+                    _ => "a value that files cannot name".to_owned(),
+                }
+            }
         }
-    }
+    };
 }
+
+read_rate!(InterpolateRate);
+read_rate!(RifeRate);
 
 impl Setting for MotionMaskKind {
     fn input() -> Input {
@@ -210,6 +221,7 @@ mod tests {
         }
         for text in ["2x", "5/2x", "60", "60000/1001"] {
             assert_eq!(read::<InterpolateRate>(text).as_deref(), Ok(text), "rate");
+            assert_eq!(read::<RifeRate>(text).as_deref(), Ok(text), "rate");
         }
     }
 

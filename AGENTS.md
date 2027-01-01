@@ -114,7 +114,7 @@ replaces an old one and says so.
 | `plugins/doubling` | Filling in every second row along edges: SangNom, nnedi3, EEDI2 and EEDI3 |
 | `plugins/motion` | Finding motion, removing noise along it, blurring along it, and making frames in between |
 | `plugins/frequency` | Removing noise by its frequencies, or by what alike blocks share, and the damage of MPEG-2 or JPEG |
-| `plugins/networks` | Neural networks: FFDNet and DPIR remove noise and blocks, ArtCNN doubles the size, and others run from ONNX files |
+| `plugins/networks` | Neural networks: FFDNet and DPIR remove noise and blocks, ArtCNN doubles the size, RIFE makes frames in between, and others run from ONNX files |
 | `plugins/quality` | Measuring how much a clip differs from another: SSIMULACRA2, Butteraugli, XPSNR, SSIM and GMSD |
 | `revontulet-scripts` | What is put together from filters and plugins, such as QTGMC |
 | `revontulet-workflow` | Workflow files, and the program `revontulet` that runs them |

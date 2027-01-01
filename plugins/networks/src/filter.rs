@@ -1,5 +1,6 @@
 //! The filter that runs a network.
 
+use std::iter;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use revontulet_api::Filter;
 use revontulet_api::Frame;
 use revontulet_api::FrameProperties;
 use revontulet_api::GpuFilter;
+use revontulet_api::GpuFrame;
 use revontulet_api::GpuInputs;
 use revontulet_api::GpuPicture;
 use revontulet_api::GpuWork;
@@ -22,10 +24,13 @@ use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 
+use crate::feed::Fed;
+use crate::feed::Feed;
 use crate::network;
 use crate::network::Network;
 use crate::network::Part;
 use crate::network::Reason;
+use crate::network::Taken;
 use crate::shaders;
 use crate::shaders::Ends;
 use crate::shaders::OperationShaders;
@@ -41,16 +46,24 @@ const LARGEST_PICTURE: usize = 512 << 20;
 /// The most rows of such a picture. Vulkan only promises to run 65535 groups of 8 rows.
 const MOST_ROWS: usize = 65_535 * 8;
 
-/// The inputs' numbers.
-const CLIP: usize = 0;
-const WEIGHTS: usize = 1;
+/// How many pictures a shader can read.
+const MOST_SOURCES: usize = 14;
+
+/// What a frame shows, and what it states.
+pub(crate) enum Shown {
+    Made(FrameProperties),
+    /// One of those that the network would get, as it is.
+    Frame(usize, FrameProperties),
+}
 
 struct Filtered {
     name: &'static str,
     output: ClipInfo,
     network: Arc<Network>,
-    /// For the network, so 1 is white.
-    strength: f32,
+    /// The inputs are its clips, and then the weights.
+    feed: Feed,
+    taken: Vec<Taken>,
+    shown: ShownOf,
     tiles: Tiles,
     /// One for each tile.
     parts: Vec<Part>,
@@ -58,6 +71,9 @@ struct Filtered {
     /// One for each operation.
     operations: Vec<OperationShaders>,
 }
+
+/// Says what frame `n` shows, from what the frames state that the network would get.
+pub(crate) type ShownOf = Box<dyn Fn(usize, &[&FrameProperties]) -> Shown + Send + Sync>;
 
 /// Which network to run, and how.
 pub(crate) struct Task<'file> {
@@ -68,32 +84,60 @@ pub(crate) struct Task<'file> {
     pub file: &'file Path,
     /// Makes the network for a clip with that many planes.
     pub network: Box<dyn Fn(usize) -> std::result::Result<Network, Reason> + 'file>,
-    /// For the network, so 1 is white.
-    pub strength: f32,
+    pub shown: ShownOf,
 }
 
-pub(crate) fn filtered(clip: Clip, task: &Task<'_>) -> Result<Clip> {
-    filtered_with(clip, task, LARGEST_PICTURE)
+/// For frames that are all made, and state what the first one of each does.
+pub(crate) fn all_made() -> ShownOf {
+    Box::new(|_, frames| Shown::Made(frames[0].clone()))
+}
+
+pub(crate) fn filtered(feed: Feed, task: Task<'_>) -> Result<Clip> {
+    filtered_with(feed, task, LARGEST_PICTURE)
 }
 
 /// Cuts frames so that no picture has more than `largest` bytes.
-fn filtered_with(clip: Clip, task: &Task<'_>, largest: usize) -> Result<Clip> {
+fn filtered_with(feed: Feed, task: Task<'_>, largest: usize) -> Result<Clip> {
     let name = task.name;
     let wrong =
         |argument: &'static str, reason: String| Error::invalid_argument(name, argument, reason);
-    let info = clip.info().clone();
+    let info = feed.info.clone();
     info.validate()?;
-    if info.sample != SampleFormat::F32 {
-        return Err(Error::unsupported_sample(name, info.sample));
+    for frame in &feed.frames {
+        let other = frame.clip.info();
+        if other.sample != SampleFormat::F32 {
+            return Err(Error::unsupported_sample(name, other.sample));
+        }
+        if !matches!(other.layout, PlaneLayout::Rgb | PlaneLayout::Grey) {
+            return Err(Error::unsupported_layout(name, other.layout));
+        }
+        if [other.width, other.height] != [info.width, info.height] {
+            let reason = format!(
+                "one clip is {}x{} and another {}x{}",
+                info.width, info.height, other.width, other.height
+            );
+            return Err(wrong("inputs", reason));
+        }
     }
-    if !matches!(info.layout, PlaneLayout::Rgb | PlaneLayout::Grey) {
-        return Err(Error::unsupported_layout(name, info.layout));
+    let is_read = |plane: &&Fed| matches!(plane, Fed::Plane { .. });
+    let read = feed.planes.iter().filter(is_read).count();
+    if read > MOST_SOURCES {
+        let reason = format!("{read} planes are of frames, and at most {MOST_SOURCES} can be");
+        return Err(wrong("inputs", reason));
     }
     let network = (task.network)(info.plane_count()).map_err(|reason| {
         let file = task.file.display();
         let reason = format!("{file} does not fit this clip: {reason}");
         wrong(task.argument, reason)
     })?;
+    let taken = feed.taken(network.packing);
+    if taken.len() != network.program.forms[0].planes() {
+        let taken = taken.len();
+        return Err(wrong(
+            task.argument,
+            format!("it does not take {taken} planes"),
+        ));
+    }
     let size = [info.width, info.height];
     let too_large = || {
         let reason = format!("frames of {}x{} are too large", size[0], size[1]);
@@ -115,16 +159,20 @@ fn filtered_with(clip: Clip, task: &Task<'_>, largest: usize) -> Result<Clip> {
     let filter = Filtered {
         name,
         output,
-        strength: task.strength,
-        ends: Ends::new(&network, &tiles),
+        ends: Ends::new(&network, &feed, &tiles),
+        taken,
+        shown: task.shown,
         operations: (0..network.program.operations.len())
             .map(|number| OperationShaders::new(&network.program, number))
             .collect(),
+        feed,
         tiles,
         parts,
         network,
     };
-    Ok(Clip::from_filter(vec![clip, store], filter))
+    let clips = filter.feed.frames.iter().map(|frame| frame.clip.clone());
+    let clips = clips.chain([store]).collect();
+    Ok(Clip::from_filter(clips, filter))
 }
 
 fn tiles(network: &Network, size: [usize; 2], largest: usize) -> Option<Tiles> {
@@ -150,18 +198,44 @@ impl Filtered {
         };
         Err(Error::invalid_argument(self.name, "clip", reason))
     }
-}
 
-/// A tile with its planes one after the other. Beyond the frame its last samples repeat.
-fn cut(planes: &[Vec<&[f32]>], [across, down]: [std::ops::Range<usize>; 2]) -> Vec<f32> {
-    let mut samples = Vec::with_capacity(planes.len() * across.len() * down.len());
-    for rows in planes {
-        for y in down.clone() {
-            let row = rows[y.min(rows.len() - 1)];
-            samples.extend(network::cut_row(row, across.clone()));
-        }
+    /// The input with the weights.
+    fn weights(&self) -> usize {
+        self.feed.frames.len()
     }
-    samples
+
+    /// The inputs and numbers of the frames that the network gets for frame `n`.
+    fn frames(&self, n: usize) -> impl Iterator<Item = (usize, usize)> {
+        let frames = self.feed.frames.iter().enumerate();
+        frames.map(move |(input, frame)| (input, (frame.number)(n)))
+    }
+
+    /// A part of what the network gets for frame `n`, with the planes one after the other.
+    /// Beyond the frame its last samples repeat.
+    fn cut(&self, n: usize, frames: &[&Frame], [across, down]: [Span; 2]) -> Result<Vec<f32>> {
+        let size = across.size() * down.size();
+        let whole = self.tiles.whole();
+        let mut samples = Vec::with_capacity(self.feed.planes.len() * size);
+        for plane in &self.feed.planes {
+            match plane {
+                Fed::Plane { frame, plane } => {
+                    let rows: Vec<_> = frames[*frame].rows::<f32>(*plane)?.collect();
+                    for y in down.start..down.end {
+                        let row = rows[y.min(rows.len() - 1)];
+                        samples.extend(network::cut_row(row, across.start..across.end));
+                    }
+                }
+                Fed::Number(number) => samples.extend(iter::repeat_n(number(n), size)),
+                Fed::Place(place) => {
+                    for y in down.start..down.end {
+                        let row = across.start..across.end;
+                        samples.extend(row.map(|x| place.at([x, y], whole)));
+                    }
+                }
+            }
+        }
+        Ok(samples)
+    }
 }
 
 impl Filter for Filtered {
@@ -174,28 +248,29 @@ impl Filter for Filtered {
     }
 
     fn request(&self, n: usize, requests: &mut Requests) {
-        requests.frame(CLIP, n);
-        requests.frame(WEIGHTS, 0);
+        for (input, number) in self.frames(n) {
+            requests.frame(input, number);
+        }
+        requests.frame(self.weights(), 0);
     }
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
-        let frame = inputs.get(CLIP, n)?;
-        self.check(frame.properties())?;
-        let mut planes = Vec::new();
-        for plane in 0..self.network.planes {
-            planes.push(frame.rows::<f32>(plane)?.collect::<Vec<_>>());
-        }
-        let mut output = context.new_frame_like(frame);
+        let frames = self.frames(n);
+        let frames = frames.map(|(input, number)| inputs.get(input, number));
+        let frames = frames.collect::<Result<Vec<_>>>()?;
+        let properties: Vec<_> = frames.iter().map(|frame| frame.properties()).collect();
+        properties.iter().try_for_each(|frame| self.check(frame))?;
+        let properties = match (self.shown)(n, &properties) {
+            Shown::Made(properties) => properties,
+            Shown::Frame(frame, properties) => return Ok(frames[frame].with_properties(properties)),
+        };
+        let mut output = context.new_frame();
+        *output.properties_mut() = properties;
         let enlarges = self.network.enlarges();
-        let mut tiles = Vec::new();
-        for [across, down] in self.tiles.all() {
-            tiles.push(cut(
-                &planes,
-                [across.start..across.end, down.start..down.end],
-            ));
-        }
+        let tiles = self.tiles.all().map(|tile| self.cut(n, &frames, tile));
+        let tiles = tiles.collect::<Result<Vec<_>>>()?;
         let sizes: Vec<_> = self.tiles.all().map(|tile| tile.map(Span::size)).collect();
-        let made = self.network.run(&tiles, &sizes, &self.parts, self.strength);
+        let made = self.network.run(&tiles, &sizes, &self.parts, &self.taken);
         for ((tile, size), made) in self.tiles.all().zip(sizes).zip(made) {
             let [width, height] = size.map(|side| side * enlarges);
             let [across, down] = tile.map(|span| span.enlarged(enlarges));
@@ -219,18 +294,28 @@ impl Filter for Filtered {
 
 impl GpuFilter for Filtered {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
-        let frame = inputs.get(CLIP, n)?;
-        self.check(frame.properties())?;
-        let mut work = GpuWork::new(frame.properties().clone());
-        let weights = self.ends.weights(&mut work, &inputs.get(WEIGHTS, 0)?);
+        let frames = self.frames(n);
+        let frames = frames.map(|(input, number)| inputs.get(input, number));
+        let frames = frames.collect::<Result<Vec<_>>>()?;
+        let properties: Vec<_> = frames.iter().map(GpuFrame::properties).collect();
+        properties.iter().try_for_each(|frame| self.check(frame))?;
+        let mut work = match (self.shown)(n, &properties) {
+            Shown::Made(properties) => GpuWork::new(properties),
+            Shown::Frame(frame, properties) => {
+                return Ok(GpuWork::same(&frames[frame], properties));
+            }
+        };
+        let weights = self
+            .ends
+            .weights(&mut work, &inputs.get(self.weights(), 0)?);
         let program = &self.network.program;
         let mut tiles: Vec<Vec<GpuPicture>> = Vec::new();
         for ([across, down], part) in self.tiles.all().zip(&self.parts) {
             let [width, height] = part.sizes[0];
             let target = work.vector_scratch(width, height * program.forms[0].fours());
             let start = [across.start, down.start];
-            let ends = &self.ends;
-            ends.pack(&mut work, &frame, &target, start, self.strength);
+            let fed = (&self.feed, n);
+            self.ends.pack(&mut work, fed, &frames, &target, start);
             tiles.push(vec![target]);
         }
         for stage in program.stages() {
@@ -301,21 +386,30 @@ mod tests {
             argument: "weights",
             file: weights.path(),
             network: Box::new(move |planes| make(weights, planes)),
-            strength: 20.0 / 255.0,
+            shown: all_made(),
         }
+    }
+
+    fn unfed(clip: Clip) -> Feed {
+        Feed::of_clip(clip, None)
+    }
+
+    /// With the strength.
+    fn fed(clip: Clip) -> Feed {
+        Feed::of_clip(clip, Some(20.0 / 255.0))
     }
 
     /// What is behind the edges of a tile must not show.
     #[test]
     fn tiles_leave_no_seams() -> Result<()> {
         let weights = NetworkWeights::open("tests/data/ffdnet_color.pth")?;
-        let task = task(&weights, ffdnet::network);
+        let task = || task(&weights, ffdnet::network);
         let clip = clip(PlaneLayout::Rgb, 101, 66);
         let network = ffdnet::network(&weights, 3).expect("the weights fit");
-        let whole = filtered_with(clip.clone(), &task, LARGEST_PICTURE)?;
+        let whole = filtered_with(fed(clip.clone()), task(), LARGEST_PICTURE)?;
         // Less than half of the frame.
         let largest = needs(&network, [64, 40]).bytes;
-        let cut = filtered_with(clip, &task, largest)?;
+        let cut = filtered_with(fed(clip), task(), largest)?;
         let whole = revontulet_testkit::render_frame(&whole, 0)?;
         let made = revontulet_testkit::render_frame(&cut, 0)?;
         assert_eq!(revontulet_testkit::first_difference(&made, &whole), None);
@@ -326,11 +420,11 @@ mod tests {
     #[test]
     fn enlarged_frames_can_be_too_large() -> Result<()> {
         let weights = NetworkWeights::open("tests/data/artcnn_small.onnx")?;
-        let task = task(&weights, artcnn::network);
+        let task = || task(&weights, artcnn::network);
         // 8K becomes 16K.
-        assert!(filtered(clip(PlaneLayout::Grey, 7680, 4320), &task).is_ok());
+        assert!(filtered(unfed(clip(PlaneLayout::Grey, 7680, 4320)), task()).is_ok());
         let error = |width, height| {
-            let made = filtered(clip(PlaneLayout::Grey, width, height), &task);
+            let made = filtered(unfed(clip(PlaneLayout::Grey, width, height)), task());
             made.expect_err("it is too large").to_string()
         };
         let found = error(8192, 6144);
@@ -344,13 +438,15 @@ mod tests {
     #[test]
     fn results_are_held_whatever_the_weights() -> Result<()> {
         let weights = NetworkWeights::open("tests/data/artcnn_large.onnx")?;
-        let task = task(&weights, |weights, planes| {
-            let mut network = artcnn::network(weights, planes)?;
-            let numbers = network.program.numbers.iter();
-            network.program.numbers = numbers.map(|number| number * 1e10).collect();
-            Ok(network)
-        });
-        let made = filtered(clip(PlaneLayout::Grey, 21, 13), &task)?;
+        let task = || {
+            task(&weights, |weights, planes| {
+                let mut network = artcnn::network(weights, planes)?;
+                let numbers = network.program.numbers.iter();
+                network.program.numbers = numbers.map(|number| number * 1e10).collect();
+                Ok(network)
+            })
+        };
+        let made = filtered(unfed(clip(PlaneLayout::Grey, 21, 13)), task())?;
         let frame = revontulet_testkit::render_frame(&made, 0)?;
         for sample in frame.rows::<f32>(0)?.flatten() {
             assert!((0.0..=1.0).contains(sample), "{sample}");
@@ -363,14 +459,14 @@ mod tests {
     #[test]
     fn enlarged_tiles_leave_no_seams() -> Result<()> {
         let weights = NetworkWeights::open("tests/data/artcnn_large.onnx")?;
-        let task = task(&weights, artcnn::network);
+        let task = || task(&weights, artcnn::network);
         let clip = clip(PlaneLayout::Grey, 61, 47);
         let network = artcnn::network(&weights, 1).expect("the weights fit");
-        let whole = filtered_with(clip.clone(), &task, LARGEST_PICTURE)?;
+        let whole = filtered_with(unfed(clip.clone()), task(), LARGEST_PICTURE)?;
         let largest = needs(&network, [40, 36]).bytes;
         let count = tiles(&network, [61, 47], largest).map(|tiles| tiles.all().count());
         assert!(count.is_some_and(|count| count >= 4), "{count:?}");
-        let cut = filtered_with(clip, &task, largest)?;
+        let cut = filtered_with(unfed(clip), task(), largest)?;
         let whole = revontulet_testkit::render_frame(&whole, 0)?;
         let made = revontulet_testkit::render_frame(&cut, 0)?;
         assert_eq!(revontulet_testkit::first_difference(&made, &whole), None);
@@ -390,15 +486,15 @@ mod tests {
                 argument: "model",
                 file: model.path(),
                 network: Box::new(|planes| model.network(planes, false)),
-                strength: 0.0,
+                shown: all_made(),
             };
             let clip = clip(layout, 101, 67);
             let network = model.network(planes, false).expect("the network fits");
-            let whole = filtered_with(clip.clone(), &task(), LARGEST_PICTURE)?;
+            let whole = filtered_with(unfed(clip.clone()), task(), LARGEST_PICTURE)?;
             let largest = needs(&network, [64, 40]).bytes;
             let count = tiles(&network, [101, 67], largest).map(|tiles| tiles.all().count());
             assert!(count.is_some_and(|count| count >= 4), "{name}: {count:?}");
-            let cut = filtered_with(clip, &task(), largest)?;
+            let cut = filtered_with(unfed(clip), task(), largest)?;
             let whole = revontulet_testkit::render_frame(&whole, 0)?;
             let made = revontulet_testkit::render_frame(&cut, 0)?;
             for plane in 0..planes {
@@ -422,14 +518,14 @@ mod tests {
     #[test]
     fn dpir_works_in_tiles() -> Result<()> {
         let weights = NetworkWeights::open("tests/data/drunet_gray.pth")?;
-        let task = task(&weights, dpir::network);
+        let task = || task(&weights, dpir::network);
         let clip = clip(PlaneLayout::Grey, 301, 43);
         let network = dpir::network(&weights, 1).expect("the weights fit");
         let largest = needs(&network, [232, 48]).bytes;
         let count = tiles(&network, [301, 43], largest).map(|tiles| tiles.all().count());
         assert_eq!(count, Some(2));
-        let whole = filtered_with(clip.clone(), &task, LARGEST_PICTURE)?;
-        let cut = filtered_with(clip, &task, largest)?;
+        let whole = filtered_with(fed(clip.clone()), task(), LARGEST_PICTURE)?;
+        let cut = filtered_with(fed(clip), task(), largest)?;
         let whole = revontulet_testkit::render_frame(&whole, 0)?;
         let made = revontulet_testkit::render_frame(&cut, 0)?;
         assert_eq!(revontulet_testkit::first_difference(&made, &whole), None);
@@ -441,8 +537,12 @@ mod tests {
     #[test]
     fn high_and_narrow_frames_fit() -> Result<()> {
         let weights = NetworkWeights::open("tests/data/ffdnet_gray.pth")?;
-        let task = task(&weights, ffdnet::network);
-        let cut = filtered_with(clip(PlaneLayout::Grey, 2, 60_000), &task, LARGEST_PICTURE)?;
+        let task = || task(&weights, ffdnet::network);
+        let cut = filtered_with(
+            fed(clip(PlaneLayout::Grey, 2, 60_000)),
+            task(),
+            LARGEST_PICTURE,
+        )?;
         revontulet_testkit::check_gpu(&cut, 1e-5);
         let network = ffdnet::network(&weights, 1).expect("the weights fit");
         // 8 planes make two fours, and a block is made of 8 rows of the frame.

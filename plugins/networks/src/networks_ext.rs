@@ -9,12 +9,15 @@ use crate::DpirTask;
 use crate::FfdnetSettings;
 use crate::NetworkModel;
 use crate::NetworkWeights;
+use crate::RifeSettings;
 use crate::RunNetworkSettings;
+use crate::feed::Feed;
 use crate::filter;
 use crate::filter::Task;
 use crate::network::artcnn;
 use crate::network::dpir;
 use crate::network::ffdnet;
+use crate::rife;
 use crate::sealed::Sealed;
 
 /// The strength of noise that is 1 for networks.
@@ -73,6 +76,19 @@ pub trait NetworksExt: Sealed + Sized {
     /// frames are too large, or if `extra_plane` is out of range. When rendering, if a frame is
     /// interlaced or in linear light.
     fn run_network(self, model: &NetworkModel, settings: &RunNetworkSettings) -> Result<Clip>;
+
+    /// Changes the frame rate with RIFE, which makes new frames between those that are there. Every
+    /// frame that is at the time of an old one stays as it is.
+    ///
+    /// The model is a file such as `rife_v4.6.onnx` from the folder `rife` of the models for vs-mlrt.
+    /// Those in its folder `rife_v2`, and ones for ensembles, do not fit.
+    ///
+    /// # Errors
+    /// If the network is not such a one, if the clip is not RGB in floats or its frames are too large,
+    /// or if a setting is out of range. If the clip has no constant frame rate, which
+    /// [`RifeRate::Exactly`](crate::RifeRate::Exactly) needs. When rendering, if a frame is
+    /// interlaced or in linear light.
+    fn rife(self, model: &NetworkModel, settings: &RifeSettings) -> Result<Clip>;
 }
 
 const MOST_STRENGTH: f32 = 100.0;
@@ -94,9 +110,10 @@ impl NetworksExt for Clip {
             argument: "weights",
             file: weights.path(),
             network: Box::new(|planes| ffdnet::network(weights, planes)),
-            strength: strength(name, settings.strength, NOISE_STEPS)?,
+            shown: filter::all_made(),
         };
-        filter::filtered(self, &task)
+        let strength = strength(name, settings.strength, NOISE_STEPS)?;
+        filter::filtered(Feed::of_clip(self, Some(strength)), task)
     }
 
     fn dpir(self, weights: &NetworkWeights, settings: &DpirSettings) -> Result<Clip> {
@@ -110,9 +127,10 @@ impl NetworksExt for Clip {
             argument: "weights",
             file: weights.path(),
             network: Box::new(|planes| dpir::network(weights, planes)),
-            strength: strength(name, settings.strength, steps)?,
+            shown: filter::all_made(),
         };
-        filter::filtered(self, &task)
+        let strength = strength(name, settings.strength, steps)?;
+        filter::filtered(Feed::of_clip(self, Some(strength)), task)
     }
 
     fn artcnn(self, weights: &NetworkWeights) -> Result<Clip> {
@@ -121,10 +139,9 @@ impl NetworksExt for Clip {
             argument: "weights",
             file: weights.path(),
             network: Box::new(|planes| artcnn::network(weights, planes)),
-            // It has none.
-            strength: 0.0,
+            shown: filter::all_made(),
         };
-        filter::filtered(self, &task)
+        filter::filtered(Feed::of_clip(self, None), task)
     }
 
     fn run_network(self, model: &NetworkModel, settings: &RunNetworkSettings) -> Result<Clip> {
@@ -141,8 +158,12 @@ impl NetworksExt for Clip {
             argument: "model",
             file: model.path(),
             network: Box::new(move |planes| model.network(planes, filled.is_some())),
-            strength: filled.unwrap_or_default(),
+            shown: filter::all_made(),
         };
-        filter::filtered(self, &task)
+        filter::filtered(Feed::of_clip(self, filled), task)
+    }
+
+    fn rife(self, model: &NetworkModel, settings: &RifeSettings) -> Result<Clip> {
+        rife::rife(self, model, settings)
     }
 }

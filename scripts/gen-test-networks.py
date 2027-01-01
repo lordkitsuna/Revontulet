@@ -112,9 +112,9 @@ def save_onnx(path, tables, steps):
     path.write_bytes(field(1, 10) + field(2, b"test") + field(7, graph))
 
 
-def picture(planes):
+def picture(planes, frame=0):
     plane, y, x = np.mgrid[0:planes, 0:HEIGHT, 0:WIDTH]
-    made = (x * 7 + y * 13 + x * y + plane * 29) % 64 / 63 * 1.2 - 0.1
+    made = (x * 7 + y * 13 + x * y + plane * 29 + frame * 20) % 64 / 63 * 1.2 - 0.1
     return np.clip(made, 0, 1)
 
 
@@ -270,6 +270,15 @@ def dpir_shapes(planes, sides, planes_made=None):
     yield "m_tail.weight", (planes_made or planes, sides[0], 3, 3)
 
 
+def halfway(frames):
+    """What RIFE gets: two frames, the time between them, and where each sample is."""
+    _, height, width = frames[0].shape
+    down, across = np.mgrid[-1 : 1 : height * 1j, -1 : 1 : width * 1j]
+    steps = [np.full_like(across, 2 / (side - 1)) for side in (width, height)]
+    others = np.stack([np.full_like(across, 0.5), across, down, *steps])
+    return np.concatenate([*frames, others])
+
+
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
     cases = [
@@ -308,6 +317,8 @@ def main():
         network.save(DATA / f"steps_{name}.onnx")
         if extra is None:
             whole = padded(picture(network.planes), step)
+        elif extra == "halfway":
+            whole = halfway([padded(picture(3, frame), step) for frame in (0, 1)])
         else:
             whole = padded(picture(network.planes - 1), step)
             whole = np.concatenate([whole, np.full_like(whole[:1], extra)])

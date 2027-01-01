@@ -32,6 +32,9 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   `var<private>` array of arrays that changes later, gave wrong numbers. lavapipe gave the
   right ones. Whether RADV or naga is at fault is not known. Copy such arrays element by
   element.
+- RADV rounds a product and the sum after it once, as `fma` does; ANV and llvmpipe round twice.
+  With `x * 1e36 + 1e30` and a remainder after it, results differ completely. Vulkan allows
+  both, so tests must not depend on it.
 - A loader without any driver answers `vkCreateInstance` with
   `VK_ERROR_INCOMPATIBLE_DRIVER`.
 

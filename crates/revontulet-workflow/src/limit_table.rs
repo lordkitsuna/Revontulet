@@ -791,6 +791,16 @@ pub(crate) const LIMITS: &[(&str, &[(&str, Limits)])] = &[
             ),
         ],
     ),
+    (
+        "rife",
+        &[
+            (
+                "rate",
+                Words("`2x` to `100x`, or the new frame rate, for example `60`"),
+            ),
+            ("scene_change", Between(0.0, 1.0)),
+        ],
+    ),
     ("run_network", &[("extra_plane", Between(0.0, 1.0))]),
     ("sangnom", &[("threshold", Between(0.0, 128.0))]),
     (

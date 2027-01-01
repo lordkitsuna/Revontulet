@@ -34,6 +34,9 @@ const MOST_PLANES: usize = 4096;
 /// Shaders get places as floats, which are exact up to here. These are 268 MB.
 const MOST_FOURS: usize = 1 << 24;
 
+/// More operations than any network has. One step for many batches becomes many of them.
+const MOST_OPERATIONS: usize = 1 << 16;
+
 /// The largest sides of a window, and its margins.
 const MOST_WINDOW: usize = 64;
 
@@ -217,6 +220,9 @@ impl<'graph> Compiler<'graph> {
     /// Adds an operation that makes a picture of this form.
     fn add(&mut self, operation: Operation, form: Form) -> Result<Picture, Reason> {
         check_form(form)?;
+        if self.program.operations.len() == MOST_OPERATIONS {
+            return Err("it has too many steps before it".to_owned());
+        }
         self.program.operations.push(operation);
         self.program.forms.push(form);
         Ok(Picture {
@@ -294,9 +300,6 @@ impl<'graph> Compiler<'graph> {
     fn layer(&mut self, step: &GraphStep) -> Result<Picture, Reason> {
         let source = self.plain(step, 0)?;
         let is_spread = step.kind == "ConvTranspose";
-        if source.form.batches != 1 {
-            return Err("it has several batches".to_owned());
-        }
         if whole(step, "group", 1)? != 1 {
             return Err("its planes are in groups".to_owned());
         }
@@ -380,7 +383,7 @@ impl<'graph> Compiler<'graph> {
             None
         };
         let biases = biases.map(|biases| self.store(&biases)).transpose()?;
-        let layer = Layer {
+        let mut layer = Layer {
             kind,
             fours_in,
             fours_out,
@@ -391,7 +394,49 @@ impl<'graph> Compiler<'graph> {
             biases,
             weights: self.store(&weights)?,
         };
-        self.add(Operation::Layer(layer), form)
+        let mut made = Vec::new();
+        for batch in 0..source.form.batches {
+            layer.source = self.take(source, true, batch, 1)?.number;
+            made.push(self.add(Operation::Layer(layer.clone()), form)?);
+        }
+        self.joined(&made, source.form.batches)
+    }
+
+    /// The planes of pictures one after the other, as so many batches.
+    fn joined(&mut self, pictures: &[Picture], batches: usize) -> Result<Picture, Reason> {
+        let planes = |numbers: &[usize], forms: &[Form]| -> usize {
+            numbers.iter().map(|&number| forms[number].planes()).sum()
+        };
+        let mut numbers: Vec<usize> = pictures.iter().map(|picture| picture.number).collect();
+        // A shader reads only so many at once.
+        while numbers.len() > MOST_JOINED {
+            let some: Vec<usize> = numbers.drain(..MOST_JOINED).collect();
+            let form = Form {
+                batches: 1,
+                channels: planes(&some, &self.program.forms),
+            };
+            numbers.insert(0, self.add(Operation::Join(some), form)?.number);
+        }
+        let form = Form {
+            batches,
+            channels: planes(&numbers, &self.program.forms) / batches,
+        };
+        if let [picture] = pictures {
+            return Ok(Picture { form, ..*picture });
+        }
+        self.add(Operation::Join(numbers), form)
+    }
+
+    /// One batch is used for all of the other side.
+    fn with_batches(&mut self, picture: Picture, batches: usize) -> Result<Picture, Reason> {
+        if picture.form.batches != 1 || batches == 1 || picture.form.planes() == 1 {
+            return Ok(picture);
+        }
+        check_form(Form {
+            batches,
+            ..picture.form
+        })?;
+        self.joined(&vec![picture; batches], batches)
     }
 
     /// The last operation, if it is a layer that made `name`, and nothing else reads that.
@@ -465,7 +510,13 @@ impl<'graph> Compiler<'graph> {
         if step.inputs.len() != 2 {
             return Err(format!("it combines {} things", step.inputs.len()));
         }
-        let pictures = [0, 1].map(|place| self.plain(step, place).ok());
+        let mut pictures = [0, 1].map(|place| self.plain(step, place).ok());
+        if let [Some(left), Some(right)] = &mut pictures {
+            let batches = left.form.batches.max(right.form.batches);
+            for side in [left, right] {
+                *side = self.with_batches(*side, batches)?;
+            }
+        }
         let form = match pictures {
             [Some(left), Some(right)] => wider(left.form, right.form)?,
             [Some(one), None] | [None, Some(one)] => one.form,
@@ -541,40 +592,27 @@ impl<'graph> Compiler<'graph> {
             (0..count).map(|place| self.plain(step, place)).collect();
         let pictures = pictures?;
         let first = pictures.first().ok_or("it joins nothing")?.form;
-        let mut form = first;
-        let is_batches = match side(whole(step, "axis", 1)?) {
-            Some(0) => true,
-            Some(1) if pictures.iter().all(|picture| picture.form.batches == 1) => false,
-            _ => return Err("it does not join planes".to_owned()),
+        let is_alike = |side: fn(Form) -> usize| {
+            let mut forms = pictures.iter().map(|picture| picture.form);
+            forms.all(|form| side(form) == side(first))
         };
-        for picture in &pictures[1..] {
-            if is_batches {
-                if picture.form.channels != first.channels {
-                    return Err("its parts have different planes".to_owned());
-                }
-                form.batches += picture.form.batches;
-            } else {
-                form.channels += picture.form.channels;
+        match side(whole(step, "axis", 1)?) {
+            Some(0) if is_alike(|form| form.channels) => {
+                let batches = pictures.iter().map(|picture| picture.form.batches).sum();
+                self.joined(&pictures, batches)
             }
+            Some(1) if is_alike(|form| form.batches) => {
+                let mut parts = Vec::new();
+                for batch in 0..first.batches {
+                    for &picture in &pictures {
+                        parts.push(self.take(picture, true, batch, 1)?);
+                    }
+                }
+                self.joined(&parts, first.batches)
+            }
+            Some(0 | 1) => Err("its parts do not fit each other".to_owned()),
+            _ => Err("it does not join planes".to_owned()),
         }
-        let mut numbers: Vec<usize> = pictures.iter().map(|picture| picture.number).collect();
-        // A shader reads only so many at once.
-        while numbers.len() > MOST_JOINED {
-            let some: Vec<usize> = numbers.drain(..MOST_JOINED).collect();
-            let channels = some
-                .iter()
-                .map(|&part| self.program.forms[part].planes())
-                .sum();
-            let joined = self.add(
-                Operation::Join(some),
-                Form {
-                    batches: 1,
-                    channels,
-                },
-            )?;
-            numbers.insert(0, joined.number);
-        }
-        self.add(Operation::Join(numbers), form)
     }
 
     /// Takes the planes `first..first + count`, or as many batches.
@@ -599,7 +637,12 @@ impl<'graph> Compiler<'graph> {
             };
             (channels, form, first)
         } else {
-            return Err("it takes planes of several batches".to_owned());
+            let mut parts = Vec::new();
+            for batch in 0..batches {
+                let batch = self.take(source, true, batch, 1)?;
+                parts.push(self.take(batch, false, first, count)?);
+            }
+            return self.joined(&parts, batches);
         };
         if count == 0 || first + count > whole {
             return Err("it takes more than there is".to_owned());
@@ -1044,6 +1087,7 @@ mod tests {
     const UNET: &[u8] = include_bytes!("../../tests/data/steps_unet.onnx");
     const COMPACT: &[u8] = include_bytes!("../../tests/data/steps_compact.onnx");
     const FLOW: &[u8] = include_bytes!("../../tests/data/steps_flow.onnx");
+    const BETWEEN: &[u8] = include_bytes!("../../tests/data/steps_between.onnx");
 
     fn graph(file: &[u8]) -> Graph {
         onnx::graph(file).expect("a good file")
@@ -1190,7 +1234,7 @@ mod tests {
     /// Whatever is in a file, it ends, and without a panic.
     #[test]
     fn damaged_files_do_no_harm() {
-        for file in [UNET, COMPACT, FLOW] {
+        for file in [UNET, COMPACT, FLOW, BETWEEN] {
             let mut damaged = file.to_vec();
             // Most of a file are weights, whose numbers do not matter.
             let end = 2500.min(file.len());
@@ -1205,5 +1249,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A file of some kilobytes could otherwise fill the memory.
+    #[test]
+    fn there_is_a_limit_for_steps() {
+        let why = reason(BETWEEN, |graph| {
+            let more = (0..MOST_OPERATIONS).map(|number| GraphStep {
+                kind: "Sigmoid".to_owned(),
+                inputs: vec!["input".to_owned()],
+                outputs: vec![format!("more_{number}")],
+                ..GraphStep::default()
+            });
+            graph.steps.extend(more);
+        });
+        assert!(why.contains("too many steps"), "{why}");
     }
 }
