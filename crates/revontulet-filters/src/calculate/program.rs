@@ -8,6 +8,7 @@ use super::formula::Node;
 use super::operation::One;
 use super::operation::Operation;
 use super::read::Read;
+use super::read::Source;
 
 /// More would take long to compile.
 const MAX_STEPS: usize = 4096;
@@ -68,16 +69,29 @@ impl Program {
         })
     }
 
-    pub(super) fn reads(&self) -> impl Iterator<Item = Read> {
+    /// The planes that it reads, and how many rows below the one that is made. `None` is for any
+    /// row.
+    pub(super) fn reads(&self) -> impl Iterator<Item = (Source, Option<i32>)> {
         self.steps.iter().filter_map(|step| match step.operation {
-            Operation::Read(read) => Some(read),
+            Operation::Read(read) => Some((read.source, Some(read.down))),
+            Operation::ReadAt(read) => {
+                let row = self.steps[step.parts[1]].operation;
+                let down = (row == Operation::Row).then_some(read.down);
+                Some((read.source, down))
+            }
             _ => None,
         })
     }
 
     /// Makes a few samples of a row. `made` has room for each step, and the numbers that are
-    /// read are there already.
-    pub(super) fn run(&self, place: Place, made: &mut [Numbers]) {
+    /// read are there already, but for those of [`Operation::ReadAt`]. `read_at` gets these from
+    /// columns and rows.
+    pub(super) fn run(
+        &self,
+        place: Place,
+        made: &mut [Numbers],
+        read_at: impl Fn(Read, [&Numbers; 2], &mut Numbers),
+    ) {
         for (number, step) in self.steps.iter().enumerate() {
             let (before, rest) = made.split_at_mut(number);
             let made = &mut rest[0];
@@ -85,6 +99,7 @@ impl Program {
             match step.operation {
                 Operation::Constant(bits) => made.fill(f32::from_bits(bits)),
                 Operation::Read(_) => {}
+                Operation::ReadAt(read) => read_at(read, [part(0), part(1)], made),
                 Operation::Column => {
                     for (index, made) in made.iter_mut().enumerate() {
                         *made = (place.column + index) as f32;
@@ -172,6 +187,10 @@ impl Builder {
             Operation::Read(mut read) => {
                 read.source.plane.get_or_insert(self.plane);
                 Operation::Read(read)
+            }
+            Operation::ReadAt(mut read) => {
+                read.source.plane.get_or_insert(self.plane);
+                Operation::ReadAt(read)
             }
             other => other,
         }

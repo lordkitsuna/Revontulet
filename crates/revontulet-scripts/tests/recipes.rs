@@ -402,3 +402,37 @@ fn colours_follow_the_enlarged_brightness() -> Result<()> {
     revontulet_testkit::check_gpu(&made, 0.0001);
     Ok(())
 }
+
+fn mirrored(right: f32) -> Formula {
+    let place = Formula::column() + right;
+    let from_left = (place + 0.5).abs() - 0.5;
+    let beyond = from_left.clone() - (Formula::width() - 1.0);
+    let column = from_left - (beyond * 2.0 - 1.0).max(0.0);
+    Read::clip(0).at(column, Formula::row())
+}
+
+#[test]
+fn a_mirrored_read_turns_back_at_both_edges() -> Result<()> {
+    let clip = painted(|at| (at.x * 3 + at.y) as f32);
+    for right in [-5.0, 0.0, 7.0] {
+        let made = clip.clone();
+        let made = made.calculate([], &PlaneFormulas::all(mirrored(right)))?;
+        let frame = revontulet_testkit::render_frame(&made, 1)?;
+        for (y, row) in frame.rows::<f32>(0)?.enumerate() {
+            for (x, found) in row.iter().enumerate() {
+                let place = x as i32 + right as i32;
+                let side = SIDE as i32;
+                let place = match place {
+                    ..0 => -1 - place,
+                    _ if place >= side => 2 * side - 1 - place,
+                    _ => place,
+                };
+                let expected = (place * 3) as f32 + y as f32;
+                let is_right = (found * 255.0 - expected).abs() < 0.01;
+                assert!(is_right, "{right}, {x}: {found}, {expected}");
+            }
+        }
+        revontulet_testkit::check_gpu(&made, 0.0001);
+    }
+    Ok(())
+}

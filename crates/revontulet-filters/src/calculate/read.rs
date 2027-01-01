@@ -1,9 +1,11 @@
 //! Which sample a formula reads.
 
 use super::formula::Formula;
+use super::operation::Operation;
 
 /// Farther than this is beyond the edge of any picture. Sums with it always fit.
-const FARTHEST: i32 = 1 << 24;
+/// `NEAREST` in `operation.rs` has the same number.
+pub(super) const FARTHEST: i32 = 1 << 24;
 
 /// A sample that a [`Formula`](crate::Formula) reads, seen from the one that is made.
 ///
@@ -57,6 +59,28 @@ impl Read {
             down: down.clamp(-FARTHEST, FARTHEST),
             ..self
         }
+    }
+
+    /// The sample in this column and row, both from 0, wherever the one is that is made. The
+    /// nearest one counts, or the even one of two, and beyond the edges the last sample repeats.
+    /// If this is [`shifted`](Self::shifted), that comes on top.
+    ///
+    /// ```
+    /// use revontulet_filters::Formula;
+    /// use revontulet_filters::Read;
+    ///
+    /// // Waves that move the picture to the left and right.
+    /// let moved = Formula::column() + (Formula::row() / 20.0).sin() * 8.0;
+    /// let waves = Read::clip(0).at(moved, Formula::row());
+    /// ```
+    ///
+    /// A place very near the middle between two samples can become one of them on the CPU and the
+    /// other on the GPU, if `sin`, a division or the like made it.
+    ///
+    /// Frames that are interlaced are refused, unless the row is plainly [`Formula::row`].
+    #[must_use]
+    pub fn at(self, column: impl Into<Formula>, row: impl Into<Formula>) -> Formula {
+        Formula::new(Operation::ReadAt(self), vec![column.into(), row.into()])
     }
 
     /// So many frames later, or earlier if negative. If there is none, the current frame takes

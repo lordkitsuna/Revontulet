@@ -13,6 +13,7 @@ use super::program::Numbers;
 use super::program::Place;
 use super::program::Program;
 use super::program::RUN;
+use super::read::FARTHEST;
 use super::read::Read;
 use super::read::Source;
 use super::scale::Scale;
@@ -62,11 +63,11 @@ impl PlaneProgram {
     ) -> Result<Self, String> {
         let program = Program::new(formula, plane)?;
         let mut sources: Vec<PlaneSource> = Vec::new();
-        for Read { source, down, .. } in program.reads() {
+        for (source, down) in program.reads() {
             let mixes_rows = match kind {
                 // Steps of two stay in the same field, but not where the edge repeats.
-                Kind::Calculates => down != 0,
-                Kind::Moves => down % 2 != 0,
+                Kind::Calculates => down != Some(0),
+                Kind::Moves => down.is_none_or(|down| down % 2 != 0),
             };
             if let Some(known) = sources.iter_mut().find(|known| known.source == source) {
                 known.mixes_rows |= mixes_rows;
@@ -104,6 +105,11 @@ impl PlaneProgram {
         rows: &mut dyn Iterator<Item = &mut [T]>,
         to_sample: impl Fn(f32) -> T,
     ) {
+        let of_source = |read: Read| {
+            let mut sources = self.sources.iter();
+            let source = sources.position(|known| known.source == read.source);
+            &samples[source.expect("it is one of them")]
+        };
         let mut made: Vec<Numbers> = vec![[0.0; RUN]; self.program.steps.len()];
         for (row, to) in rows.enumerate() {
             place.row = row;
@@ -111,12 +117,12 @@ impl PlaneProgram {
                 place.column = index * RUN;
                 for (step, made) in self.program.steps.iter().zip(&mut made) {
                     if let Operation::Read(read) = step.operation {
-                        let mut sources = self.sources.iter();
-                        let source = sources.position(|known| known.source == read.source);
-                        samples[source.expect("it is one of them")].copy(place, read, made);
+                        of_source(read).copy(place, read, made);
                     }
                 }
-                self.program.run(place, &mut made);
+                self.program.run(place, &mut made, |read, places, made| {
+                    of_source(read).pick(places, read, made);
+                });
                 let last = made.last().expect("a formula has a step");
                 for (to, made) in to.iter_mut().zip(last) {
                     *to = to_sample(self.scale.to_sample(*made));
@@ -184,6 +190,32 @@ impl<'frame> Samples<'frame> {
             Rows::F32(rows) => copy(rows, place, read, to, |at| self.scale.to_number(at)),
         }
     }
+
+    /// Those in some columns and rows, as numbers.
+    fn pick(&self, [columns, rows]: [&Numbers; 2], read: Read, to: &mut Numbers) {
+        for ((to, column), row) in to.iter_mut().zip(columns).zip(rows) {
+            let (column, row) = (whole(*column, read.right), whole(*row, read.down));
+            let sample = match &self.rows {
+                Rows::U8(rows) => f32::from(nearest(rows, column, row)),
+                Rows::U16(rows) => f32::from(nearest(rows, column, row)),
+                Rows::F32(rows) => nearest(rows, column, row),
+            };
+            *to = self.scale.to_number(sample);
+        }
+    }
+}
+
+/// The place that is so far from the one nearest to `at`, or 0 if it is before that.
+fn whole(at: f32, moved: i32) -> usize {
+    // `as` makes 0 of what is no number.
+    let at = at.round_ties_even() as i32;
+    let at = at.clamp(-FARTHEST, FARTHEST) + moved;
+    usize::try_from(at).unwrap_or(0)
+}
+
+fn nearest<T: Sample>(rows: &[&[T]], column: usize, row: usize) -> T {
+    let row = rows[row.min(rows.len() - 1)];
+    row[column.min(row.len() - 1)]
 }
 
 fn copy<T: Sample>(

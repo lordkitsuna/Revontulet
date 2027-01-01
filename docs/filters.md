@@ -43,16 +43,32 @@ Formulas are Rust values (decision 0021). This is how to write what `Expr` has:
 |---|---|
 | `x[-1,2]` | `Read::clip(0).shifted(-1, 2)` |
 | `X`, `Y`, `N`, `width`, `height` | `Formula::column()`, `row()`, `frame()`, `width()`, `height()` |
-| `sin`, `cos`, `floor`, `round`, `clamp` | `.sin()`, `.cos()`, `.floor()`, `.round()`, `.clamp(.., ..)` |
-| `**` | `.pow(..)` |
+| `x[]` | `Read::clip(0).at(column, row)` |
+| `sin`, `cos`, `floor`, `round`, `trunc`, `clamp` | `.sin()`, `.cos()`, `.floor()`, `.round()`, `.trunc()`, `.clamp(.., ..)` |
+| `**`, `%` | `.pow(..)`, `%` |
+| `sort3`, `sort5` and so on | `Formula::sorted([..])`, the smallest first |
 | variables | Rust variables |
-| `x.Prop`, `x[]`, mirrored edges, `sort`, `%`, `trunc`, operations on bits | missing |
+| `x[-1,2]:m`, mirrored edges | `Read::clip(0).at(..)` with a place that turns back, as below |
+| `x.Prop`, operations on bits | missing |
 
 `Read::clip(0).later(1)` reads another frame, for which neither has a word.
 
 Some filters are one formula here. `AdaptiveBinarize(clip, blurred, c)` of vszip makes white where
 `clip` is darker than its blurred self by `c` or more:
 `(Formula::clip(1) - Formula::clip(0)).is_at_least(c).choose(255.0, 0.0)`.
+
+This reads `right` columns beside a sample, and turns back at both edges, where the sample at the
+edge comes twice:
+
+```rust
+fn mirrored(right: f32) -> Formula {
+    let place = Formula::column() + right;
+    let from_left = (place + 0.5).abs() - 0.5;
+    let beyond = from_left.clone() - (Formula::width() - 1.0);
+    let column = from_left - (beyond * 2.0 - 1.0).max(0.0);
+    Read::clip(0).at(column, Formula::row())
+}
+```
 
 Differences:
 

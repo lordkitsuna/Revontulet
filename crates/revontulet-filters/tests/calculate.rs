@@ -89,6 +89,20 @@ fn operations_do_what_they_say() {
     check(((x() - 60.0) / 8.0).round(), |x| {
         ((x - 60.0) / 8.0).round_ties_even()
     });
+    check(((x() - 60.0) / 8.0).trunc(), |x| ((x - 60.0) / 8.0).trunc());
+    check((x() - 60.0) % 8.0, |x| (x - 60.0) % 8.0);
+    check((x() - 60.0) % -7.0, |x| (x - 60.0) % -7.0);
+    check(1000.0 % (x() + 1.0), |x| 1000.0 % (x + 1.0));
+    check((x() * 0.5) % &(x() / x() * 2.5), |x| {
+        if x == 0.0 { 0.0 } else { (x * 0.5) % 2.5 }
+    });
+    // Far more than a division could tell.
+    check((x() * 1e7) % 7.0, |x| (x * 1e7) % 7.0);
+    check((x() * 1.1e12) % 7.7, |x| (x * 1.1e12) % 7.7);
+    check((x() * 1e36 + 1e30) % 3e-30 * 1e30, |x| {
+        (x * 1e36 + 1e30) % 3e-30 * 1e30
+    });
+    check(Formula::from(16_777_215.0) % (x() / x()), |_| 0.0);
     check(x().min(50.0).max(20.0), |x| x.clamp(20.0, 50.0));
     check(x().clamp(20.0, 50.0), |x| x.clamp(20.0, 50.0));
     // The smaller limit counts.
@@ -178,6 +192,8 @@ fn what_has_no_result_is_defined() {
     check(zero().pow(0.0) + 1.0, |_| 1.0);
     check(5.0 / zero() + 1.0, |_| 1.0);
     check(Formula::from(5.0) / 0.0 + 1.0, |_| 1.0);
+    check(5.0 % zero() + 1.0, |_| 1.0);
+    check(Formula::from(5.0) % 0.0 + 1.0, |_| 1.0);
     check(below().ln(), |_| f32::MIN_POSITIVE.ln());
     check((zero() + 500.0).exp() * 1e-37, |_| 88.0_f32.exp() * 1e-37);
     check(Formula::from(1e30).pow(50.0) * 1e-37, |_| {
@@ -288,6 +304,136 @@ fn reads_find_their_samples() {
     assert_eq!((found[0][0], found[11][149]), (100.0, 111.0));
 }
 
+/// Numbers that are out of order, with some twice.
+fn shuffled<const COUNT: usize>() {
+    let number = |place: usize, x: f32| (x * (place * 7 + 3) as f32 + place as f32 * 11.0) % 19.0;
+    for wanted in 0..COUNT {
+        let numbers = std::array::from_fn::<Formula, COUNT, _>(|place| {
+            let factor = (place * 7 + 3) as f32;
+            (Formula::column() * factor + place as f32 * 11.0) % 19.0
+        });
+        check(Formula::sorted(numbers)[wanted].clone(), |x| {
+            let mut numbers = std::array::from_fn::<f32, COUNT, _>(|place| number(place, x));
+            numbers.sort_by(f32::total_cmp);
+            numbers[wanted]
+        });
+    }
+}
+
+#[test]
+fn formulas_can_be_sorted() {
+    shuffled::<1>();
+    shuffled::<2>();
+    shuffled::<3>();
+    shuffled::<5>();
+    shuffled::<6>();
+    shuffled::<8>();
+    shuffled::<11>();
+    let none: [Formula; 0] = Formula::sorted([0.0; 0]);
+    assert!(none.is_empty());
+}
+
+#[test]
+fn places_can_be_calculated() {
+    let number = |x: usize, y: usize, frame: usize| (x * 3 + y * 29 + frame * 50) % 251;
+    let (x, y) = (Formula::column, Formula::row);
+    let last = [SIZE[0] as isize - 1, SIZE[1] as isize - 1];
+    type Expected = fn(isize, isize) -> [isize; 2];
+    let from = Read::clip(0);
+    let cases: [(Formula, Expected); 7] = [
+        (from.at(149.0 - x(), 19.0 - y()), |x, y| [149 - x, 19 - y]),
+        // Mirrored at the left and the top.
+        (from.at((x() - 9.0).abs(), (y() - 5.0).abs()), |x, y| {
+            [(x - 9).abs(), (y - 5).abs()]
+        }),
+        // Halves go to the even one.
+        (from.at(x() * 0.5, y() * 1.5), |x, y| {
+            let even = |twice: isize| (twice + (twice / 2) % 2) / 2;
+            [even(x), even(3 * y)]
+        }),
+        // Beyond all edges, and farther than whole numbers go.
+        (
+            from.at((x() - 75.0) * 1e30, (y() - 10.0) * 100.0),
+            |x, y| [(x - 75) * 1000, (y - 10) * 100],
+        ),
+        (from.shifted(4, -2).at(x() * 2.0, y()), |x, y| {
+            [2 * x + 4, y - 2]
+        }),
+        (from.at(y(), x()), |x, y| [y, x]),
+        (
+            from.shifted(5, -3)
+                .at((x() - 75.0) * 1e30, (y() + 1.0) * 1e30),
+            |x, _| [(x - 75) * 1000 + 5, 1000],
+        ),
+    ];
+    for sample in [SampleFormat::U8, SampleFormat::U10, SampleFormat::F32] {
+        let white = match sample {
+            SampleFormat::U10 => 4.0,
+            SampleFormat::F32 => 1.0 / 255.0,
+            _ => 1.0,
+        };
+        let clip = painted(sample, PlaneLayout::Grey, move |at| {
+            number(at.x, at.y, at.frame) as f32 * white
+        });
+        for (case, (formula, expected)) in cases.iter().enumerate() {
+            let clip = clip.clone().calculate([], &PlaneFormulas::all(formula));
+            let made = made(&clip.expect("a valid formula"), 1, 0);
+            for (y, row) in made.iter().enumerate() {
+                for (x, found) in row.iter().enumerate() {
+                    let places = expected(x as isize, y as isize);
+                    let [x_read, y_read] = [0, 1].map(|n| places[n].clamp(0, last[n]) as usize);
+                    let expected = number(x_read, y_read, 1) as f32 * white;
+                    let is_right = (found - expected).abs() < 0.001;
+                    assert!(
+                        is_right,
+                        "{sample:?}, {case}, {x}, {y}: {found}, {expected}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// As 0, and it is shifted then.
+#[test]
+fn a_place_that_is_no_number_is_the_first() {
+    let clip = painted(SampleFormat::F32, PlaneLayout::Grey, |at| {
+        if at.y == 3 {
+            f32::NAN
+        } else {
+            at.x as f32 / 255.0
+        }
+    });
+    let formula = Read::clip(0).shifted(5, 4).at(Formula::clip(0), 0.0);
+    let clip = clip.calculate([], &PlaneFormulas::all(formula));
+    let made = made(&clip.expect("a valid formula"), 0, 0);
+    assert!(
+        made[3]
+            .iter()
+            .all(|found| (found * 255.0 - 5.0).abs() < 0.001)
+    );
+}
+
+/// Other planes, frames and clips, in one formula with a plain read of the same.
+#[test]
+fn calculated_places_are_in_the_right_plane() {
+    let paint = |at: Position| (at.x + 20 * at.plane + 40 * at.frame) as f32 / 255.0;
+    let clip = painted(SampleFormat::F32, PlaneLayout::Yuv444, paint);
+    let other = painted(SampleFormat::F32, PlaneLayout::Yuv444, move |at| {
+        paint(at) + 100.0 / 255.0
+    });
+    let first = || Formula::from(0.0);
+    let read = Read::clip(1).later(1).plane(0);
+    let formula = read.at(first() + 7.0, Formula::row()) + read - Formula::column();
+    let made_clip = clip.calculate([other], &PlaneFormulas::new([None, None, Some(formula)]));
+    let made = made(&made_clip.expect("valid"), 2, 2);
+    // Frame 3 of the other clip, plane 0: 7 + 120 + 100, and the plain one without its column.
+    let expected = (227.0 + 220.0 - 128.0) / 255.0;
+    for found in made.iter().flatten() {
+        assert!((found - expected).abs() < 1e-4, "{found}, {expected}");
+    }
+}
+
 /// The weights are placed around the sample, also if it is moved itself.
 #[test]
 fn weighted_sums_have_their_weights_in_place() {
@@ -352,12 +498,18 @@ fn rows_of_interlaced_frames_stay_apart() {
         let read = Read::clip(0).shifted(3, 0) + Read::clip(1).shifted(0, 1);
         let fine = calculated(read);
         assert_eq!(made(&fine, 0, 0)[0][0], 57.0);
+        let (right, row) = (|| Formula::column() + 3.0, Formula::row);
+        let read = Read::clip(0).at(right(), row()) + Read::clip(1).at(right(), 0.0);
+        assert_eq!(made(&calculated(read), 0, 0)[0][0], 57.0);
         let frame = revontulet_testkit::render_frame(&fine, 0).expect("it renders");
         assert_eq!(frame.properties().field_order, order, "it states the same");
         for mixed in [
             Read::clip(0).shifted(0, 1) + 1.0,
             Read::clip(0).shifted(0, -1) + Read::clip(0),
             Read::clip(0) + Read::clip(0).shifted(0, 2),
+            Read::clip(0).at(0.0, row() + 2.0),
+            Read::clip(0).at(0.0, Formula::column()),
+            Read::clip(0).shifted(0, 1).at(0.0, row()),
         ] {
             let mixed = calculated(mixed);
             let error = revontulet_testkit::render_frame(&mixed, 0).expect_err("interlaced");
@@ -389,6 +541,12 @@ fn what_cannot_be_calculated_is_refused() {
     assert!(failure(PlaneFormulas::first(many(15))).contains("15 different"));
     let most = grey.clone().calculate([], &PlaneFormulas::first(many(14)));
     revontulet_testkit::check_gpu(&most.expect("14 are possible"), 1.0);
+    // The same plane by its number, and at a calculated place, is no other one.
+    let again = Read::clip(0).at(0.0, 0.0) + Read::clip(0).plane(0).at(1.0, 0.0);
+    let most = grey
+        .clone()
+        .calculate([], &PlaneFormulas::first(many(14) + again));
+    assert!(most.is_ok(), "{most:?}");
     // It must not use up the stack, nor all memory.
     let long = |count| (0..count).fold(Formula::clip(0), |sum, number| sum + number as f32);
     assert!(all(long(100_000)).contains("1000 operations"));

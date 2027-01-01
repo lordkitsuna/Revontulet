@@ -2,28 +2,43 @@
 
 use revontulet_api::GpuShader;
 
+use super::operation::NEAREST;
 use super::operation::Operation;
+use super::operation::REMAINDER;
+use super::operation::Two;
 use super::plane_program::PlaneSource;
 use super::program::Program;
+use super::program::Step;
+use super::read::Read;
 use super::scale::Scale;
 
 /// `sources` are the planes that the program reads, and `target` is the
 /// scale of what is made. The shader takes the number of the frame.
 pub(super) fn shader(program: &Program, sources: &[PlaneSource], target: Scale) -> GpuShader {
-    let mut text = String::from("fn pixel(at: vec2<i32>) -> f32 {\n");
+    let mut text = String::new();
+    let remainder = Operation::Two(Two::Remainder);
+    if program.steps.iter().any(|step| step.operation == remainder) {
+        text.push_str(REMAINDER);
+    }
+    let is_picked = |step: &Step| matches!(step.operation, Operation::ReadAt(_));
+    if program.steps.iter().any(is_picked) {
+        text.push_str(NEAREST);
+    }
+    text.push_str("fn pixel(at: vec2<i32>) -> f32 {\n");
     for (number, step) in program.steps.iter().enumerate() {
         let parts: Vec<String> = step.parts.iter().map(|part| format!("v{part}")).collect();
         let value = match step.operation {
             Operation::Constant(bits) => format!("{:?}", f32::from_bits(bits)),
             Operation::Read(read) => {
-                let mut sources = sources.iter().enumerate();
-                let (number, PlaneSource { scale, .. }) = sources
-                    .find(|(_, known)| known.source == read.source)
-                    .expect("the sources are those of the program");
-                format!(
-                    "source{number}(at + vec2({}, {})) * {:?} + {:?}",
-                    read.right, read.down, scale.factor, scale.offset
-                )
+                let place = format!("at + vec2({}, {})", read.right, read.down);
+                sample(sources, read, &place)
+            }
+            Operation::ReadAt(read) => {
+                let place = format!(
+                    "vec2(nearest({}) + {}, nearest({}) + {})",
+                    parts[0], read.right, parts[1], read.down
+                );
+                sample(sources, read, &place)
             }
             Operation::Column => "f32(at.x)".to_owned(),
             Operation::Row => "f32(at.y)".to_owned(),
@@ -48,4 +63,16 @@ pub(super) fn shader(program: &Program, sources: &[PlaneSource], target: Scale) 
         shader = shader.source(&format!("source{number}"));
     }
     shader
+}
+
+/// The number of the sample at a place, which is a text.
+fn sample(sources: &[PlaneSource], read: Read, place: &str) -> String {
+    let mut known = sources.iter().enumerate();
+    let (number, PlaneSource { scale, .. }) = known
+        .find(|(_, known)| known.source == read.source)
+        .expect("the sources are those of the program");
+    format!(
+        "source{number}({place}) * {:?} + {:?}",
+        scale.factor, scale.offset
+    )
 }

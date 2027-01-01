@@ -5,6 +5,7 @@ use std::ops::Add;
 use std::ops::Div;
 use std::ops::Mul;
 use std::ops::Neg;
+use std::ops::Rem;
 use std::ops::Sub;
 use std::sync::Arc;
 
@@ -22,7 +23,7 @@ const MOST_FACTORS: f32 = 8.0;
 
 /// How to make a sample from others, for [`calculate`](crate::FiltersExt::calculate).
 ///
-/// Formulas are written with `+`, `-`, `*`, `/` and the methods here, from samples and plain
+/// Formulas are written with `+`, `-`, `*`, `/`, `%` and the methods here, from samples and plain
 /// numbers:
 ///
 /// ```
@@ -47,7 +48,8 @@ const MOST_FACTORS: f32 = 8.0;
 /// 255, while whole numbers have 16 and 235 there. `convert` the clips to one format first if a
 /// formula reads both, or if it has such levels in it and has to work for both.
 ///
-/// Something divided by 0 is 0.
+/// Something divided by 0 is 0. What `%` leaves has the sign of the number on the left, and is
+/// also 0 for 0.
 #[derive(Clone)]
 pub struct Formula {
     pub(super) node: Arc<Node>,
@@ -211,6 +213,50 @@ impl Formula {
         self.one(One::Round)
     }
 
+    /// Without its digits after the point: the next whole number towards 0.
+    #[must_use]
+    pub fn trunc(&self) -> Self {
+        self.one(One::Truncate)
+    }
+
+    /// Formulas ordered by what they give for each sample, the smallest first. The one in the
+    /// middle is the median:
+    ///
+    /// ```
+    /// use revontulet_filters::Formula;
+    /// use revontulet_filters::Read;
+    ///
+    /// let read = |right| Read::clip(0).shifted(right, 0);
+    /// let [_, median, _] = Formula::sorted([read(-1), read(0), read(1)]);
+    /// ```
+    ///
+    /// Each takes more operations the more there are: 25 formulas take about 280.
+    #[must_use]
+    pub fn sorted<const COUNT: usize>(formulas: [impl Into<Self>; COUNT]) -> [Self; COUNT] {
+        let mut sorted = formulas.map(Into::into);
+        // Batcher's odd-even mergesort: sorted parts of `size` are merged in pairs.
+        let mut size = 1;
+        while size < COUNT {
+            let mut apart = size;
+            while apart > 0 {
+                for first in 0..COUNT.saturating_sub(apart) {
+                    let second = first + apart;
+                    let is_compared = first >= apart % size
+                        && (first - apart % size) % (2 * apart) < apart
+                        && first / (2 * size) == second / (2 * size);
+                    if is_compared {
+                        let less = sorted[first].min(&sorted[second]);
+                        sorted[second] = sorted[first].max(&sorted[second]);
+                        sorted[first] = less;
+                    }
+                }
+                apart /= 2;
+            }
+            size *= 2;
+        }
+        sorted
+    }
+
     /// The smaller one.
     #[must_use]
     pub fn min(&self, other: impl Into<Self>) -> Self {
@@ -308,6 +354,7 @@ macro_rules! all_operators {
             Sub, sub, Two::Subtract;
             Mul, mul, Two::Multiply;
             Div, div, Two::Divide;
+            Rem, rem, Two::Remainder;
         }
 
         impl Neg for $left {
