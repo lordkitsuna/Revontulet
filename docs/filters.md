@@ -1557,6 +1557,39 @@ let difference = PlaneFormulas::all(Formula::clip(0) - Formula::clip(1));
 let mask = largest.calculate([smallest], &difference)?;
 ```
 
+This takes fine detail from one clip, such as a sharper stream, and all else from another, such as a
+disc. `frequency_merge` of vs-jetpack is for that. Use it in 16 bits or floats, as it rounds three
+times:
+
+```rust
+let soft = |clip: Clip| clip.blur(Blur::Gaussian(1.5), Blur::Gaussian(1.5));
+let detail = Formula::clip(1) - Formula::clip(2);
+let merged = PlaneFormulas::all(Formula::clip(0) + detail);
+soft(disc)?.calculate([stream.clone(), soft(stream)?], &merged)
+```
+
+This keeps what a filter made between the darkest and the brightest that the source shows at the same
+place of a thing, in this frame and the two around it, as `mc_clamp` of vs-jetpack does:
+
+```rust
+let motion = source.clone().find_motion(&SearchSettings::default())?;
+let moved = |offset| {
+    let mut settings = CompensateSettings::default();
+    settings.offset = offset;
+    source.clone().compensate(&motion, &settings)
+};
+let sources = [source.clone(), moved(-1)?, moved(1)?];
+let [now, before, after] = [1, 2, 3].map(Formula::clip);
+let least = now.min(before.clone()).min(after.clone());
+let most = now.max(before).max(after);
+filtered.calculate(
+    sources,
+    &PlaneFormulas::all(Formula::clip(0).clamp(least, most)),
+)
+```
+
+`tests/recipes.rs` runs the last two.
+
 Differences on purpose:
 
 - `crossfade` begins with the first frame of the next clip. The original begins with its second.
