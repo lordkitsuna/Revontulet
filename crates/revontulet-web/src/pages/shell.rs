@@ -28,7 +28,7 @@ pub(crate) fn shell(file: &str, seen: &str, drawing: &Drawing, has_password: boo
             }
             body data-file=(file) data-seen=(seen) {
                 header {
-                    h1 { "Revontulet" }
+                    h1 { img src="/icon.svg" alt=""; "Revontulet" }
                     span #name { (name) }
                     nav {
                         a.button href="/" { "New" }

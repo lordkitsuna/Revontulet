@@ -76,7 +76,7 @@ fn boxes(graph: &Graph, drawing: &Drawing) -> Markup {
         div #sheet style=(size) data-before=(before.join(" ")) {
             svg #wires aria-hidden="true" {
                 @for (id, node) in &graph.nodes {
-                    (wires(&places, *id, node))
+                    (wires(&places, *id, node, drawing.selected))
                 }
             }
             @for (id, node) in &graph.nodes {
@@ -86,7 +86,12 @@ fn boxes(graph: &Graph, drawing: &Drawing) -> Markup {
     }
 }
 
-fn wires(places: &BTreeMap<usize, (i32, i32)>, to: usize, node: &Node) -> Markup {
+fn wires(
+    places: &BTreeMap<usize, (i32, i32)>,
+    to: usize,
+    node: &Node,
+    selected: Option<usize>,
+) -> Markup {
     let mut wires: Vec<(usize, String, i32)> = Vec::new();
     wires.extend(node.input.map(|from| (from, String::new(), HEAD / 2)));
     let mut down = HEAD + ROW / 2;
@@ -100,7 +105,7 @@ fn wires(places: &BTreeMap<usize, (i32, i32)>, to: usize, node: &Node) -> Markup
     html! {
         @for (from, input, down) in wires {
             @let start = places[&from];
-            path d=(curve((start.0 + WIDTH, start.1 + HEAD / 2), (right, top + down)))
+            path.near[selected == Some(from) || selected == Some(to)] d=(curve((start.0 + WIDTH, start.1 + HEAD / 2), (right, top + down)))
                 data-from=(from) data-to=(to) data-input=(input) data-down=(down) {
                 title { "Click to take this wire away" }
             }

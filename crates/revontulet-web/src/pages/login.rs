@@ -17,7 +17,7 @@ pub(crate) fn login(is_wrong: bool) -> Markup {
             }
             body.login {
                 form method="post" action="/login" {
-                    h1 { "Revontulet" }
+                    h1 { img src="/icon.svg" alt=""; "Revontulet" }
                     @if is_wrong { p.refusal role="alert" { "That is not the password." } }
                     label {
                         span { "Password" }
