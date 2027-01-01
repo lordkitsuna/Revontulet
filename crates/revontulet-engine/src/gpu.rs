@@ -7,6 +7,7 @@ mod placement;
 mod runner;
 mod scratch;
 mod shader_text;
+mod shaders;
 pub(crate) mod transfer;
 
 pub(crate) use runner::Gpu;

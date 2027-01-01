@@ -1,13 +1,11 @@
 //! `Gpu`: the GPU's side of one render.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
 use revontulet_api::Frame;
 use revontulet_api::FrameShape;
 use revontulet_api::GpuPass;
-use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
 use revontulet_api::Result;
 use revontulet_api::internals;
@@ -17,29 +15,24 @@ use revontulet_api::internals::PicturePlace;
 use revontulet_vulkan::ComputeQueue;
 use revontulet_vulkan::ComputeShader;
 use revontulet_vulkan::GpuCommand;
-use revontulet_vulkan::MAX_BINDINGS;
 use revontulet_vulkan::PlanarMemory;
 use revontulet_vulkan::ShaderRun;
 
 use crate::gpu::failure::failed;
 use crate::gpu::failure::wrong;
 use crate::gpu::picture;
-use crate::gpu::picture::SampleKind;
 use crate::gpu::pictures::Pictures;
 use crate::gpu::scratch::Scratch;
 use crate::gpu::shader_text;
+use crate::gpu::shaders::Shaders;
 use crate::gpu::transfer;
-
-/// Compiled shaders kept for one render. Only a filter that writes a new text
-/// for every frame gets here.
-const MAX_SHADERS: usize = 1000;
 
 const ANOTHER_FAILED: &str = "the work of another thread panicked";
 
 /// The GPU's side of one render.
 pub(crate) struct Gpu {
     queue: Arc<ComputeQueue>,
-    shaders: Mutex<HashMap<ShaderKey, Arc<ComputeShader>>>,
+    shaders: Shaders,
     /// Memory for the pictures between passes. One frame's worth is enough: the
     /// GPU works on one after the other. Whoever submits work that uses it
     /// holds the lock.
@@ -47,14 +40,6 @@ pub(crate) struct Gpu {
     /// Counts the frames on the GPU, which may outlive the render, and
     /// `scratch`.
     memory: Arc<MemoryUse>,
-}
-
-/// What a compiled shader depends on.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct ShaderKey {
-    shader: GpuShader,
-    target: SampleKind,
-    sources: Vec<SampleKind>,
 }
 
 impl std::fmt::Debug for Gpu {
@@ -68,9 +53,10 @@ impl std::fmt::Debug for Gpu {
 
 impl Gpu {
     pub(crate) fn open() -> Result<Self> {
+        let queue = ComputeQueue::shared().map_err(|error| failed(&error))?;
         Ok(Self {
-            queue: ComputeQueue::shared().map_err(|error| failed(&error))?,
-            shaders: Mutex::new(HashMap::new()),
+            shaders: Shaders::new(queue.device()),
+            queue,
             scratch: Mutex::default(),
             memory: Arc::default(),
         })
@@ -92,6 +78,9 @@ impl Gpu {
                 Err(wrong("work that passes a frame on has passes"))
             };
         }
+        // All that can take long comes before the lock of the scratch memory, which every frame
+        // needs.
+        let shaders = self.shaders.of_passes(shape, &work.scratch, &work.passes)?;
         for place in work.passes.iter().flat_map(internals::sources) {
             if let PicturePlace::Input { frame, .. } = place
                 && internals::gpu_samples(frame).is_none()
@@ -110,28 +99,13 @@ impl Gpu {
             &work.passes,
             &mut scratch,
         )?;
-        let runs = self.shader_runs(&work.passes, &mut pictures);
+        let runs = shader_runs(&work.passes, shaders, &mut pictures);
         let used = pictures.into_memory();
         let submitted = runs.and_then(|runs| self.submit(runs));
         // The next frame overwrites it, which the GPU does after this one.
         scratch.give_back(used, &self.memory);
         submitted?;
         Ok(internals::new_gpu_frame(shape, work.properties, samples))
-    }
-
-    fn shader_runs(
-        &self,
-        passes: &[GpuPass],
-        pictures: &mut Pictures<'_>,
-    ) -> Result<Vec<GpuCommand>> {
-        let mut runs = Vec::with_capacity(passes.len());
-        for pass in passes {
-            runs.push(self.shader_run(pass, pictures)?);
-        }
-        match pictures.missing_plane() {
-            Some(plane) => Err(wrong(format!("no pass writes plane {plane} of the output"))),
-            None => Ok(runs),
-        }
     }
 
     fn submit(&self, commands: Vec<GpuCommand>) -> Result<()> {
@@ -156,79 +130,48 @@ impl Gpu {
         internals::add_gpu_samples(frame, samples);
         Ok(())
     }
+}
 
-    fn shader_run(&self, pass: &GpuPass, pictures: &mut Pictures<'_>) -> Result<GpuCommand> {
-        let shader = internals::shader(pass);
-        let declared = internals::declared(shader);
-        let mut sources = Vec::new();
-        for place in internals::sources(pass) {
-            sources.push(pictures.source(place)?);
-        }
-        // The target and the numbers take two.
-        if sources.len() + 2 > MAX_BINDINGS {
-            let most = MAX_BINDINGS - 2;
-            return Err(wrong(format!("a shader can have {most} sources at most")));
-        }
-        let target = pictures.target(internals::target(pass))?;
-        let (numbers, tables) = (internals::numbers(pass), internals::tables(pass));
-        for (what, given, wanted) in [
-            ("sources", sources.len(), declared.sources.len()),
-            ("numbers", numbers.len(), declared.numbers.len()),
-            ("tables", tables.len(), declared.tables.len()),
-        ] {
-            if given != wanted {
-                return Err(wrong(format!(
-                    "a pass gives {given} {what}, but its shader declares {wanted}"
-                )));
-            }
-        }
-        for (source, declared) in sources.iter().zip(&declared.sources) {
-            if source.is_same_place(&target) {
-                return Err(wrong("a pass reads the picture that it writes"));
-            }
-            if declared.is_vector != (source.kind == SampleKind::Vector) {
-                let name = &declared.name;
-                return Err(wrong(format!(
-                    "the picture for {name} has the wrong number of floats"
-                )));
-            }
-        }
-        let parameters = shader_text::parameters(&target, &sources, numbers, tables)?;
-        let compiled = self.shader(ShaderKey {
-            shader: shader.clone(),
-            target: target.kind,
-            sources: sources.iter().map(|source| source.kind.as_read()).collect(),
-        })?;
-        let groups = target.groups()?;
-        let work = target.width * target.height;
-        let mut memory = vec![target.range];
-        memory.extend(sources.into_iter().map(|source| source.range));
-        Ok(GpuCommand::Run(ShaderRun {
-            shader: compiled,
-            memory,
-            parameters,
-            groups,
-            work,
-        }))
+/// What to run for each pass. `shaders` has one for each.
+fn shader_runs(
+    passes: &[GpuPass],
+    shaders: Vec<Arc<ComputeShader>>,
+    pictures: &mut Pictures<'_>,
+) -> Result<Vec<GpuCommand>> {
+    let mut runs = Vec::with_capacity(passes.len());
+    for (pass, shader) in passes.iter().zip(shaders) {
+        runs.push(shader_run(pass, shader, pictures)?);
     }
+    match pictures.missing_plane() {
+        Some(plane) => Err(wrong(format!("no pass writes plane {plane} of the output"))),
+        None => Ok(runs),
+    }
+}
 
-    /// Compiles a shader the first time.
-    fn shader(&self, key: ShaderKey) -> Result<Arc<ComputeShader>> {
-        // Held while compiling: whoever wants the same shader has to wait
-        // anyway.
-        let mut shaders = self.shaders.lock().map_err(|_| wrong(ANOTHER_FAILED))?;
-        if let Some(shader) = shaders.get(&key) {
-            return Ok(Arc::clone(shader));
-        }
-        let text =
-            shader_text::complete(internals::declared(&key.shader), key.target, &key.sources);
-        let shader =
-            ComputeShader::compile(self.queue.device(), &text).map_err(|error| failed(&error))?;
-        let shader = Arc::new(shader);
-        if shaders.len() >= MAX_SHADERS {
-            shaders.clear();
-        }
-        shaders.insert(key, Arc::clone(&shader));
-        Ok(shader)
+fn shader_run(
+    pass: &GpuPass,
+    shader: Arc<ComputeShader>,
+    pictures: &mut Pictures<'_>,
+) -> Result<GpuCommand> {
+    let mut sources = Vec::new();
+    for place in internals::sources(pass) {
+        sources.push(pictures.source(place)?);
     }
+    let target = pictures.target(internals::target(pass))?;
+    if sources.iter().any(|source| source.is_same_place(&target)) {
+        return Err(wrong("a pass reads the picture that it writes"));
+    }
+    let (numbers, tables) = (internals::numbers(pass), internals::tables(pass));
+    let parameters = shader_text::parameters(&target, &sources, numbers, tables)?;
+    let groups = target.groups()?;
+    let work = target.width * target.height;
+    let mut memory = vec![target.range];
+    memory.extend(sources.into_iter().map(|source| source.range));
+    Ok(GpuCommand::Run(ShaderRun {
+        shader,
+        memory,
+        parameters,
+        groups,
+        work,
+    }))
 }

@@ -35,7 +35,6 @@ pub(crate) enum SampleKind {
 #[derive(Clone)]
 pub(crate) struct Picture {
     pub(crate) range: MemoryRange,
-    pub(crate) kind: SampleKind,
     pub(crate) width: usize,
     pub(crate) height: usize,
     /// From one row to the next: vectors for [`SampleKind::Vector`], words for
@@ -44,11 +43,20 @@ pub(crate) struct Picture {
 }
 
 impl SampleKind {
-    fn of(sample: SampleFormat) -> Self {
+    pub(crate) fn of(sample: SampleFormat) -> Self {
         match (sample.bytes_per_sample(), sample.max_value()) {
             (1, _) => Self::Byte,
             (_, Some(max)) => Self::Short { max },
             (_, None) => Self::Float,
+        }
+    }
+
+    /// Of a picture for use between passes.
+    pub(crate) fn of_scratch(shape: &ScratchShape) -> Self {
+        if shape.is_vector {
+            Self::Vector
+        } else {
+            Self::Float
         }
     }
 
@@ -82,7 +90,6 @@ impl Picture {
         };
         Ok(Self {
             range,
-            kind: SampleKind::of(shape.sample),
             width: size.width,
             height: size.height,
             stride: bytes.stride() / 4,
@@ -108,11 +115,6 @@ impl Picture {
     pub(crate) fn scratch(shape: &ScratchShape, range: MemoryRange) -> Self {
         Self {
             range,
-            kind: if shape.is_vector {
-                SampleKind::Vector
-            } else {
-                SampleKind::Float
-            },
             width: shape.width,
             height: shape.height,
             stride: shape.width,
