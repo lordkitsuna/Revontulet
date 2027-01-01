@@ -120,6 +120,10 @@ Differences, on purpose:
 - No script is called for a frame, as `FrameEval` does it. `pick_by` shows one of several clips by a
   number that filters calculate from the picture, and only that clip makes its frame.
 
+Pixels are not square on a DVD. Frames say so in `pixel_aspect`, and `resize` changes that so that
+the picture keeps its proportions. A wide DVD gets square pixels with `resize(854, 480, ...)`. If a
+file does not say it, `set_pixel_aspect` does (decision 0032).
+
 ## The smoothing plugin
 
 `plugins/smooth` rebuilds filters known from VapourSynth. Licences of what it

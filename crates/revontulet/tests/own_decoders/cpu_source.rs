@@ -14,7 +14,7 @@ use revontulet_engine::Output;
 use crate::common;
 
 /// What the CPU decoders have to decode.
-const DECODED: [&str; 28] = [
+const DECODED: [&str; 32] = [
     "av1_container_colour.mkv",
     "av1_grain.mkv",
     "av1_plain.mkv",
@@ -23,6 +23,8 @@ const DECODED: [&str; 28] = [
     "h264_422.mkv",
     "h264_bframes.mkv",
     "h264_container_colour.mkv",
+    "h264_container_pixels.mkv",
+    "h264_container_pixels.mp4",
     "h264_cropped.mp4",
     "h264_full_range.mp4",
     "h264_gray.mkv",
@@ -33,11 +35,13 @@ const DECODED: [&str; 28] = [
     "h264_odd_rate.mp4",
     "h264_open_gop.mkv",
     "h264_unspecified_colour.mkv",
+    "h264_wide_pixels.mkv",
     "hevc_422_10bit.mkv",
     "hevc_container_colour.mkv",
     "hevc_hdr10.mp4",
     "hevc_left_crop.mkv",
     "hevc_open_gop.mkv",
+    "hevc_wide_pixels.mkv",
     "variable_rate.mkv",
     "vp8_altref.webm",
     "vp9_10bit.webm",

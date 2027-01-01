@@ -166,6 +166,8 @@ fn main() {
 - **Errors, not guesses.** A filter that needs to know the range or the colours
   refuses a frame that does not state them. Properties come with each frame, so
   that is found out when rendering. All else is checked when the filter is made.
+- **Another size changes the pixels.** A filter that scales the picture calls
+  `FrameProperties::scale_pixels`, as pixels may not be square.
 - **Fields are two moments.** A filter that mixes rows refuses a frame whose
   `field_order` says that it is interlaced.
 - **A panic is caught** and becomes an error that names the filter, but is a bug.

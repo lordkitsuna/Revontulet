@@ -118,7 +118,7 @@ fn every_filter_can_be_called() -> Result<()> {
     let white = |grey: &u8| if *grey > 55 { 255 } else { 0 };
     let masks: Vec<u8> = usual.iter().map(white).collect();
 
-    let cases: [(&str, Result<Clip>, Vec<u8>); 26] = [
+    let cases: [(&str, Result<Clip>, Vec<u8>); 27] = [
         ("trim", same().trim(3..5), vec![30, 40]),
         (
             "splice",
@@ -180,6 +180,11 @@ fn every_filter_can_be_called() -> Result<()> {
         (
             "set_frame_rate",
             same().set_frame_rate(Rational::new(50, 1)),
+            usual.clone(),
+        ),
+        (
+            "set_pixel_aspect",
+            same().set_pixel_aspect(Rational::new(32, 27)),
             usual.clone(),
         ),
         ("turn", same().turn(Turn::Transpose), usual.clone()),
@@ -270,5 +275,48 @@ fn a_render_ends_with_its_first_error_or_when_dropped() -> Result<()> {
         WIDTH,
         "it can be rendered again"
     );
+    Ok(())
+}
+
+#[test]
+fn filters_keep_the_proportions_of_the_picture() -> Result<()> {
+    let wide = greys()?.set_pixel_aspect(Rational::new(3, 2))?;
+    let half = wide.clone().resize(12, 16, ResizeKernel::Spline36)?;
+    let half = half.set_pixel_aspect(Rational::new(3, 2))?;
+    let narrow = wide
+        .clone()
+        .join_planes([half.clone(), half], PlaneLayout::Yuv422)?;
+    for (name, clip, expected) in [
+        (
+            "wider",
+            wide.clone().resize(36, 16, ResizeKernel::Spline36)?,
+            [1, 1],
+        ),
+        (
+            "lower",
+            wide.clone().resize(24, 8, ResizeKernel::Spline36)?,
+            [3, 4],
+        ),
+        (
+            "both",
+            wide.clone().resize(48, 32, ResizeKernel::Spline36)?,
+            [3, 2],
+        ),
+        ("turned", wide.clone().turn(Turn::Transpose)?, [2, 3]),
+        ("upside down", wide.clone().turn(Turn::FlipDown)?, [3, 2]),
+        ("cut", wide.clone().crop(..12, ..)?, [3, 2]),
+        ("narrow plane", narrow.plane(1)?, [3, 1]),
+    ] {
+        let found = clip.frame(0)?.properties().pixel_aspect;
+        let [width, height] = expected;
+        assert_eq!(found, Some(Rational::new(width, height)), "{name}");
+    }
+    for wrong in [
+        Rational::new(0, 1),
+        Rational::new(1, 0),
+        Rational::new(-1, 1),
+    ] {
+        assert!(wide.clone().set_pixel_aspect(wrong).is_err(), "{wrong:?}");
+    }
     Ok(())
 }

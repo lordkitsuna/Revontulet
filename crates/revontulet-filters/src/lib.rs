@@ -24,6 +24,7 @@ mod resize_kernel;
 mod sealed;
 mod set_colour;
 mod set_field_order;
+mod set_pixel_aspect;
 mod splice;
 mod trim;
 mod turn;

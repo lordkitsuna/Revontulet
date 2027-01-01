@@ -53,7 +53,7 @@ impl Description {
                 "%+#1",
                 "-show_entries",
                 "stream=codec_name,time_base,avg_frame_rate,r_frame_rate,field_order\
-                 :frame=width,height,pix_fmt,color_range,color_space,color_primaries,\
+                 :frame=width,height,pix_fmt,sample_aspect_ratio,color_range,color_space,color_primaries,\
                  color_transfer,chroma_location,interlaced_frame,top_field_first\
                  :frame_side_data:format=format_name",
                 "-of",
@@ -106,6 +106,9 @@ impl Description {
             _ if get("field_order") == "progressive" => FieldOrder::Progressive,
             _ => FieldOrder::Unspecified,
         };
+        // N/A or 0:1 if it is unknown.
+        properties.pixel_aspect = rational(&get("sample_aspect_ratio").replace(':', "/"))
+            .filter(|aspect| aspect.numerator > 0 && aspect.denominator > 0);
         properties.hdr.mastering_display = mastering_display(&get);
         if let (Ok(max_content), Ok(average)) =
             (get("max_content").parse(), get("max_average").parse())

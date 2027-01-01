@@ -207,7 +207,11 @@ impl Filter for Calculated {
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         let mut output = context.new_frame();
-        *output.properties_mut() = inputs.get(0, n)?.properties().clone();
+        let current = inputs.get(0, n)?;
+        *output.properties_mut() = current.properties().clone();
+        // A plane that is shown alone may be smaller.
+        let properties = output.properties_mut();
+        properties.scale_pixels(current.shape(), self.info.shape());
         // `as` holds numbers to the range of the type.
         match self.info.sample {
             SampleFormat::U8 => self.make::<u8>(n, inputs, &mut output, |at| (at + 0.5) as u8)?,
@@ -229,7 +233,9 @@ impl Filter for Calculated {
 impl GpuFilter for Calculated {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
         let current = inputs.get(0, n)?;
-        let mut work = GpuWork::new(current.properties().clone());
+        let mut properties = current.properties().clone();
+        properties.scale_pixels(current.shape(), self.info.shape());
+        let mut work = GpuWork::new(properties);
         for (plane, program) in self.planes.iter().enumerate() {
             let target = GpuWork::output(plane);
             let Some(program) = program else {

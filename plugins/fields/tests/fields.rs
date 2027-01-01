@@ -44,6 +44,7 @@ fn stated(order: FieldOrder) -> FrameProperties {
     properties.field_order = order;
     properties.timestamp = Some(Rational::new(3, 1));
     properties.duration = Some(Rational::new(1001, 30_000));
+    properties.pixel_aspect = Some(Rational::new(32, 27));
     properties
 }
 
@@ -370,6 +371,8 @@ fn separating_and_weaving_give_the_same_back() {
         assert_eq!(rows(&fields, 2), [first, first + 2, first + 4, first + 6]);
         let properties = common::rendered(&fields, 3).properties().clone();
         assert_eq!(properties.timestamp, Some(Rational::new(181_001, 60_000)));
+        let aspect = properties.pixel_aspect;
+        assert_eq!(aspect, Some(Rational::new(16, 27)), "half the rows");
         let woven = fields.clone().weave_fields(order).expect("valid");
         assert_eq!(woven.info(), clip.info());
         for n in 0..3 {

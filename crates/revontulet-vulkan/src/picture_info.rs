@@ -21,11 +21,45 @@ pub struct PictureInfo {
     pub visible: VisibleRect,
     /// 8 to 14. The Vulkan decoders take 8 and 10.
     pub bit_depth: u8,
+    /// The width and height of one pixel, in any unit, if the video says so.
+    pub pixel_aspect: Option<(u32, u32)>,
     pub colour: StreamColour,
     pub hdr: HdrMetadata,
     pub frame_rate: Option<FrameRate>,
     /// The sequence allows film grain. Only AV1 says so here.
     pub allows_film_grain: bool,
+}
+
+/// The sizes of one pixel that `aspect_ratio_idc` counts from 1 on: table E-1 of H.264 and H.265.
+const PIXEL_ASPECTS: [(u32, u32); 16] = [
+    (1, 1),
+    (12, 11),
+    (10, 11),
+    (16, 11),
+    (40, 33),
+    (24, 11),
+    (20, 11),
+    (32, 11),
+    (80, 33),
+    (18, 11),
+    (15, 11),
+    (64, 33),
+    (160, 99),
+    (4, 3),
+    (3, 2),
+    (2, 1),
+];
+
+/// `stated` counts if `code` is 255, and other codes outside of the table mean nothing.
+fn pixel_aspect(is_present: bool, code: u32, stated: (u32, u32)) -> Option<(u32, u32)> {
+    let found = match code {
+        255 => Some(stated),
+        _ => {
+            let place = usize::try_from(code).ok()?.checked_sub(1)?;
+            PIXEL_ASPECTS.get(place).copied()
+        }
+    };
+    found.filter(|(width, height)| is_present && *width > 0 && *height > 0)
 }
 
 /// Frames per second, not reduced.
@@ -57,6 +91,11 @@ impl PictureInfo {
         Self {
             visible: visible(&sps.visible_rectangle()),
             bit_depth: sps.bit_depth_luma_minus8 + 8,
+            pixel_aspect: pixel_aspect(
+                has_vui && vui.aspect_ratio_info_present_flag,
+                vui.aspect_ratio_idc.into(),
+                (vui.sar_width.into(), vui.sar_height.into()),
+            ),
             colour: StreamColour {
                 primaries: code(vui.colour_primaries),
                 transfer: code(vui.transfer_characteristics),
@@ -94,6 +133,11 @@ impl PictureInfo {
         Self {
             visible: visible(&sps.visible_rectangle()),
             bit_depth: sps.bit_depth_luma_minus8 + 8,
+            pixel_aspect: pixel_aspect(
+                has_vui && vui.aspect_ratio_info_present_flag,
+                vui.aspect_ratio_idc,
+                (vui.sar_width, vui.sar_height),
+            ),
             colour: StreamColour {
                 primaries: code(vui.colour_primaries),
                 transfer: code(vui.transfer_characteristics),
@@ -136,6 +180,7 @@ impl PictureInfo {
                 (true, false) => 10,
                 (true, true) => 12,
             },
+            pixel_aspect: None,
             colour: StreamColour {
                 primaries: code(config.color_primaries as u32),
                 transfer: code(config.transfer_characteristics as u32),
@@ -178,6 +223,7 @@ impl PictureInfo {
                 height: header.height,
             },
             bit_depth: header.colour.bit_depth,
+            pixel_aspect: None,
             colour: StreamColour {
                 primaries: None,
                 transfer: None,
@@ -208,4 +254,28 @@ fn rate(is_present: bool, units_in_second: u32, units_in_frame: u64) -> Option<F
         numerator: units_in_second.into(),
         denominator: units_in_frame,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_for_the_shape_of_pixels() {
+        for (code, expected) in [
+            (0, None),
+            (1, Some((1, 1))),
+            (4, Some((16, 11))),
+            (16, Some((2, 1))),
+            (17, None),
+            (254, None),
+            (255, Some((32, 27))),
+        ] {
+            assert_eq!(pixel_aspect(true, code, (32, 27)), expected, "{code}");
+            assert_eq!(pixel_aspect(false, code, (32, 27)), None, "{code} left out");
+        }
+        for stated in [(0, 1), (1, 0)] {
+            assert_eq!(pixel_aspect(true, 255, stated), None, "{stated:?}");
+        }
+    }
 }

@@ -50,6 +50,14 @@ CLIPS = {
     "av1_plain.mkv": ("yuv420p", ["-c:v", "libsvtav1", "-g", "12", "-preset", "8", "-svtav1-params", "lp=1"]),
     "ffv1_10bit.mkv": ("yuv422p10le", ["-c:v", "ffv1", "-level", "3", "-g", "1"]),
     "ffv1_interlaced.mkv": ("yuv420p", ["-vf", "setfield=bff", "-c:v", "ffv1", "-level", "3", "-g", "6"]),
+    # The container says that pixels are wide, and the video that they are square.
+    "h264_container_pixels.mp4": ("yuv420p", ["-aspect", "16:9", "-c:v", "libx264", "-bf", "2", "-x264-params", X264,
+                                              "-bsf:v", "h264_metadata=sample_aspect_ratio=1/1"]),
+    # Wide pixels, of which only the video knows.
+    "h264_wide_pixels.mkv": ("yuv420p", ["-vf", "setsar=0", "-c:v", "libx264", "-x264-params", X264,
+                                         "-bsf:v", "h264_metadata=sample_aspect_ratio=40/33"]),
+    "hevc_wide_pixels.mkv": ("yuv420p", ["-vf", "setsar=0", "-c:v", "libx265", "-x265-params", X265,
+                                         "-bsf:v", "hevc_metadata=sample_aspect_ratio=32/27"]),
     "mpeg2.ts": ("yuv420p", ["-c:v", "mpeg2video", "-g", "12", "-bf", "2", "-b:v", "500k"]),
     # B-frames in AVI have no presentation times.
     "mpeg4_bframes.avi": ("yuv420p", ["-c:v", "mpeg4", "-g", "12", "-bf", "2", "-b:v", "500k"]),
@@ -71,6 +79,8 @@ COPIES = {
     "hevc_container_colour.mkv": ("hevc_open_gop.mkv", CONTAINER_COLOUR),
     "vp9_container_colour.webm": ("vp9_altref.webm", CONTAINER_COLOUR),
     "av1_container_colour.mkv": ("av1_plain.mkv", CONTAINER_COLOUR),
+    # Wide pixels, of which only the container knows.
+    "h264_container_pixels.mkv": ("h264_bframes.mkv", ["-aspect", "16:9"]),
 }
 
 

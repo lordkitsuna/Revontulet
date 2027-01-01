@@ -265,6 +265,7 @@ impl FieldMoves {
                 }
             }
         };
+        properties.scale_pixels(self.input.shape(), self.output.shape());
         Ok((plan, properties))
     }
 

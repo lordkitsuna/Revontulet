@@ -7,6 +7,7 @@ use revontulet_api::FieldOrder;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
+use revontulet_api::Rational;
 use revontulet_api::SampleFormat;
 use revontulet_descale::DescaleArea;
 use revontulet_descale::DescaleEdges;
@@ -150,6 +151,21 @@ fn areas_count_from_the_top_left() {
     for (right, down) in [(0, 1), (2, 1), (1, 0), (1, 2)] {
         assert!(right_place < 0.5 * error(right, down), "{right} {down}");
     }
+}
+
+#[test]
+fn the_picture_keeps_its_proportions() {
+    let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Grey, LARGE.0, LARGE.1);
+    let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
+    let mut properties = FrameProperties::default();
+    properties.pixel_aspect = Some(Rational::new(1, 1));
+    let clip = revontulet_testkit::painted_clip(info, properties, |at| pattern(at.x, at.y));
+    let small = clip.descale(LARGE.0 / 2, LARGE.1, &DescaleSettings::default());
+    let small = small.expect("valid");
+    let frame = revontulet_testkit::render_frame(&small, 0).expect("the frame renders");
+    let expected = Some(Rational::new(2, 1));
+    assert_eq!(frame.properties().pixel_aspect, expected, "half as wide");
+    revontulet_testkit::check_gpu(&small, 1e-5);
 }
 
 #[test]

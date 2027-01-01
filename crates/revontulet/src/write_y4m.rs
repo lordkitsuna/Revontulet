@@ -10,6 +10,7 @@ use revontulet_api::Error;
 use revontulet_api::FieldOrder;
 use revontulet_api::Frame;
 use revontulet_api::PlaneLayout;
+use revontulet_api::Rational;
 use revontulet_api::RenderSettings;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
@@ -24,14 +25,13 @@ const NAME: &str = "write_y4m";
 pub trait WriteY4mExt: Sealed + Sized {
     /// Renders every frame and writes it as Y4M, with default settings.
     ///
-    /// Y4M holds the frame rate, field order, sample format, colour range and,
-    /// in 8 bits, the chroma location. It has no place for other properties,
+    /// Y4M holds the frame rate, field order, sample format, shape of the pixels,
+    /// colour range and, in 8 bits, the chroma location. It has no place for other properties,
     /// such as the colour primaries: tell the encoder those separately.
     ///
     /// # Errors
     /// If the format cannot hold the clip (float or RGB samples, no constant
-    /// frame rate, field order or colour range changing on the way), if a
-    /// filter fails, or if writing fails. Nothing is ever converted.
+    /// frame rate, or one of the above changing on the way), if a filter fails, or if writing fails. Nothing is ever converted.
     fn write_y4m(self, writer: impl Write) -> Result<()> {
         self.write_y4m_with(writer, &RenderSettings::default())
     }
@@ -61,10 +61,11 @@ impl WriteY4mExt for Clip {
                     buffer.extend_from_slice(wanted.as_bytes());
                     header = Some(wanted);
                 }
-                Some(written) if *written == wanted => {}
+                Some(written) if as_read(written) == as_read(&wanted) => {}
                 Some(_) => {
                     return Err(unsupported(format!(
-                        "the field order, colour range or chroma location changes at frame {n}"
+                        "the field order, colour range, chroma location or shape of the pixels \
+                         changes at frame {n}"
                     )));
                 }
             }
@@ -76,6 +77,11 @@ impl WriteY4mExt for Clip {
         }
         writer.flush().map_err(write_error)
     }
+}
+
+/// The header with what readers take for an unknown shape of the pixels: square.
+fn as_read(header: &str) -> String {
+    header.replace(" A0:0 ", " A1:1 ")
 }
 
 /// The parts of the header that are the same for the whole clip.
@@ -104,9 +110,9 @@ impl Format {
                 return Err(Error::unsupported_layout(NAME, found));
             }
         }
-        let rate = info
-            .frame_rate
-            .ok_or_else(|| unsupported("it has no constant frame rate".to_owned()))?;
+        let rate = info.frame_rate.ok_or_else(|| {
+            unsupported("it has no constant frame rate".to_owned())
+        })?;
         Ok(Self {
             size_and_rate: format!(
                 "W{} H{} F{}:{}",
@@ -131,10 +137,12 @@ impl Format {
             ColourRange::Full => " XCOLORRANGE=FULL",
             _ => "",
         };
+        // 0:0 says that it is unknown.
+        let aspect = properties.pixel_aspect.unwrap_or(Rational::new(0, 0));
         let colour = self.colour(properties.colour.chroma_location)?;
         Ok(format!(
-            "YUV4MPEG2 {} I{fields} A0:0 {colour}{range}\n",
-            self.size_and_rate
+            "YUV4MPEG2 {} I{fields} A{}:{} {colour}{range}\n",
+            self.size_and_rate, aspect.numerator, aspect.denominator
         ))
     }
 

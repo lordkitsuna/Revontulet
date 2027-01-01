@@ -15,6 +15,7 @@ use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
 use revontulet_api::PlaneLayout;
+use revontulet_api::Rational;
 use revontulet_api::RenderContext;
 use revontulet_api::Requests;
 use revontulet_api::Result;
@@ -143,6 +144,10 @@ impl Turned {
                 ),
             )
         })?;
+        if self.moves.swaps {
+            let turned = |aspect: Rational| Rational::new(aspect.denominator, aspect.numerator);
+            properties.pixel_aspect = properties.pixel_aspect.map(turned);
+        }
         Ok(properties)
     }
 

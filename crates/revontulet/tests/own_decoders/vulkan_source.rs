@@ -32,11 +32,13 @@ use revontulet_vulkan::VideoDevice;
 use crate::common;
 
 /// What Vulkan has to decode.
-const DECODED: [&str; 20] = [
+const DECODED: [&str; 24] = [
     "av1_container_colour.mkv",
     "av1_plain.mkv",
     "h264_bframes.mkv",
     "h264_container_colour.mkv",
+    "h264_container_pixels.mkv",
+    "h264_container_pixels.mp4",
     "h264_cropped.mp4",
     "h264_full_range.mp4",
     "h264_hdr10.mkv",
@@ -46,10 +48,12 @@ const DECODED: [&str; 20] = [
     "h264_open_gop.mkv",
     "h264_slices.mkv",
     "h264_unspecified_colour.mkv",
+    "h264_wide_pixels.mkv",
     "hevc_container_colour.mkv",
     "hevc_hdr10.mp4",
     "hevc_left_crop.mkv",
     "hevc_open_gop.mkv",
+    "hevc_wide_pixels.mkv",
     "variable_rate.mkv",
     "vp9_altref.webm",
     "vp9_container_colour.webm",

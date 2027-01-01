@@ -99,6 +99,24 @@ fn doubling_keeps_the_rows_of_the_clip() {
     }
 }
 
+#[test]
+fn doubled_pictures_keep_their_proportions() {
+    let mut properties = stating(FieldOrder::Progressive);
+    properties.pixel_aspect = Some(Rational::new(4, 3));
+    let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, (30, 24), properties);
+    for (rows, expected) in [
+        (FilledRows::Doubled(KeptField::Top), [8, 3]),
+        (FilledRows::DoubledWidth(KeptField::Top), [2, 3]),
+        (replaced(KeptField::Top), [4, 3]),
+    ] {
+        let made = filled(&clip, rows.clone()).expect("valid");
+        let found = render(&made, 0).properties().pixel_aspect;
+        let [width, height] = expected;
+        assert_eq!(found, Some(Rational::new(width, height)), "{rows:?}");
+        revontulet_testkit::check_gpu(&made, 1.0);
+    }
+}
+
 /// Filling in the other field of a frame is the same as doubling the one that stays.
 #[test]
 fn replacing_only_looks_at_the_field_that_stays() {

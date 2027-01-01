@@ -193,7 +193,9 @@ impl<M: Method> Filter for Filled<M> {
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         let input = inputs.get(0, self.plan.origin(n))?;
-        let task = self.plan.task(n, input.properties())?;
+        let mut task = self.plan.task(n, input.properties())?;
+        let properties = &mut task.properties;
+        properties.scale_pixels(input.shape(), self.plan.output.shape());
         let Some(field) = task.kept else {
             return Ok(input.with_properties(task.properties));
         };
@@ -222,7 +224,9 @@ impl<M: Method> Filter for Filled<M> {
 impl<M: Method> GpuFilter for Filled<M> {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
         let frame = inputs.get(0, self.plan.origin(n))?;
-        let task = self.plan.task(n, frame.properties())?;
+        let mut task = self.plan.task(n, frame.properties())?;
+        let properties = &mut task.properties;
+        properties.scale_pixels(frame.shape(), self.plan.output.shape());
         let Some(field) = task.kept else {
             return Ok(GpuWork::same(&frame, task.properties));
         };

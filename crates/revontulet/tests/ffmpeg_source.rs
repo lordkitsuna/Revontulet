@@ -237,6 +237,43 @@ fn frames_without_times_are_counted() {
     assert_eq!(first(&clip).properties().timestamp, None, "no guessing");
 }
 
+/// The tests of the other decoders compare with these.
+#[test]
+fn wide_pixels_are_found() {
+    for (name, expected) in [
+        ("h264_wide_pixels.mkv", [40, 33]),
+        ("hevc_wide_pixels.mkv", [32, 27]),
+        ("h264_container_pixels.mkv", [32, 27]),
+        ("h264_container_pixels.mp4", [32, 27]),
+        ("h264_bframes.mkv", [1, 1]),
+    ] {
+        let clip = source::open_with(folder().join(name), &settings()).expect("it opens");
+        let [width, height] = expected;
+        let found = first(&clip).properties().pixel_aspect;
+        assert_eq!(found, Some(Rational::new(width, height)), "{name}");
+    }
+}
+
+#[test]
+fn a_missing_file_is_no_matter_of_decoders() {
+    for decoder in [
+        Decoder::Auto,
+        Decoder::Cpu,
+        Decoder::Vulkan,
+        Decoder::Ffmpeg,
+    ] {
+        let mut settings = settings();
+        settings.decoder = decoder;
+        let error = source::open_with("no such file.mkv", &settings).expect_err("no file");
+        let error = error.to_string();
+        assert!(
+            error.starts_with("cannot open no such file.mkv: "),
+            "{error}"
+        );
+        assert!(!error.contains("decode"), "{error}");
+    }
+}
+
 #[test]
 fn a_missing_program_is_named() {
     let file = folder().join("h264_bframes.mkv");

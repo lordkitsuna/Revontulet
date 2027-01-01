@@ -26,17 +26,36 @@ pub struct VideoTrack {
     /// The size of the pictures, if the container is one that some codec
     /// depends on for it: FFV1 in Matroska.
     pub stated_size: Option<PixelSize>,
+    /// How wide a pixel is shown for its height, as two numbers, if the container says so.
+    pub pixel_aspect: Option<PixelSize>,
     /// The colour the container states. The video may state it as well.
     pub colour: ContainerColour,
     /// Bytes that every packet starts with and the file leaves out.
     pub(crate) prefix: Vec<u8>,
 }
 
-/// The size of a picture in pixels.
+/// The size of a picture in pixels, or of a pixel in any unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PixelSize {
     pub width: u32,
     pub height: u32,
+}
+
+impl PixelSize {
+    /// The smallest size with the same proportions. `None` if a side is 0 or does not fit.
+    pub(crate) fn reduced(width: u64, height: u64) -> Option<Self> {
+        let (mut divisor, mut rest) = (width, height);
+        while rest != 0 {
+            (divisor, rest) = (rest, divisor % rest);
+        }
+        if width == 0 || height == 0 {
+            return None;
+        }
+        Some(Self {
+            width: u32::try_from(width / divisor).ok()?,
+            height: u32::try_from(height / divisor).ok()?,
+        })
+    }
 }
 
 /// A unit of time in seconds, as a fraction. Neither part is 0.

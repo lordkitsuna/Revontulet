@@ -127,6 +127,8 @@ impl Filter for Resize {
         let chroma = self.chroma_weights(frame.properties())?;
         let coding = Coding::plain(self.output.sample);
         let mut output = context.new_frame_like(frame);
+        let properties = output.properties_mut();
+        properties.scale_pixels(self.input, self.output.shape());
         for plane in 0..self.output.plane_count() {
             let weights = match &chroma {
                 Some(chroma) if plane > 0 => chroma,
@@ -163,7 +165,9 @@ impl GpuFilter for Resize {
         let chroma = chroma.as_ref().map(GpuWeights::new);
         let coding = Coding::plain(self.output.sample);
         let dither = gpu_resampler::plain_rounding();
-        let mut work = GpuWork::new(properties.clone());
+        let mut properties = properties.clone();
+        properties.scale_pixels(self.input, self.output.shape());
+        let mut work = GpuWork::new(properties);
         for plane in 0..self.output.plane_count() {
             let weights = match &chroma {
                 Some(chroma) if plane > 0 => chroma,

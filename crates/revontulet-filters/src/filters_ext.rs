@@ -34,6 +34,7 @@ use crate::resize;
 use crate::sealed::Sealed;
 use crate::set_colour;
 use crate::set_field_order;
+use crate::set_pixel_aspect;
 use crate::splice;
 use crate::trim;
 use crate::turn;
@@ -280,6 +281,13 @@ pub trait FiltersExt: Sealed + Sized {
     /// nothing or something wrong. It changes no samples: `revontulet-fields` deinterlaces.
     fn set_field_order(self, order: FieldOrder) -> Clip;
 
+    /// States how wide a pixel is shown for its height, without changing a sample: 32/27 for a
+    /// wide DVD with 480 rows, or 64/45 with 576.
+    ///
+    /// # Errors
+    /// If a part of it is not above 0.
+    fn set_pixel_aspect(self, aspect: Rational) -> Result<Clip>;
+
     /// Plays the same frames at another rate. Times count from 0 at that rate.
     ///
     /// # Errors
@@ -417,6 +425,10 @@ impl FiltersExt for Clip {
 
     fn set_field_order(self, order: FieldOrder) -> Clip {
         set_field_order::set_field_order(self, order)
+    }
+
+    fn set_pixel_aspect(self, aspect: Rational) -> Result<Clip> {
+        set_pixel_aspect::set_pixel_aspect(self, aspect)
     }
 
     fn set_frame_rate(self, rate: Rational) -> Result<Clip> {

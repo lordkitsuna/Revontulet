@@ -7,14 +7,22 @@ use crate::video_track::Codec;
 use crate::video_track::ContainerColour;
 use crate::video_track::ContentLight;
 use crate::video_track::MasteringDisplay;
+use crate::video_track::PixelSize;
 
 /// The fixed fields of a visual sample entry, before its boxes.
 const FIXED_FIELDS: usize = 78;
+
+/// Where the width is in them. The height follows.
+const WIDTH_PLACE: usize = 24;
 
 #[derive(Debug)]
 pub struct SampleEntry {
     pub codec: Codec,
     pub setup: Vec<u8>,
+    /// The width and height of the pictures.
+    pub size: (u16, u16),
+    /// The size of one pixel, in any unit.
+    pub pixel_aspect: Option<PixelSize>,
     pub colour: ContainerColour,
 }
 
@@ -49,12 +57,29 @@ impl SampleEntry {
         if boxes::child(details, b"clap")?.is_some() {
             return Err(DemuxError::not_supported("cropping by the container"));
         }
+        let pixels = |place: usize| {
+            let bytes = entry.payload.get(place..).and_then(<[u8]>::first_chunk);
+            bytes.map_or(0, |bytes| u16::from_be_bytes(*bytes))
+        };
         Ok(Self {
             codec,
             setup: boxes::child(details, setup)?.unwrap_or_default().to_vec(),
+            size: (pixels(WIDTH_PLACE), pixels(WIDTH_PLACE + 2)),
+            pixel_aspect: read_pixel_aspect(details)?,
             colour: read_colour(details)?,
         })
     }
+}
+
+/// The shape of the pixels. It is only a hint, so a damaged box counts as none.
+fn read_pixel_aspect(details: &[u8]) -> Result<Option<PixelSize>, DemuxError> {
+    let sizes = boxes::child(details, b"pasp")?.and_then(two_numbers);
+    Ok(sizes.and_then(|(width, height)| PixelSize::reduced(width.into(), height.into())))
+}
+
+fn two_numbers(data: &[u8]) -> Option<(u32, u32)> {
+    let mut cursor = ByteCursor::new(data);
+    Some((cursor.u32().ok()?, cursor.u32().ok()?))
 }
 
 fn read_colour(details: &[u8]) -> Result<ContainerColour, DemuxError> {
@@ -117,5 +142,21 @@ mod tests {
             (Some(9), Some(16), Some(9))
         );
         assert_eq!(colour.is_full_range, Some(true));
+    }
+
+    #[test]
+    fn a_damaged_shape_of_pixels_counts_as_none() {
+        let pasp = |numbers: &[u32]| {
+            let size = u32::try_from(8 + 4 * numbers.len()).expect("small");
+            let mut data = [size.to_be_bytes(), *b"pasp"].concat();
+            data.extend(numbers.iter().flat_map(|number| number.to_be_bytes()));
+            let found = read_pixel_aspect(&data).expect("no reason to refuse the file");
+            found.map(|size| (size.width, size.height))
+        };
+        assert_eq!(pasp(&[64, 54]), Some((32, 27)), "a usual one");
+        assert_eq!(pasp(&[u32::MAX, 1]), Some((u32::MAX, 1)), "a large one");
+        for wrong in [&[0, 1][..], &[1, 0], &[0, 0], &[1], &[]] {
+            assert_eq!(pasp(wrong), None, "{wrong:?}");
+        }
     }
 }

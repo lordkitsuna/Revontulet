@@ -57,6 +57,11 @@ pub(crate) fn properties(track: &VideoTrack, picture: &PictureInfo) -> FrameProp
     if let Some(location) = location {
         colour.chroma_location = colour_codes::chroma_location(location);
     }
+    // Here the container counts first, also as with FFmpeg.
+    let container_aspect = track.pixel_aspect.map(|size| (size.width, size.height));
+    properties.pixel_aspect = container_aspect
+        .or(picture.pixel_aspect)
+        .and_then(|(width, height)| Rational::new(width.into(), height.into()).reduced());
     // The files with fields go to FFmpeg.
     properties.field_order = FieldOrder::Progressive;
     properties.hdr.mastering_display = stream_display(picture).or_else(|| container_display(track));

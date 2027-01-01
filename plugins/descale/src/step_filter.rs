@@ -217,6 +217,8 @@ impl Filter for StepFilter {
         let input = inputs.get(0, n)?;
         self.check(input.properties())?;
         let mut output = context.new_frame_like(input);
+        let properties = output.properties_mut();
+        properties.scale_pixels(input.shape(), self.parts.output.shape());
         // `as` holds numbers to the range of the type.
         match self.parts.output.sample {
             SampleFormat::U8 => self.make::<u8>(input, &mut output, |made| (made + 0.5) as u8)?,
@@ -238,7 +240,9 @@ impl GpuFilter for StepFilter {
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
         let input = inputs.get(0, n)?;
         self.check(input.properties())?;
-        let mut work = GpuWork::new(input.properties().clone());
+        let mut properties = input.properties().clone();
+        properties.scale_pixels(input.shape(), self.parts.output.shape());
+        let mut work = GpuWork::new(properties);
         let mut scratch: Vec<GpuPicture> = Vec::with_capacity(self.parts.scratch.len());
         for size in &self.parts.scratch {
             scratch.push(work.scratch(size.width, size.height));

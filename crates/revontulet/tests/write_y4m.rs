@@ -7,6 +7,7 @@ use std::io;
 use revontulet::Clip;
 use revontulet::ClipInfo;
 use revontulet::Error;
+use revontulet::FiltersExt;
 use revontulet::FrameShape;
 use revontulet::PlaneLayout;
 use revontulet::Rational;
@@ -57,6 +58,23 @@ fn ten_bit_samples_are_little_endian() {
     let mut rows = frame.rows::<u16>(0).expect("16-bit storage");
     let second = rows.next().expect("a row")[1].to_le_bytes();
     assert_eq!(bytes[header.len() + 2..header.len() + 4], second);
+}
+
+#[test]
+fn the_shape_of_pixels_is_written() -> Result<()> {
+    let clip = clip(SampleFormat::U8, PlaneLayout::Yuv444, NTSC);
+    let wide = clip.clone().set_pixel_aspect(Rational::new(32, 27))?;
+    let bytes = written(&wide)?;
+    assert!(
+        bytes.starts_with(b"YUV4MPEG2 W5 H3 F30000:1001 Ip A32:27 C444"),
+        "the header lacks it"
+    );
+    let error = written(&wide.splice([clip.clone()])?).expect_err("it changes");
+    assert!(error.to_string().contains("shape of the pixels"), "{error}");
+    // Readers take an unknown one for a square.
+    let square = clip.clone().set_pixel_aspect(Rational::new(1, 1))?;
+    written(&clip.splice([square])?)?;
+    Ok(())
 }
 
 #[test]

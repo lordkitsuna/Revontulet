@@ -124,6 +124,7 @@ fn describe_simple(codec: Codec, first_packet: &[u8]) -> PictureInfo {
             height: 0,
         },
         bit_depth: 0,
+        pixel_aspect: None,
         colour,
         hdr: HdrMetadata::default(),
         frame_rate: None,

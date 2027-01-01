@@ -1,5 +1,6 @@
 //! Opens video files.
 
+use std::fs;
 use std::path::Path;
 
 use revontulet_api::Clip;
@@ -44,6 +45,8 @@ pub fn open_with(file: impl AsRef<Path>, settings: &SourceSettings) -> Result<Cl
     let refuse = |decoder: &str, reason: String| {
         Error::open(file, format!("{decoder} cannot decode it: {reason}"))
     };
+    // Otherwise each decoder would say that it cannot open it.
+    fs::metadata(file).map_err(|error| Error::open(file, error.to_string()))?;
     match settings.decoder {
         Decoder::Ffmpeg => FfmpegSource::try_new(file, settings).map(Clip::from_source),
         Decoder::Vulkan => {

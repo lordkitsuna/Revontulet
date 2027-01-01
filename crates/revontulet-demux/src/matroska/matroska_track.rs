@@ -22,6 +22,8 @@ pub struct MatroskaTrack {
     /// In nanoseconds.
     pub default_duration: u64,
     pub size: Option<PixelSize>,
+    /// The size of one pixel, in any unit.
+    pub pixel_aspect: Option<PixelSize>,
     pub colour: ContainerColour,
     pub prefix: Vec<u8>,
 }
@@ -87,10 +89,25 @@ impl MatroskaTrack {
                 .to_vec(),
             default_duration: number(ids::DEFAULT_DURATION, 0),
             size: size.map(|(width, height)| PixelSize { width, height }),
+            pixel_aspect: size.and_then(|size| pixel_aspect(&video, size)),
             colour,
             prefix: read_prefix(&children)?,
         }))
     }
+}
+
+/// What the size on the screen makes of a pixel. Left out, it is the size in pixels.
+fn pixel_aspect(video: &[Element<'_>], (width, height): (u32, u32)) -> Option<PixelSize> {
+    /// The unit of a file that does not know. Those above have no meaning.
+    const UNKNOWN: u64 = 4;
+    let number = |id| element::last(video, id).map(element::unsigned);
+    if number(ids::DISPLAY_UNIT).is_some_and(|unit| unit >= UNKNOWN) {
+        return None;
+    }
+    let shown = |id, pixels: u32| number(id).unwrap_or(pixels.into());
+    let across = shown(ids::DISPLAY_WIDTH, width).checked_mul(height.into())?;
+    let down = shown(ids::DISPLAY_HEIGHT, height).checked_mul(width.into())?;
+    PixelSize::reduced(across, down)
 }
 
 /// The bytes that header stripping, an old mkvmerge default, left out of every
@@ -246,6 +263,30 @@ mod tests {
             height: 360,
         };
         assert_eq!(found.size, Some(size));
+    }
+
+    #[test]
+    fn the_shape_of_pixels_comes_from_the_size_on_the_screen() {
+        let shape = |more: &[Vec<u8>]| {
+            let sizes = [element(&[0xB0], &[2, 0xD0]), element(&[0xBA], &[1, 0xE0])];
+            let video = element(&[0xE0], &[sizes.concat(), more.concat()].concat());
+            let found = MatroskaTrack::parse(&track(&video));
+            let found = found.expect("readable").expect("a video track");
+            found.pixel_aspect.map(|size| (size.width, size.height))
+        };
+        // 720 by 480, shown as 16 by 9.
+        let (width, height) = (element(&[0x54, 0xB0], &[16]), element(&[0x54, 0xBA], &[9]));
+        let wide = [width, height.clone()];
+        let unit = |unit| [&wide[..], &[element(&[0x54, 0xB2], &[unit])]].concat();
+        assert_eq!(shape(&[]), Some((1, 1)), "no other size");
+        assert_eq!(shape(&wide), Some((32, 27)), "a wide DVD");
+        assert_eq!(shape(&unit(3)), Some((32, 27)), "a ratio");
+        assert_eq!(shape(&unit(4)), None, "unknown");
+        assert_eq!(shape(&unit(5)), None, "a unit without meaning");
+        let nothing = [element(&[0x54, 0xB0], &[0]), height.clone()];
+        assert_eq!(shape(&nothing), None, "a width of 0");
+        let huge = [element(&[0x54, 0xB0], &[0xFF; 8]), height];
+        assert_eq!(shape(&huge), None, "a width that does not fit");
     }
 
     #[test]
