@@ -4,12 +4,8 @@ use std::path::Path;
 use std::process::Command;
 
 use revontulet::Clip;
-use revontulet::ColourDescription;
-use revontulet::ColourPrimaries;
-use revontulet::ColourRange;
 use revontulet::Conversion;
 use revontulet::FiltersExt;
-use revontulet::MatrixCoefficients;
 use revontulet::PlaneLayout;
 use revontulet::RenderExt;
 use revontulet::SampleFormat;
@@ -17,6 +13,7 @@ use revontulet::TransferFunction;
 use revontulet_colour::ColourExt;
 use revontulet_colour::HdrToSdrSettings;
 
+use crate::assumed_colour;
 use crate::child;
 use crate::files::Files;
 use crate::problem::Problem;
@@ -71,7 +68,7 @@ fn jpeg(clip: Clip, number: usize) -> Result<Vec<u8>, String> {
     let first = clip.frame(0).map_err(worded)?;
     let colour = first.properties().colour;
     // What is not known is taken for the usual, as players do. It is only to look at.
-    let colour = assumed(colour, clip.info().layout, height);
+    let colour = assumed_colour::assumed(colour, clip.info().layout, height);
     let clip = clip.set_colour(colour);
     let mut conversion = Conversion::default();
     let is_hdr = matches!(
@@ -100,30 +97,6 @@ fn jpeg(clip: Clip, number: usize) -> Result<Vec<u8>, String> {
         }
     }
     encode(samples, width, height)
-}
-
-/// Fills in what the colour does not say with what is usual.
-fn assumed(mut colour: ColourDescription, layout: PlaneLayout, height: usize) -> ColourDescription {
-    /// The most rows of a picture that is taken for a DVD or a broadcast of its time.
-    const MOST_ROWS_OF_SD: usize = 576;
-    let (matrix, range) = match layout {
-        PlaneLayout::Rgb => (MatrixCoefficients::Identity, ColourRange::Full),
-        _ if height <= MOST_ROWS_OF_SD => (MatrixCoefficients::Smpte170M, ColourRange::Limited),
-        _ => (MatrixCoefficients::Bt709, ColourRange::Limited),
-    };
-    if colour.matrix == MatrixCoefficients::Unspecified {
-        colour.matrix = matrix;
-    }
-    if colour.range == ColourRange::Unspecified {
-        colour.range = range;
-    }
-    if colour.primaries == ColourPrimaries::Unspecified {
-        colour.primaries = ColourPrimaries::Bt709;
-    }
-    if colour.transfer == TransferFunction::Unspecified {
-        colour.transfer = TransferFunction::Bt709;
-    }
-    colour
 }
 
 fn encode(samples: Vec<u8>, width: usize, height: usize) -> Result<Vec<u8>, String> {

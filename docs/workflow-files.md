@@ -101,9 +101,29 @@ or its interlaced frames, it says which line to add. Subtitles, chapters and att
 not copied. HDR10 keeps what the file says about its screen and brightness, with `x265` and
 `av1`; HDR10+ and Dolby Vision are not read.
 
+## How good is the result?
+
+```text
+revontulet compare small.mkv original.mkv
+revontulet compare small.mkv original.mkv every=10
+```
+
+This measures how much the first video differs from the second, with the means, the worst twentieth
+of the frames, and the number of the worst one. The second line looks at each tenth frame only, which
+is enough for long films.
+
+- SSIMULACRA2 and Butteraugli judge as eyes do. XPSNR, in dB, is for comparing encodes of one video.
+- Both need the same size and number of frames. If the workflow crops or cuts, save the clip from
+  before the encoding too, with `codec=ffv1`, and compare with that.
+- Bits and ways to store colours can differ. What a file does not say about its colours is taken
+  from the original, or else for the usual.
+- HDR has XPSNR only, and an original in RGB only the first two.
+- Frames are compared by their number. FFmpeg's `xpsnr` goes by their time, and so compares each
+  with its neighbour if one file starts a frame later.
+
 ## What files cannot say yet
 
-These still need Rust: formulas for samples, measuring quality, and a few settings that hold lists or
+These still need Rust: formulas for samples, and a few settings that hold lists or
 settings of their own, such as the curves of `hdr_to_sdr`.
 
 ## For developers

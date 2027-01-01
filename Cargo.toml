@@ -46,6 +46,7 @@ revontulet-grain = { path = "plugins/grain" }
 revontulet-motion = { path = "plugins/motion" }
 revontulet-networks = { path = "plugins/networks" }
 revontulet-nl-means = { path = "plugins/nl-means" }
+revontulet-quality = { path = "plugins/quality" }
 revontulet-scripts = { path = "crates/revontulet-scripts" }
 revontulet-sharpen = { path = "plugins/sharpen" }
 revontulet-smooth = { path = "plugins/smooth" }

@@ -958,6 +958,7 @@ dependencies = [
  "revontulet-motion",
  "revontulet-networks",
  "revontulet-nl-means",
+ "revontulet-quality",
  "revontulet-scripts",
  "revontulet-sharpen",
  "revontulet-smooth",

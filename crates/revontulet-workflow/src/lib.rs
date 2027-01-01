@@ -14,8 +14,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod assumed_colour;
 mod child;
+mod compare;
 mod files;
+mod gathered;
 mod given;
 mod graph;
 mod preview;
@@ -32,6 +35,9 @@ mod stream_words;
 mod whole_file;
 mod workflow;
 
+pub use compare::Comparison;
+pub use compare::Score;
+pub use compare::compare;
 pub use files::ENDING;
 pub use files::Files;
 pub use graph::FARTHEST;

@@ -1157,6 +1157,9 @@ one in each plane:
 | `ssim` | the paper by Wang and others, 2004 | 1 | - | less |
 | `gmsd` | the paper by Xue and others, 2014 | 0 | - | more |
 
+Read the numbers of U and V from the frames' planes. The filter `plane` makes a picture of them,
+for which it adds 128/255.
+
 `butteraugli` can also give the largest difference of a frame, or all of them as a picture.
 
 The first two want RGB in floats and linear light, which `convert` makes. `xpsnr` wants YUV or grey

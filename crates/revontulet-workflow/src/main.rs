@@ -7,12 +7,14 @@ use std::ffi::OsString;
 use std::io;
 use std::io::IsTerminal;
 use std::io::Write;
+use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 use std::time::Instant;
 
+use revontulet_workflow::Comparison;
 use revontulet_workflow::Files;
 use revontulet_workflow::Input;
 use revontulet_workflow::Progress;
@@ -21,6 +23,9 @@ use revontulet_workflow::Workflow;
 const USAGE: &str = "\
 revontulet run FILE     does what a workflow file says
 revontulet check FILE   looks for mistakes in it
+revontulet compare NEW ORIGINAL [every=10]
+                        measures how much a video differs from its original, here in
+                        each tenth frame
 revontulet steps        lists all steps
 revontulet help STEP    explains a step and its settings";
 
@@ -35,6 +40,10 @@ fn main() -> ExitCode {
     let result = match words.as_slice() {
         ["run", file] => run(file),
         ["check", file] => check(file),
+        ["compare", new, original] => compare(new, original, NonZeroUsize::MIN),
+        ["compare", new, original, every] => {
+            every_of(every).and_then(|every| compare(new, original, every))
+        }
         ["steps"] => print(&list_steps()),
         ["help", step] => explain(step).and_then(|text| print(&text)),
         [] | ["help" | "--help" | "-h"] => print(USAGE),
@@ -81,6 +90,50 @@ fn run(file: &str) -> Result<(), String> {
         ControlFlow::Continue(())
     })
     .map_err(|problem| format!("{file}, {problem}"))
+}
+
+fn every_of(word: &str) -> Result<NonZeroUsize, String> {
+    word.strip_prefix("every=")
+        .and_then(|number| number.parse().ok())
+        .ok_or_else(|| format!("`{word}` should be like `every=10`, to measure each tenth frame"))
+}
+
+fn compare(new: &str, original: &str, every: NonZeroUsize) -> Result<(), String> {
+    let mut shown = Shown::new();
+    let compared = revontulet_workflow::compare(
+        Path::new(new),
+        Path::new(original),
+        &Files::all(),
+        every,
+        |progress| {
+            shown.tell(&progress);
+            ControlFlow::Continue(())
+        },
+    )?;
+    print(&table(&compared))
+}
+
+fn table(compared: &Comparison) -> String {
+    let mut text = format!(
+        "{:12} {:>9} {:>9} {:>9}  {}\n",
+        "", "mean", "worst 5%", "worst", "in frame"
+    );
+    for score in &compared.scores {
+        text.push_str(&format!(
+            "{:12} {:9.3} {:9.3} {:9.3}  {}\n",
+            score.name, score.mean, score.worst_twentieth, score.worst, score.worst_frame
+        ));
+    }
+    text.push('\n');
+    for score in &compared.scores {
+        if !score.about.is_empty() {
+            text.push_str(&format!("{}\n", wrapped(score.about, 0)));
+        }
+    }
+    for reason in &compared.left_out {
+        text.push_str(&format!("{}\n", wrapped(reason, 0)));
+    }
+    text.trim_end().to_owned()
 }
 
 /// Shows progress: on one line in a terminal, and now and then a line elsewhere.
