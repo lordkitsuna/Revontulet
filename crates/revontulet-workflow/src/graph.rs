@@ -83,8 +83,8 @@ impl Graph {
         let mut places = Vec::new();
         for step in &workflow.steps {
             let wrong = |text: String| Problem::new(step.line, text);
-            let settings = settings_of(&step.name)
-                .ok_or_else(|| wrong(format!("there is no step `{}`", step.name)))?;
+            let settings =
+                settings_of(&step.name).ok_or_else(|| wrong(steps::no_step(&step.name)))?;
             let given = with_names(step, &settings).map_err(wrong)?;
             for comment in &step.comments {
                 match read_places(comment) {

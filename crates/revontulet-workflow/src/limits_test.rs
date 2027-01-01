@@ -175,6 +175,7 @@ impl Tried {
                 (vec![least + 0.001, most], vec![least, above(setting, most)])
             }
             Some(Limits::AtLeast(least)) => (vec![least, 1e9], vec![below(setting, least)]),
+            Some(Limits::AtMost(most)) => (vec![most, -1e9], vec![above(setting, most)]),
             Some(Limits::MoreThan(least)) => (vec![least + 0.001, 1e9], vec![least]),
             Some(Limits::OneOf(numbers)) => {
                 let between = numbers.windows(2).map(|pair| (pair[0] + pair[1]) / 2.0);

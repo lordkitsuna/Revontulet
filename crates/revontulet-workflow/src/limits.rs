@@ -12,6 +12,8 @@ pub enum Limits {
     Above(f64, f64),
     /// This or more.
     AtLeast(f64),
+    /// This or less.
+    AtMost(f64),
     /// More than this.
     MoreThan(f64),
     /// Only these.
@@ -30,6 +32,7 @@ impl Limits {
             Self::Between(least, most) => format!(" from {least} to {most}"),
             Self::Above(least, most) => format!(" above {least} and up to {most}"),
             Self::AtLeast(least) => format!(", {least} or more"),
+            Self::AtMost(most) => format!(", {most} or less"),
             Self::MoreThan(least) => format!(" above {least}"),
             Self::OneOf(numbers) => {
                 let mut numbers: Vec<String> = numbers.iter().map(f64::to_string).collect();

@@ -10,6 +10,7 @@ use revontulet::ClipInfo;
 
 use crate::files::Files;
 use crate::given::Given;
+use crate::plugins;
 use crate::problem::Problem;
 use crate::save::Opened;
 use crate::save::Saving;
@@ -167,10 +168,7 @@ fn plan(
 fn check_names(workflow: &Workflow) -> Result<(), Problem> {
     for step in &workflow.steps {
         if !steps::steps().any(|known| known.name == step.name) {
-            let suggestion =
-                similar::suggestion(&step.name, steps::steps().map(|known| known.name));
-            let text = format!("there is no step `{}`{suggestion}", step.name);
-            return Err(Problem::new(step.line, text));
+            return Err(Problem::new(step.line, steps::no_step(&step.name)));
         }
     }
     Ok(())
@@ -221,9 +219,18 @@ impl<'run> Planner<'run> {
                 }
                 self.current = Some(current);
             }
+            Apply::Plugin(place) => {
+                let added = plugins::added(place);
+                let mut current = self.current()?;
+                current.clip = added.apply(current.clip, &mut given)?;
+                if added.moves_frames() {
+                    current.moved_by = Some(known.name.to_owned());
+                }
+                self.current = Some(current);
+            }
             Apply::Special => self.special(step, &mut given)?,
         }
-        self.network_count += given.read_files().len();
+        self.network_count += given.network_count();
         if self.network_count > MOST_NETWORKS {
             return Err(format!(
                 "there are more than {MOST_NETWORKS} steps with networks, and each needs much memory"
@@ -317,7 +324,8 @@ impl Current {
             return Some(match step.as_str() {
                 "trim" => "`trim` cut the clip",
                 "join" => "`join` put other clips after it",
-                _ => "`reverse` turned the clip around",
+                "reverse" => "`reverse` turned the clip around",
+                _ => "a step of a plugin moved its frames",
             });
         }
         match (self.file_length, seconds(self.clip.info())) {

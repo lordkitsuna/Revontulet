@@ -28,10 +28,13 @@ use revontulet_api::GpuPass;
 use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
 use revontulet_api::Inputs;
+use revontulet_api::Plugin;
+use revontulet_api::PluginStep;
 use revontulet_api::RenderContext;
 use revontulet_api::Requests;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
+use revontulet_api::StepSetting;
 
 const NAME: &str = "mix_with_next";
 
@@ -127,6 +130,16 @@ impl GpuFilter for Mix {
     }
 }
 
+/// The step for workflow files, `mix.mix_with_next`.
+pub fn plugin() -> Plugin {
+    let about = "How much of the next frame.";
+    let step = PluginStep::new(NAME, "Mixes each frame with the next one.", |clip, values| {
+        clip.mix_with_next(values.number("share")? as f32)
+    })
+    .setting(StepSetting::number("share", about, 0.0..=1.0).default_to(0.5));
+    Plugin::new("mix").step(step)
+}
+
 // Usually in `tests/`, under `#[test]`.
 fn both_ways_give_the_same() {
     use revontulet_api::FrameProperties;
@@ -143,6 +156,7 @@ fn both_ways_give_the_same() {
     assert_eq!(row[0], 1.25, "a quarter of the way from 1 to 2");
     revontulet_testkit::check_gpu(&mixed, 1e-6);
     assert!(clip.mix_with_next(1.5).is_err(), "a share above 1");
+    plugin().check().expect("the step is described well");
 }
 
 // Only so that this page can be run.
@@ -150,6 +164,54 @@ fn main() {
     both_ways_give_the_same();
 }
 ```
+
+## Steps in workflow files
+
+`plugin()` above is what lets people use the filter without programming. It says how
+files name the step, what each setting is for, what it takes, and its default. From that
+come the help, the form on the page in the browser, and the messages about mistakes:
+
+```text
+open film.mkv
+convert bits=float
+mix.mix_with_next share=0.25
+convert bits=10 range=limited
+save out.mkv
+```
+
+Plugins are compiled into the program that runs the files. So whoever wants to use some
+makes a small program of their own, once, and it does all that `revontulet` does:
+
+```sh
+cargo new my-revontulet
+cd my-revontulet
+cargo add --git https://github.com/lordkitsuna/Revontulet revontulet-workflow
+cargo add --git https://github.com/somebody/mix
+```
+
+```rust,ignore
+// src/main.rs
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    revontulet_workflow::run_program(&[mix::plugin()])
+}
+```
+
+`cargo install --path .` then installs it, and `my-revontulet steps` lists the new step
+too. `revontulet_web::run_program` is the same for the page in the browser.
+
+- A step is named after its plugin, so names never clash with others.
+- A setting is needed unless it has `default_to` or is `optional`. Files can give those that
+  are needed without their names.
+- The limits are checked before the step is called. What they cannot say, such as
+  that a number has to be odd, is an error of the filter, as above.
+- `StepSetting::clip` takes a second clip, and `StepSetting::file` a file. Open that file
+  only: the page in the browser lets people use some folders and no others.
+- `moves_frames` is for a step that puts frames in another order.
+- Renaming a step or a setting breaks the files of others.
+- The plugin and the program need the same `revontulet-api`. If Cargo says that two
+  versions of it are in use, `cargo update` or a newer version of the plugin helps.
 
 ## What a filter has to keep to
 

@@ -11,12 +11,16 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process;
+use std::sync::Once;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
 use revontulet_web::Options;
 use revontulet_web::Password;
+use revontulet_workflow::Plugin;
+use revontulet_workflow::PluginStep;
+use revontulet_workflow::StepSetting;
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 
@@ -35,8 +39,21 @@ struct Answer {
     body: String,
 }
 
+/// One for all tests here, as a program adds its plugins once.
+fn add_plugin() {
+    static ADDED: Once = Once::new();
+    ADDED.call_once(|| {
+        let about = "How much of it.";
+        let step = PluginStep::new("do_nothing", "It does nothing.", |clip, _| Ok(clip))
+            .setting(StepSetting::number("share", about, 0.0..=1.0).default_to(0.5));
+        let plugin = Plugin::new("mine").step(step);
+        revontulet_workflow::add_plugins(&[plugin]).expect("it is right");
+    });
+}
+
 impl Server {
     fn start(test: &str, password: Option<&str>) -> Self {
+        add_plugin();
         let name = format!("revontulet-web-{test}-{}", process::id());
         let folder = std::env::temp_dir().join(name);
         fs::create_dir_all(&folder).expect("a temporary folder");
@@ -457,4 +474,19 @@ fn leading_empty_lines_stay() {
         drawn.body
     );
     assert!(drawn.body.contains("data-line=\"3\""), "{}", drawn.body);
+}
+
+#[test]
+fn steps_of_plugins_are_on_the_page() {
+    let server = Server::start("plugins", None);
+    let page = server.get("/").body;
+    assert!(page.contains("plugin mine"), "its group");
+    assert!(page.contains("data-step=\"mine.do_nothing\""), "its step");
+    let text = "open h264_bframes.mkv\nmine.do_nothing share=0.25\n";
+    let drawn = server.post("/edit", &[("text", text), ("selected", "2")]);
+    assert_eq!(drawn.status, 200, "{}", drawn.body);
+    assert!(drawn.body.contains("0.25"), "its setting: {}", drawn.body);
+    assert!(drawn.body.contains("from 0 to 1"), "its limits");
+    let picture = server.post("/picture", &[("text", text), ("line", "2"), ("frame", "0")]);
+    assert_eq!(picture.status, 200, "{}", picture.body);
 }

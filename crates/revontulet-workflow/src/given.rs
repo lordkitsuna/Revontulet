@@ -24,6 +24,7 @@ pub(crate) struct Given<'line> {
     files: &'line Files,
     /// Files that were read for settings.
     read: Vec<PathBuf>,
+    network_count: usize,
 }
 
 impl<'line> Given<'line> {
@@ -40,6 +41,7 @@ impl<'line> Given<'line> {
             folder,
             files,
             read: Vec::new(),
+            network_count: 0,
         }
     }
 
@@ -70,7 +72,20 @@ impl<'line> Given<'line> {
         let file = self.folder.join(self.need::<PathBuf>(name)?);
         let weights = self.files.weights(&file)?;
         self.read.push(file);
+        self.network_count += 1;
         Ok(weights)
+    }
+
+    /// How many networks were read.
+    pub(crate) fn network_count(&self) -> usize {
+        self.network_count
+    }
+
+    /// The true place of a file that a plugin is going to read.
+    pub(crate) fn file(&mut self, file: &Path) -> Result<PathBuf, String> {
+        let file = self.files.existing(&self.folder.join(file))?;
+        self.read.push(file.clone());
+        Ok(file)
     }
 
     /// The files that were read for settings.
@@ -86,11 +101,19 @@ impl<'line> Given<'line> {
 
     /// A setting that may be left out.
     pub(crate) fn set<T: Setting>(&mut self, name: &str, value: &mut T) -> Result<(), String> {
-        if let Some(argument) = self.take(name)? {
-            self.taken.push(name.to_owned());
-            *value = self.read(name, argument)?;
+        if let Some(found) = self.find(name)? {
+            *value = found;
         }
         Ok(())
+    }
+
+    /// The same without a default.
+    pub(crate) fn find<T: Setting>(&mut self, name: &str) -> Result<Option<T>, String> {
+        let Some(argument) = self.take(name)? else {
+            return Ok(None);
+        };
+        self.taken.push(name.to_owned());
+        self.read(name, argument).map(Some)
     }
 
     fn take(&mut self, name: &str) -> Result<Option<&'line Argument>, String> {

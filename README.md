@@ -97,7 +97,7 @@ After `trim`, the sound needs the same cut.
 
 Filters of a plugin work the same way: add the crate, and import its trait, such as
 `revontulet_grain::GrainExt`. `docs/filters.md` lists them all, and
-`docs/writing-a-plugin.md` shows how to write one.
+`docs/writing-a-plugin.md` shows how to write one, and how workflow files get its steps.
 
 ## Development
 

@@ -1,12 +1,24 @@
 //! `steps`: every kind of step.
 
+use crate::plugins;
+use crate::similar;
 use crate::step_info::StepInfo;
 use crate::steps::by_hand;
 use crate::steps::generated;
 
-/// All steps that files can have, with those first that open and save.
+/// All steps that files can have, with those first that open and save, and those of plugins last.
 pub fn steps() -> impl Iterator<Item = &'static StepInfo> + Clone {
-    by_hand::STEPS.iter().chain(generated::STEPS)
+    by_hand::STEPS
+        .iter()
+        .chain(generated::STEPS)
+        .chain(plugins::steps())
+}
+
+/// What to say about a name that no step has.
+pub(crate) fn no_step(name: &str) -> String {
+    let hint = plugins::missing_plugin(name)
+        .unwrap_or_else(|| similar::suggestion(name, steps().map(|known| known.name)));
+    format!("there is no step `{name}`{hint}")
 }
 
 #[cfg(test)]

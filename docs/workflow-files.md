@@ -41,6 +41,12 @@ part of its name: `REVONTULET_GPU=arc revontulet run dvd.workflow`.
 - Names of files count from the folder that the workflow file is in.
 - Several values have commas between them: `remove_grain 2,0`. A range is `0.2..0.5`.
 
+## Steps of plugins
+
+A step of a plugin has the plugin's name before its own, such as `mix.mix_with_next`. The program
+has to be built with the plugin, which takes a few lines:
+`docs/writing-a-plugin.md` shows them. `revontulet steps` lists such steps last.
+
 ## Several clips
 
 `as` gives the clip above a name. `use` goes back to it (`use none` starts without a clip), and settings that take a clip take that

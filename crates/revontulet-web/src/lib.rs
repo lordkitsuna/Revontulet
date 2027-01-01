@@ -14,12 +14,15 @@ mod jobs;
 mod pages;
 mod password;
 mod places;
+mod program;
 mod server;
 mod sessions;
 mod state;
 mod work;
 
 pub use password::Password;
+pub use program::run_program;
+pub use revontulet_workflow::Plugin;
 pub use server::Options;
 pub use server::serve;
 pub use server::serve_on;

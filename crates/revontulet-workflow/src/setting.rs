@@ -95,7 +95,7 @@ macro_rules! numbers {
 }
 
 numbers!(Input::Number, f32, f64);
-numbers!(Input::WholeNumber, u8, u16, u32, usize, i8, isize);
+numbers!(Input::WholeNumber, u8, u16, u32, usize, i8, i64, isize);
 
 impl Setting for bool {
     fn input() -> Input {
