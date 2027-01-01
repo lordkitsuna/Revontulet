@@ -31,8 +31,7 @@ use crate::hdr::gamut::Matrix;
 use crate::hdr::gamut::Primaries;
 use crate::hdr::light;
 
-/// The curve of screens for ordinary video (ITU-R BT.1886).
-const GAMMA: f32 = 2.4;
+const GAMMA: f32 = light::GAMMA as f32;
 
 struct Mapped {
     output: ClipInfo,
@@ -194,7 +193,7 @@ impl Table<'_> {
 }
 
 impl Mapped {
-    fn colour(&self, light: [f32; 3], curve: &Curve, table: &Table<'_>) -> [f32; 3] {
+    fn colour(&self, light: [f32; 3], curve: &Curve<'_>, table: &Table<'_>) -> [f32; 3] {
         let cones = gamut::apply(&self.to_cones, light.map(f64::from));
         let ipt = gamut::apply(&gamut::TO_IPT, cones.map(light::to_pq));
         let [before, p, t] = ipt.map(|value| value as f32);
@@ -231,11 +230,8 @@ impl Filter for Mapped {
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         let input = inputs.get(0, n)?;
         let hdr_curve = HdrCurve::of(input.properties())?;
-        let mut numbers = [0.0; curve::NUMBERS];
         let mut rows = inputs.get(1, n.min(self.curves - 1))?.rows::<f32>(0)?;
-        let row = rows.nth(hdr_curve.row()).expect("there are two rows");
-        numbers.copy_from_slice(row);
-        let curve = Curve::from_numbers(numbers);
+        let curve = Curve(rows.nth(hdr_curve.row()).expect("there are two rows"));
         let entries = inputs.get(2, 0)?;
         let plane = |plane| Ok(entries.rows::<f32>(plane)?.collect());
         let table = Table {

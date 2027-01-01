@@ -8,6 +8,9 @@ pub(crate) const WHITE: f64 = 203.0 / 10_000.0;
 /// Black of ordinary video on a screen with a contrast of 1000 to 1.
 pub(crate) const BLACK: f64 = WHITE / 1000.0;
 
+/// The curve of screens for ordinary video (ITU-R BT.1886).
+pub(crate) const GAMMA: f64 = 2.4;
+
 /// How much red, green and blue of BT.2020 add to the brightness.
 pub(crate) const WEIGHTS: [f32; 3] = [0.2627, 0.678, 0.0593];
 

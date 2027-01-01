@@ -1,6 +1,6 @@
 //! The curve that fits the brightness of a scene into that of ordinary video.
 //!
-//! This is worked out on the CPU: it is a few numbers for each frame.
+//! This is worked out on the CPU: it is a short table for each frame.
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
@@ -17,9 +17,15 @@ use revontulet_api::SampleFormat;
 use crate::hdr::filter::HdrCurve;
 use crate::hdr::filter::NAME;
 use crate::hdr::light;
+use crate::hdr::tone::Ends;
+use crate::hdr::tone::HdrToneCurve;
+use crate::hdr::tone::Task;
 
-/// How many numbers a curve has.
-pub(crate) const NUMBERS: usize = 8;
+/// How many entries a curve has, from black to the peak. They are closer near black, where some
+/// curves are steep: an entry is for the square of its part of the way in PQ.
+const ENTRIES: usize = 512;
+/// The numbers after them: black, and 1 divided by the range from there to the peak in PQ.
+pub(crate) const NUMBERS: usize = ENTRIES + 2;
 
 // The middle of the curve goes with the mean brightness, but keeps so far from both ends.
 const LEAST_MIDDLE: f64 = 0.1;
@@ -41,19 +47,8 @@ struct Scene {
     mean: Option<f64>,
 }
 
-/// Two curves that meet with the same slope at `middle`. All numbers are in PQ.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Curve {
-    pub middle: f32,
-    pub middle_after: f32,
-    pub slope: f32,
-    /// How much the part below bends.
-    pub below: f32,
-    /// The same for the part above, for its cube and its square.
-    pub above: [f32; 2],
-    pub peak: f32,
-    pub peak_after: f32,
-}
+/// A curve as the filter reads it.
+pub(crate) struct Curve<'frame>(pub(crate) &'frame [f32]);
 
 fn mix(from: f64, to: f64, part: f64) -> f64 {
     from + (to - from) * part
@@ -64,108 +59,75 @@ fn smooth_step(from: f64, to: f64, x: f64) -> f64 {
     part * part * (3.0 - 2.0 * part)
 }
 
-impl Curve {
-    fn new(scene: Scene, hdr: HdrCurve, contrast: f64) -> Self {
-        let black_after = light::to_pq(light::BLACK);
-        let black = match hdr {
-            HdrCurve::Pq => light::to_pq(0.0),
-            // It is as dark as the screen can be.
-            HdrCurve::Hlg => black_after,
-        };
-        let white = light::to_pq(light::WHITE);
-        // Even the darkest scene is made for a screen of 100 candela per square metre.
-        let peak = scene.peak.clamp(light::to_pq(0.01), 1.0);
-        let peak_after = white.min(peak);
+/// What a curve has to do for a scene.
+fn task(scene: Scene, hdr: HdrCurve) -> Task {
+    let black_after = light::to_pq(light::BLACK);
+    let black = match hdr {
+        HdrCurve::Pq => light::to_pq(0.0),
+        // It is as dark as the screen can be.
+        HdrCurve::Hlg => black_after,
+    };
+    let white = light::to_pq(light::WHITE);
+    // Even the darkest scene is made for a screen of 100 candela per square metre.
+    let peak = scene.peak.clamp(light::to_pq(0.01), 1.0);
+    let peak_after = white.min(peak);
 
-        let usual = mix(black, peak, USUAL_MIDDLE);
-        let middle = scene.mean.unwrap_or(usual).clamp(
-            mix(black, peak, LEAST_MIDDLE),
-            mix(black, peak, MOST_MIDDLE),
-        );
-        let part = (middle - black) / (peak - black);
-        let moved = mix(black_after, peak_after, part);
-        let near_ends = 1.0
-            - smooth_step(MOST_MIDDLE, USUAL_MIDDLE, part)
-                * smooth_step(LEAST_MIDDLE, USUAL_MIDDLE, part);
-        let middle_after = mix(middle, moved, mix(ADAPTATION, 1.0, near_ends)).clamp(
-            mix(black_after, peak_after, LEAST_MIDDLE),
-            mix(black_after, peak_after, MOST_MIDDLE),
-        );
-
-        // Closer to 1 the less there is to squeeze.
-        let squeezed = (1.5 * (peak / peak_after - 1.0)).clamp(0.2, 1.2);
-        let slope = (middle_after - black_after) / (middle - black);
-        let slope = slope.powf((1.0 - contrast) * squeezed);
-
-        // Below, a parabola through black. Above, a cubic curve that is straight at the peak.
-        let (from, to) = (black - middle, black_after - middle_after);
-        let below = (to - slope * from) / (from * from);
-        let (from, to) = (peak - middle, peak_after - middle_after);
-        let over = (slope * from - to) / (2.0 * from * from);
-        Self {
-            middle: middle as f32,
-            middle_after: middle_after as f32,
-            slope: slope as f32,
-            below: below as f32,
-            above: [(over / from) as f32, (-3.0 * over) as f32],
-            peak: peak as f32,
-            peak_after: peak_after as f32,
-        }
-    }
-
-    fn numbers(&self) -> [f32; NUMBERS] {
-        [
-            self.middle,
-            self.middle_after,
-            self.slope,
-            self.below,
-            self.above[0],
-            self.above[1],
-            self.peak,
-            self.peak_after,
-        ]
-    }
-
-    pub(crate) fn from_numbers(numbers: [f32; NUMBERS]) -> Self {
-        let [
-            middle,
-            middle_after,
-            slope,
-            below,
-            cube,
-            square,
-            peak,
-            peak_after,
-        ] = numbers;
-        Self {
-            middle,
-            middle_after,
-            slope,
-            below,
-            above: [cube, square],
-            peak,
-            peak_after,
-        }
-    }
-
-    /// Where a brightness goes. The shader does the same.
-    pub(crate) fn at(&self, brightness: f32) -> f32 {
-        let x = brightness.min(self.peak) - self.middle;
-        let y = if x > 0.0 {
-            ((self.above[0] * x + self.above[1]) * x + self.slope) * x
-        } else {
-            (self.below * x + self.slope) * x
-        };
-        let black_after = light::to_pq(light::BLACK) as f32;
-        (y + self.middle_after)
-            .max(black_after)
-            .min(self.peak_after)
+    let usual = mix(black, peak, USUAL_MIDDLE);
+    let middle = scene.mean.unwrap_or(usual).clamp(
+        mix(black, peak, LEAST_MIDDLE),
+        mix(black, peak, MOST_MIDDLE),
+    );
+    let part = (middle - black) / (peak - black);
+    let moved = mix(black_after, peak_after, part);
+    let near_ends = 1.0
+        - smooth_step(MOST_MIDDLE, USUAL_MIDDLE, part)
+            * smooth_step(LEAST_MIDDLE, USUAL_MIDDLE, part);
+    let middle_after = mix(middle, moved, mix(ADAPTATION, 1.0, near_ends)).clamp(
+        mix(black_after, peak_after, LEAST_MIDDLE),
+        mix(black_after, peak_after, MOST_MIDDLE),
+    );
+    Task {
+        before: Ends { black, peak },
+        after: Ends {
+            black: black_after,
+            peak: peak_after,
+        },
+        middle,
+        middle_after,
     }
 }
 
-/// The curves for a scene in PQ and in HLG, which are the rows of a frame.
-fn both(scene: Scene, contrast: f64) -> [[f32; NUMBERS]; 2] {
-    [HdrCurve::Pq, HdrCurve::Hlg].map(|hdr| Curve::new(scene, hdr, contrast).numbers())
+impl Curve<'_> {
+    /// Where a brightness goes. The shader does the same.
+    pub(crate) fn at(&self, brightness: f32) -> f32 {
+        let part = ((brightness - self.0[ENTRIES]) * self.0[ENTRIES + 1]).clamp(0.0, 1.0);
+        let place = part.sqrt() * (ENTRIES - 1) as f32;
+        let low = (place as usize).min(ENTRIES - 2);
+        let near = place - low as f32;
+        self.0[low] * (1.0 - near) + self.0[low + 1] * near
+    }
+}
+
+/// The numbers of a curve for a scene in PQ and in HLG, which are the rows of a frame.
+fn both(scene: Scene, curve: HdrToneCurve) -> [Vec<f32>; 2] {
+    [HdrCurve::Pq, HdrCurve::Hlg].map(|hdr| {
+        let task = task(scene, hdr);
+        let shape = task.shape(curve);
+        let Ends { black, peak } = task.before;
+        let peak = match curve {
+            // It needs no peak, and a scene may have brighter places than those before it.
+            HdrToneCurve::Clip => 1.0,
+            _ => peak,
+        };
+        let steps = (ENTRIES - 1) as f64;
+        let mut numbers = Vec::with_capacity(NUMBERS);
+        for entry in 0..ENTRIES {
+            let part = (entry as f64 / steps).powi(2);
+            numbers.push(shape(mix(black, peak, part)) as f32);
+        }
+        numbers.extend([black as f32, (1.0 / (peak - black)) as f32]);
+        numbers
+    })
 }
 
 /// WGSL with `curved(brightness)`, which reads the numbers from a source `curve`, in the row
@@ -175,13 +137,13 @@ pub(crate) fn text() -> String {
         "
 fn number(n: i32) -> f32 {{ return curve(vec2(n, i32(hdr_curve()))); }}
 fn curved(brightness: f32) -> f32 {{
-    let x = min(brightness, number(6)) - number(0);
-    var y = (number(3) * x + number(2)) * x;
-    if x > 0.0 {{ y = ((number(4) * x + number(5)) * x + number(2)) * x; }}
-    return min(max(y + number(1), {:?}), number(7));
+    let part = clamp((brightness - number({ENTRIES})) * number({ENTRIES} + 1), 0.0, 1.0);
+    let place = sqrt(part) * {:?};
+    let low = min(i32(place), {ENTRIES} - 2);
+    return mix(number(low), number(low + 1), place - f32(low));
 }}
 ",
-        light::to_pq(light::BLACK) as f32
+        (ENTRIES - 1) as f32
     )
 }
 
@@ -211,13 +173,13 @@ fn settled(own: [f32; 2], before: impl Iterator<Item = [f32; 2]>, frames_before:
 enum Known {
     /// From the clip of measured frames.
     Before(usize),
-    Always([[f32; NUMBERS]; 2]),
+    Always([Vec<f32>; 2]),
 }
 
 struct Curves {
     output: ClipInfo,
     known: Known,
-    contrast: f64,
+    curve: HdrToneCurve,
 }
 
 fn output(frame_count: usize) -> Result<ClipInfo> {
@@ -226,26 +188,29 @@ fn output(frame_count: usize) -> Result<ClipInfo> {
 }
 
 /// The curves for measured frames.
-pub(crate) fn measured(brightness: Clip, frames_before: usize, contrast: f32) -> Result<Clip> {
+pub(crate) fn measured(
+    brightness: Clip,
+    frames_before: usize,
+    curve: HdrToneCurve,
+) -> Result<Clip> {
     let filter = Curves {
         output: output(brightness.info().frame_count)?,
         known: Known::Before(frames_before),
-        contrast: f64::from(contrast),
+        curve,
     };
     Ok(Clip::from_filter(vec![brightness], filter))
 }
 
 /// One frame with the curves for a peak in candela per square metre.
-pub(crate) fn fixed(peak: f32, contrast: f32) -> Result<Clip> {
+pub(crate) fn fixed(peak: f32, curve: HdrToneCurve) -> Result<Clip> {
     let scene = Scene {
         peak: light::to_pq(f64::from(peak) / 10_000.0),
         mean: None,
     };
-    let contrast = f64::from(contrast);
     let filter = Curves {
         output: output(1)?,
-        known: Known::Always(both(scene, contrast)),
-        contrast,
+        known: Known::Always(both(scene, curve)),
+        curve,
     };
     Ok(Clip::from_filter(Vec::new(), filter))
 }
@@ -276,20 +241,22 @@ impl Filter for Curves {
     }
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
-        let numbers = match self.known {
+        let made;
+        let numbers = match &self.known {
             Known::Always(numbers) => numbers,
-            Known::Before(frames) => {
+            &Known::Before(frames) => {
                 let own = read(inputs.get(0, n)?)?;
                 let mut before = Vec::with_capacity(frames);
                 for frame in (n.saturating_sub(frames)..n).rev() {
                     before.push(read(inputs.get(0, frame)?)?);
                 }
                 let scene = settled(own, before.into_iter(), frames);
-                both(scene, self.contrast)
+                made = both(scene, self.curve);
+                &made
             }
         };
         let mut output = context.new_frame();
-        for (row, numbers) in output.rows_mut::<f32>(0)?.zip(&numbers) {
+        for (row, numbers) in output.rows_mut::<f32>(0)?.zip(numbers) {
             row.copy_from_slice(numbers);
         }
         Ok(output.finish())
@@ -308,9 +275,9 @@ mod tests {
             peak: light::to_pq(0.006),
             mean: Some(0.2),
         };
-        let curve = Curve::new(scene, HdrCurve::Pq, 0.5);
-        assert!((curve.peak - 0.508_078).abs() < 1e-5, "{curve:?}");
-        assert!((curve.peak_after - 0.508_078).abs() < 1e-5, "{curve:?}");
+        let task = task(scene, HdrCurve::Pq);
+        assert!((task.before.peak - 0.508_078).abs() < 1e-5, "{task:?}");
+        assert!((task.after.peak - 0.508_078).abs() < 1e-5, "{task:?}");
     }
 
     #[test]
@@ -324,5 +291,121 @@ mod tests {
         let expected = (0.4 + 0.42 * first + 0.4 * second) / (1.0 + first + second);
         let mean = mean.expect("it was measured");
         assert!((mean - expected).abs() < 1e-5, "{mean}, {expected}");
+    }
+
+    const CURVES: [HdrToneCurve; 18] = [
+        HdrToneCurve::spline(0.0),
+        HdrToneCurve::spline(0.5),
+        HdrToneCurve::spline(1.5),
+        HdrToneCurve::bt2390(0.5),
+        HdrToneCurve::bt2390(1.0),
+        HdrToneCurve::bt2390(2.0),
+        HdrToneCurve::Bt2446a,
+        HdrToneCurve::St2094_10,
+        HdrToneCurve::reinhard(0.01),
+        HdrToneCurve::reinhard(0.5),
+        HdrToneCurve::mobius(0.01),
+        HdrToneCurve::mobius(0.3),
+        HdrToneCurve::Hable,
+        HdrToneCurve::gamma(0.01),
+        HdrToneCurve::gamma(0.3),
+        HdrToneCurve::linear(0.5),
+        HdrToneCurve::linear(1.0),
+        HdrToneCurve::Clip,
+    ];
+
+    /// Scenes of 100, 203, 204, 1000 and 10000 candela per square metre, as dark and as bright as
+    /// they can be.
+    fn tasks() -> Vec<(Scene, HdrCurve, Task)> {
+        let mut tasks = Vec::new();
+        for peak in [0.01, light::WHITE, 0.0204, 0.1, 1.0] {
+            for mean in [None, Some(0.0), Some(0.3), Some(1.0)] {
+                for hdr in [HdrCurve::Pq, HdrCurve::Hlg] {
+                    let peak = light::to_pq(peak);
+                    let scene = Scene { peak, mean };
+                    tasks.push((scene, hdr, task(scene, hdr)));
+                }
+            }
+        }
+        tasks
+    }
+
+    #[test]
+    fn curves_go_from_black_to_white_and_never_fall() {
+        for (scene, _, task) in tasks() {
+            for curve in CURVES {
+                let shape = task.shape(curve);
+                let Ends { black, peak } = task.before;
+                let first = shape(black);
+                let mut last = first;
+                for step in 1..=200 {
+                    let next = shape(mix(black, peak, f64::from(step) / 200.0));
+                    // False for what is not a number, too.
+                    let is_rising = next >= last - 1e-9;
+                    assert!(is_rising, "{curve:?}, {scene:?}, {step}: {last}, {next}");
+                    last = next;
+                }
+                // These two do not fit everything in.
+                let is_cut = matches!(curve, HdrToneCurve::Clip);
+                let is_dark = curve == HdrToneCurve::linear(0.5);
+                let (black, peak) = (task.after.black, task.after.peak);
+                let is_black = is_cut || (first - black).abs() < 1e-3;
+                assert!(is_black, "{curve:?}, {scene:?}: {first}");
+                let is_white = is_cut || is_dark || (last - peak).abs() < 1e-3;
+                assert!(is_white, "{curve:?}, {scene:?}: {last}");
+            }
+        }
+    }
+
+    #[test]
+    fn tables_are_close_to_their_curves() {
+        for (scene, hdr, task) in tasks() {
+            for curve in CURVES {
+                let numbers = &both(scene, curve)[hdr.row()];
+                assert_eq!(numbers.len(), NUMBERS, "{curve:?}");
+                let (table, shape) = (Curve(numbers), task.shape(curve));
+                let Ends { black, peak } = task.before;
+                for step in 0..=1000 {
+                    // From below black to above the peak, where the ends repeat.
+                    let x = f64::from(step) / 800.0 - 0.1;
+                    let end = if curve == HdrToneCurve::Clip {
+                        1.0
+                    } else {
+                        peak
+                    };
+                    let expected = shape(x.clamp(black, end));
+                    let found = f64::from(table.at(x as f32));
+                    let message = format!("{curve:?}, {scene:?}, {hdr:?} at {x}");
+                    assert!(
+                        (found - expected).abs() < 0.001,
+                        "{message}: {found}, {expected}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The numbers come from the original's formulas, worked out with another program.
+    #[test]
+    fn curves_have_the_numbers_of_the_original() {
+        let spline = HdrToneCurve::spline(0.5);
+        let bt2390 = HdrToneCurve::bt2390(1.0);
+        for (peak, curve, expected) in [
+            (0.03, spline, [0.140_353, 0.263_369, 0.441_675, 0.523_278]),
+            (0.03, bt2390, [0.141_327, 0.260_654, 0.450_485, 0.549_347]),
+            (0.1, spline, [0.138_122, 0.248_415, 0.412_328, 0.475_271]),
+            (0.1, bt2390, [0.147_056, 0.266_469, 0.449_703, 0.521_753]),
+        ] {
+            let peak = light::to_pq(peak);
+            let shape = task(Scene { peak, mean: None }, HdrCurve::Pq).shape(curve);
+            for (x, expected) in [0.1, 0.25, 0.45, 0.55].into_iter().zip(expected) {
+                let found = shape(x);
+                let message = format!("{curve:?}, {peak} at {x}");
+                assert!(
+                    (found - expected).abs() < 2e-6,
+                    "{message}: {found}, {expected}"
+                );
+            }
+        }
     }
 }

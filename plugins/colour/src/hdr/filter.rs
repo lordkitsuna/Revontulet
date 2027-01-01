@@ -13,6 +13,7 @@ use crate::hdr::curve;
 use crate::hdr::gamut;
 use crate::hdr::mapped;
 use crate::hdr::measured;
+use crate::hdr::tone::HdrToneCurve;
 
 pub(super) const NAME: &str = "hdr_to_sdr";
 
@@ -70,9 +71,9 @@ pub struct HdrToSdrSettings {
     pub brightness: HdrBrightness,
     /// Which colours it uses. Those of digital cinema by default.
     pub gamut: HdrGamut,
-    /// The contrast of the middle, from 0 to 1.5. With more, the ends are squeezed more. 0.5 by
+    /// How the brightness is fitted into that of ordinary video. `Spline` with a contrast of 0.5 by
     /// default.
-    pub contrast: f32,
+    pub curve: HdrToneCurve,
 }
 
 impl Default for HdrToSdrSettings {
@@ -80,12 +81,12 @@ impl Default for HdrToSdrSettings {
         Self {
             brightness: HdrBrightness::measured(24),
             gamut: HdrGamut::DisplayP3,
-            contrast: 0.5,
+            curve: HdrToneCurve::spline(0.5),
         }
     }
 }
 
-fn invalid(argument: &'static str, reason: String) -> Error {
+pub(super) fn invalid(argument: &'static str, reason: String) -> Error {
     Error::InvalidArgument {
         filter: NAME,
         argument,
@@ -137,10 +138,7 @@ pub(crate) fn hdr_to_sdr(clip: Clip, settings: &HdrToSdrSettings) -> Result<Clip
         let reason = "it is not RGB in floats: convert it first".to_owned();
         return Err(invalid("clip", reason));
     }
-    if !(0.0..=1.5).contains(&settings.contrast) {
-        let reason = format!("it is {}, but must be from 0 to 1.5", settings.contrast);
-        return Err(invalid("contrast", reason));
-    }
+    settings.curve.check()?;
     let curves = match settings.brightness {
         HdrBrightness::Measured { frames_before } => {
             if frames_before > MAX_FRAMES {
@@ -148,14 +146,14 @@ pub(crate) fn hdr_to_sdr(clip: Clip, settings: &HdrToSdrSettings) -> Result<Clip
                 return Err(invalid("frames_before", reason));
             }
             let brightness = measured::measured(clip.clone())?;
-            curve::measured(brightness, frames_before, settings.contrast)?
+            curve::measured(brightness, frames_before, settings.curve)?
         }
         HdrBrightness::Fixed { peak } => {
             if !(100.0..=10_000.0).contains(&peak) {
                 let reason = format!("it is {peak}, but must be from 100 to 10000");
                 return Err(invalid("peak", reason));
             }
-            curve::fixed(peak, settings.contrast)?
+            curve::fixed(peak, settings.curve)?
         }
     };
     mapped::mapped(clip, curves, gamut::table(settings.gamut)?)

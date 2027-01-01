@@ -14,6 +14,7 @@ use revontulet_colour::ColourExt;
 use revontulet_colour::HdrBrightness;
 use revontulet_colour::HdrGamut;
 use revontulet_colour::HdrToSdrSettings;
+use revontulet_colour::HdrToneCurve;
 use revontulet_testkit::Position;
 
 const WIDTH: usize = 64;
@@ -30,6 +31,24 @@ const CASES: [(TransferFunction, HdrBrightness, f32); 4] = [
     (TransferFunction::Pq, HdrBrightness::fixed(10_000.0), 0.5),
     (TransferFunction::Pq, HdrBrightness::measured(0), 1.2),
     (TransferFunction::Hlg, HdrBrightness::fixed(1000.0), 0.5),
+];
+
+/// Two pictures for each of `CURVES`, in PQ and then in HLG.
+const CURVES_MADE: &[u8] = include_bytes!("data/hdr_curves.u8");
+
+const CURVES: [HdrToneCurve; 12] = [
+    HdrToneCurve::Clip,
+    HdrToneCurve::St2094_10,
+    HdrToneCurve::bt2390(1.0),
+    HdrToneCurve::bt2390(1.8),
+    HdrToneCurve::Bt2446a,
+    HdrToneCurve::reinhard(0.5),
+    HdrToneCurve::reinhard(0.7),
+    HdrToneCurve::mobius(0.3),
+    HdrToneCurve::Hable,
+    HdrToneCurve::gamma(0.3),
+    HdrToneCurve::linear(1.0),
+    HdrToneCurve::linear(1.5),
 ];
 
 fn stated(transfer: TransferFunction) -> FrameProperties {
@@ -74,30 +93,63 @@ fn steps(clip: &Clip, n: usize) -> Vec<f32> {
     samples
 }
 
+/// Compares the picture of `SOURCE` with one of the original, and that of the GPU with ours. In pure
+/// colours, the rounding of floats is much of what is left in the darkest plane, so the two differ by
+/// up to `tolerance`.
+fn check_picture(
+    name: &str,
+    transfer: TransferFunction,
+    settings: &HdrToSdrSettings,
+    expected: &[u8],
+    tolerance: f32,
+) {
+    let mut settings = settings.clone();
+    settings.gamut = HdrGamut::Bt2020;
+    let clip = painted([WIDTH, HEIGHT], 1, stated(transfer), source_sample);
+    let made = clip.hdr_to_sdr(&settings).expect("valid settings");
+    revontulet_testkit::check_gpu(&made, tolerance);
+    let made = steps(&made, 0);
+    let mut differences = Vec::with_capacity(COUNT);
+    for (made, expected) in made.iter().zip(expected) {
+        differences.push((made - f32::from(*expected)).abs());
+    }
+    differences.sort_by(f32::total_cmp);
+    let mean = differences.iter().sum::<f32>() / COUNT as f32;
+    let (most, highest) = (differences[COUNT * 99 / 100], differences[COUNT - 1]);
+    // Rounding the original to 8 bits alone makes the mean 0.25.
+    assert!(mean < 0.35, "{name}: {mean}");
+    assert!(most < 1.5, "{name}: {most}");
+    assert!(highest < 5.0, "{name}: {highest}");
+}
+
 #[test]
 fn pictures_are_those_of_the_original() {
     for (number, (transfer, brightness, contrast)) in CASES.into_iter().enumerate() {
         let mut settings = settings(brightness);
-        settings.contrast = contrast;
-        settings.gamut = HdrGamut::Bt2020;
-        let clip = painted([WIDTH, HEIGHT], 1, stated(transfer), source_sample);
-        let made = clip.hdr_to_sdr(&settings).expect("valid settings");
-        // In pure colours, the rounding of floats is much of what is left in the darkest plane.
-        revontulet_testkit::check_gpu(&made, 0.005);
-        let made = steps(&made, 0);
+        settings.curve = HdrToneCurve::spline(contrast);
         let expected = &MADE[number * COUNT..][..COUNT];
-        let mut differences = Vec::with_capacity(COUNT);
-        for (made, expected) in made.iter().zip(expected) {
-            differences.push((made - f32::from(*expected)).abs());
-        }
-        differences.sort_by(f32::total_cmp);
-        let mean = differences.iter().sum::<f32>() / COUNT as f32;
-        let (most, highest) = (differences[COUNT * 99 / 100], differences[COUNT - 1]);
-        // Rounding the original to 8 bits alone makes the mean 0.25.
-        assert!(mean < 0.35, "{number}: {mean}");
-        assert!(most < 1.5, "{number}: {most}");
-        assert!(highest < 5.0, "{number}: {highest}");
+        check_picture(&format!("{number}"), transfer, &settings, expected, 0.005);
     }
+}
+
+/// `part` is 0 for the pictures in PQ and 1 for those in HLG.
+fn check_curves(part: usize, transfer: TransferFunction, brightness: HdrBrightness) {
+    for (number, curve) in CURVES.into_iter().enumerate() {
+        let mut settings = settings(brightness);
+        settings.curve = curve;
+        let expected = &CURVES_MADE[(2 * number + part) * COUNT..][..COUNT];
+        check_picture(&format!("{curve:?}"), transfer, &settings, expected, 0.008);
+    }
+}
+
+#[test]
+fn other_curves_in_pq_are_those_of_the_original() {
+    check_curves(0, TransferFunction::Pq, HdrBrightness::measured(0));
+}
+
+#[test]
+fn other_curves_in_hlg_are_those_of_the_original() {
+    check_curves(1, TransferFunction::Hlg, HdrBrightness::fixed(1000.0));
 }
 
 #[test]
@@ -289,13 +341,21 @@ fn colours_of_cinema_stay_stronger() {
 #[test]
 fn wrong_settings_and_clips_are_refused() {
     let clip = || painted([8, 8], 1, stated(TransferFunction::Pq), |_| 0.4);
-    let mut contrast = HdrToSdrSettings::default();
-    contrast.contrast = 1.6;
+    let with_curve = |curve| {
+        let mut settings = HdrToSdrSettings::default();
+        settings.curve = curve;
+        settings
+    };
     for (name, settings) in [
         ("frames_before", settings(HdrBrightness::measured(121))),
         ("peak", settings(HdrBrightness::fixed(99.0))),
         ("peak", settings(HdrBrightness::fixed(f32::NAN))),
-        ("contrast", contrast),
+        ("contrast", with_curve(HdrToneCurve::spline(1.6))),
+        ("knee_offset", with_curve(HdrToneCurve::bt2390(0.4))),
+        ("contrast", with_curve(HdrToneCurve::reinhard(1.0))),
+        ("linear_until", with_curve(HdrToneCurve::mobius(0.0))),
+        ("linear_until", with_curve(HdrToneCurve::gamma(1.0))),
+        ("exposure", with_curve(HdrToneCurve::linear(f32::NAN))),
     ] {
         let error = clip().hdr_to_sdr(&settings).expect_err(name).to_string();
         assert!(error.contains(name), "{error}");
@@ -323,5 +383,19 @@ fn frames_that_are_not_hdr_are_refused() {
             assert!(error.contains(part), "{error}");
             revontulet_testkit::check_gpu_refuses(&made, 0, part);
         }
+    }
+}
+
+#[test]
+fn cutting_off_needs_no_peak() {
+    // PQ 0.58 is white. The scene gets brighter, and the frames before had lower peaks.
+    let clip = lamp(|_| 0.4, &[0.5, 0.5, 0.5, 0.58]);
+    for brightness in [HdrBrightness::measured(24), HdrBrightness::fixed(100.0)] {
+        let mut settings = settings(brightness);
+        settings.curve = HdrToneCurve::Clip;
+        let made = clip.clone().hdr_to_sdr(&settings).expect("valid settings");
+        let brightest = steps(&made, 3).into_iter().fold(0.0, f32::max);
+        assert!(brightest > 252.0, "{brightness:?}: {brightest}");
+        revontulet_testkit::check_gpu(&made, 0.002);
     }
 }
