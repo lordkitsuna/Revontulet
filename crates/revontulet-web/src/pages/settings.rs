@@ -4,6 +4,7 @@ use maud::Markup;
 use maud::html;
 use revontulet_workflow::Graph;
 use revontulet_workflow::Input;
+use revontulet_workflow::Limits;
 use revontulet_workflow::Node;
 use revontulet_workflow::SettingInfo;
 use revontulet_workflow::StepInfo;
@@ -42,7 +43,7 @@ pub(crate) fn settings(graph: &Graph, id: usize, node: &Node) -> Markup {
                         (control(setting, value_of(setting, node)))
                         small {
                             (words(setting.about))
-                            @if let Some(phrase) = phrase(&setting.input) { " It takes " (phrase) "." }
+                            @if needs_words(&setting.input) { " It takes " (words(&setting.takes())) "." }
                         }
                     }
                 }
@@ -105,12 +106,12 @@ fn value_of<'node>(setting: &SettingInfo, node: &'node Node) -> Option<&'node st
     value.or_else(is_on)
 }
 
-/// What to write, where it is neither a number nor a choice.
-fn phrase(input: &Input) -> Option<&'static str> {
+/// Whether the field alone does not show what can be written.
+fn needs_words(input: &Input) -> bool {
     match input {
-        Input::Phrase(phrase) => Some(phrase),
-        Input::OrNone(input) | Input::List(input) => phrase(input),
-        _ => None,
+        Input::Number | Input::WholeNumber | Input::Range | Input::Phrase(_) => true,
+        Input::OrNone(input) | Input::List(input) => needs_words(input),
+        _ => false,
     }
 }
 
@@ -154,9 +155,14 @@ fn control(setting: &SettingInfo, value: Option<&str>) -> Markup {
     } else {
         "any"
     };
+    let (least, most) = match setting.limits {
+        Some(Limits::Between(least, most)) if is_number => (Some(least), Some(most)),
+        Some(Limits::AtLeast(least)) if is_number => (Some(least), None),
+        _ => (None, None),
+    };
     html! {
         span.field {
-            input name=(name) type=(kind) step=[is_number.then_some(step)] required[is_needed]
+            input name=(name) type=(kind) step=[is_number.then_some(step)] min=[least] max=[most] required[is_needed]
                 value=(value.unwrap_or_default()) placeholder=(default);
             @if *input == Input::File {
                 button type="button" data-do="browse" { "Browse" }

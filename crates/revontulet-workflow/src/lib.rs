@@ -21,6 +21,10 @@ mod files;
 mod gathered;
 mod given;
 mod graph;
+mod limit_table;
+mod limits;
+#[cfg(test)]
+mod limits_test;
 mod preview;
 mod problem;
 mod run;
@@ -44,6 +48,7 @@ pub use graph::FARTHEST;
 pub use graph::Graph;
 pub use graph::Node;
 pub use graph::takes_clips;
+pub use limits::Limits;
 pub use preview::Preview;
 pub use preview::preview;
 pub use problem::Problem;

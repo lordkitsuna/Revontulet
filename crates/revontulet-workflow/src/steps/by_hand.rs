@@ -178,13 +178,8 @@ pub(super) const STEPS: &[StepInfo] = &[
         describe: |list| {
             let usual = OverlaySettings::default();
             list.needs::<Clip>("over", "The clip or picture to lay on this one.");
-            list.has(
-                "column",
-                "Where its left edge is. Below 0, its first columns are cut off. Even where U and V \
-                 have half the columns.",
-                &usual.column,
-            );
-            list.has("row", "Where its top edge is, in the same way.", &usual.row);
+            list.has("column", "Where its left edge is.", &usual.column);
+            list.has("row", "Where its top edge is.", &usual.row);
             list.has(
                 "mask",
                 "How much of it shows: all where this is white. It has the same size. By default \
@@ -521,7 +516,7 @@ impl Choose for DescaleKernel {
 
 impl Setting for Rational {
     fn input() -> Input {
-        Input::Text
+        Input::Phrase("a number or a fraction, such as 25 or 24000/1001")
     }
 
     fn read(text: &str, _clips: &Clips) -> Result<Self, String> {

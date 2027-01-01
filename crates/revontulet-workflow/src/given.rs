@@ -145,6 +145,7 @@ impl Description {
             name,
             about,
             input: T::input(),
+            limits: None,
             default: None,
         });
     }
@@ -154,6 +155,7 @@ impl Description {
             name,
             about,
             input: T::input(),
+            limits: None,
             default: Some(value.show()),
         });
     }

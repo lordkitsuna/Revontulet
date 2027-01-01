@@ -1,5 +1,7 @@
 //! What a setting is, for help and for interfaces.
 
+use crate::limits::Limits;
+
 /// A setting of a step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -10,6 +12,8 @@ pub struct SettingInfo {
     pub about: &'static str,
     /// What it takes.
     pub input: Input,
+    /// Which numbers it takes, if it takes any.
+    pub limits: Option<Limits>,
     /// What it is if it is left out. `None` if it cannot be.
     pub default: Option<String>,
 }
@@ -52,25 +56,49 @@ pub struct Choice {
     pub about: &'static str,
 }
 
+impl SettingInfo {
+    /// What to write, in a few words, with the limits of numbers.
+    #[must_use]
+    pub fn takes(&self) -> String {
+        let limits = self.limits.map(Limits::describe).unwrap_or_default();
+        self.input.describe_within(&limits)
+    }
+}
+
 impl Input {
     /// What to write, in a few words.
     #[must_use]
     pub fn describe(&self) -> String {
+        self.describe_within("")
+    }
+
+    /// The same with the limits behind the numbers.
+    fn describe_within(&self, limits: &str) -> String {
         match self {
-            Self::Number => "a number".to_owned(),
-            Self::WholeNumber => "a whole number".to_owned(),
+            Self::Number => format!("a number{limits}"),
+            Self::WholeNumber => format!("a whole number{limits}"),
             Self::YesNo => "yes or no".to_owned(),
             Self::Choice(choices) => {
                 let names: Vec<&str> = choices.iter().map(|choice| choice.name).collect();
                 format!("one of {}", names.join(", "))
             }
             Self::Clip => "the name of a clip".to_owned(),
-            Self::Range => "two numbers, such as 0.2..0.5".to_owned(),
+            Self::Range if limits.is_empty() => "two numbers, such as 0.2..0.5".to_owned(),
+            Self::Range => format!("two numbers with .. between{limits}"),
             Self::File => "a file".to_owned(),
-            Self::Phrase(which) => (*which).to_owned(),
+            Self::Phrase(which) if limits.is_empty() => (*which).to_owned(),
+            Self::Phrase(which) => {
+                let limits = limits.trim_start_matches([':', ' ']);
+                format!("{which}. Limits: {limits}")
+            }
             Self::Text => "text".to_owned(),
-            Self::List(each) => format!("{}, or several with commas between", each.describe()),
-            Self::OrNone(other) => format!("{}, or none", other.describe()),
+            Self::List(each) => {
+                format!(
+                    "{}, or several with commas between",
+                    each.describe_within(limits)
+                )
+            }
+            Self::OrNone(other) => format!("{}, or none", other.describe_within(limits)),
         }
     }
 }

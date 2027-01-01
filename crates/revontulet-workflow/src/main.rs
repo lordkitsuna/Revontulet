@@ -220,7 +220,7 @@ fn explain(name: &str) -> Result<String, String> {
         }
         text.push_str(&format!(
             "{}\n",
-            wrapped(&format!("Takes {}.", setting.input.describe()), 6)
+            wrapped(&format!("Takes {}.", setting.takes()), 6)
         ));
         if let Input::Choice(choices) = &setting.input {
             for choice in *choices {

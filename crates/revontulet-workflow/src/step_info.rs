@@ -4,6 +4,7 @@ use revontulet::Clip;
 
 use crate::given::Description;
 use crate::given::Given;
+use crate::limits;
 use crate::setting_info::SettingInfo;
 
 /// A kind of step that files can have.
@@ -34,6 +35,9 @@ impl StepInfo {
     pub fn settings(&self) -> Vec<SettingInfo> {
         let mut description = Description::default();
         (self.describe)(&mut description);
+        for setting in &mut description.settings {
+            setting.limits = limits::of(self.name, setting.name);
+        }
         description.settings
     }
 }

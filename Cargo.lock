@@ -962,6 +962,7 @@ dependencies = [
  "revontulet-scripts",
  "revontulet-sharpen",
  "revontulet-smooth",
+ "revontulet-testkit",
 ]
 
 [[package]]

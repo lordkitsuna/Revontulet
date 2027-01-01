@@ -34,3 +34,5 @@ revontulet-scripts.workspace = true
 revontulet-sharpen.workspace = true
 revontulet-smooth.workspace = true
 
+[dev-dependencies]
+revontulet-testkit.workspace = true
