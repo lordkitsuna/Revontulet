@@ -6,7 +6,7 @@ Scripts and plugins are small Rust crates built against one public API.
 **Status:** early. It decodes 4:2:0 H.264, HEVC, AV1 and VP9 on the GPU with
 Vulkan Video, most other H.264, HEVC, AV1, VP9, VP8 and FFV1 on the CPU, and
 everything else with your FFmpeg (version 6 or newer). It renders filter graphs
-on all cores and writes Y4M. Built-in filters cut,
+on all cores, writes Y4M, and encodes through your FFmpeg. Built-in filters cut,
 join and rearrange frames and pictures, resize, convert bit depth and colours, blur,
 change masks, and make samples by any formula. `plugins/nl-means` is a denoiser,
 `plugins/smooth` has classic smoothing filters such as RemoveGrain,
@@ -25,7 +25,31 @@ QTGMC, the deinterlacer, and removes halos and ringing, and has masks for subtit
 credits, an overlay and a crossfade. All of them work on the GPU if there is one, and on the
 CPU otherwise. Only the last step of `canny` always runs on the CPU.
 
+## A workflow file
+
+No programming is needed for most jobs. This is `dvd.workflow`:
+
+```text
+open dvd.ts
+
+match_fields
+decimate
+crop left=8 right=8
+convert bits=10
+nl_means strength=2
+deband
+
+save dvd.mkv codec=x265 quality=18
+```
+
+With Rust and FFmpeg installed,
+`cargo install --git https://github.com/lordkitsuna/Revontulet revontulet-workflow`
+makes the program, and `revontulet run dvd.workflow` does what the file says.
+[The guide](docs/workflow-files.md) has the rest, and `revontulet steps` lists what there is.
+
 ## A script
+
+For all that files cannot say, there is Rust.
 
 Make a new program with `cargo new myscript`, and in its folder run
 `cargo add --git https://github.com/lordkitsuna/Revontulet revontulet`. This goes

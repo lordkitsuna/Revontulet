@@ -117,6 +117,7 @@ replaces an old one and says so.
 | `plugins/networks` | Neural networks: FFDNet and DPIR remove noise and blocks, and ArtCNN doubles the size |
 | `plugins/quality` | Measuring how much a clip differs from another: SSIMULACRA2, Butteraugli, XPSNR, SSIM and GMSD |
 | `revontulet-scripts` | What is put together from filters and plugins, such as QTGMC |
+| `revontulet-workflow` | Workflow files, and the program `revontulet` that runs them |
 | `revontulet-testkit` | Test clips, comparisons, plugin tests |
 
 Which crate may depend on which is in `scripts/check_layers.py`.
@@ -125,6 +126,8 @@ Which crate may depend on which is in `scripts/check_layers.py`.
 Without a native toolchain, put `scripts/dev` before each `cargo` command: it
 runs them in Docker.
 - `python3 scripts/check_layers.py`
+- `python3 scripts/gen-workflow-steps.py --check`. Without `--check` it writes the steps of
+  workflow files anew, after a change to the public filters or their comments.
 - `python3 scripts/check_standards.py approvals .`
 - `RUSTFLAGS="--cfg loom" cargo test --release -p revontulet-engine --lib`, when
   the engine changed. Put `scripts/dev env` before it to run it in Docker. Give

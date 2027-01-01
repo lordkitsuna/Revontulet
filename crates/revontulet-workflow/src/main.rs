@@ -1,0 +1,199 @@
+//! `revontulet`: checks and runs workflow files.
+
+#![forbid(unsafe_code)]
+
+use std::env;
+use std::ffi::OsString;
+use std::io;
+use std::io::IsTerminal;
+use std::io::Write;
+use std::ops::ControlFlow;
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::Duration;
+use std::time::Instant;
+
+use revontulet_workflow::Input;
+use revontulet_workflow::Progress;
+use revontulet_workflow::Workflow;
+
+const USAGE: &str = "\
+revontulet run FILE     does what a workflow file says
+revontulet check FILE   looks for mistakes in it
+revontulet steps        lists all steps
+revontulet help STEP    explains a step and its settings";
+
+fn main() -> ExitCode {
+    let arguments: Result<Vec<String>, _> =
+        env::args_os().skip(1).map(OsString::into_string).collect();
+    let Ok(arguments) = arguments else {
+        eprintln!("names of workflow files have to be text");
+        return ExitCode::FAILURE;
+    };
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let result = match words.as_slice() {
+        ["run", file] => run(file),
+        ["check", file] => check(file),
+        ["steps"] => print(&list_steps()),
+        ["help", step] => explain(step).and_then(|text| print(&text)),
+        [] | ["help" | "--help" | "-h"] => print(USAGE),
+        _ => Err(format!("that is not a command. These are:\n{USAGE}")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(text) => {
+            eprintln!("{text}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn print(text: &str) -> Result<(), String> {
+    // A reader such as `head` may have left.
+    match writeln!(io::stdout(), "{text}") {
+        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
+fn read(file: &str) -> Result<(Workflow, &Path), String> {
+    let path = Path::new(file);
+    let text = revontulet_workflow::read_file(path).map_err(|error| format!("{file}: {error}"))?;
+    let workflow = text
+        .parse()
+        .map_err(|problem| format!("{file}, {problem}"))?;
+    Ok((workflow, path.parent().unwrap_or(Path::new(""))))
+}
+
+fn check(file: &str) -> Result<(), String> {
+    let (workflow, folder) = read(file)?;
+    revontulet_workflow::check(&workflow, folder)
+        .map_err(|problem| format!("{file}, {problem}"))?;
+    print(&format!("{file}: no mistakes found"))
+}
+
+fn run(file: &str) -> Result<(), String> {
+    let (workflow, folder) = read(file)?;
+    let mut shown = Shown::new();
+    revontulet_workflow::run(&workflow, folder, |progress| {
+        shown.tell(&progress);
+        ControlFlow::Continue(())
+    })
+    .map_err(|problem| format!("{file}, {problem}"))
+}
+
+/// Shows progress: on one line in a terminal, and now and then a line elsewhere.
+struct Shown {
+    started: Instant,
+    last: Option<Instant>,
+    /// Whether the line about the last frame is there.
+    is_ended: bool,
+    pause: Duration,
+    end: char,
+}
+
+impl Shown {
+    fn new() -> Self {
+        let is_terminal = io::stderr().is_terminal();
+        Self {
+            started: Instant::now(),
+            last: None,
+            is_ended: false,
+            pause: Duration::from_secs(if is_terminal { 1 } else { 30 }),
+            end: if is_terminal { '\r' } else { '\n' },
+        }
+    }
+
+    fn tell(&mut self, progress: &Progress<'_>) {
+        let is_last = progress.done == progress.frame_count;
+        if is_last && self.is_ended {
+            return;
+        }
+        self.is_ended = is_last;
+        if !is_last && self.last.is_some_and(|last| last.elapsed() < self.pause) {
+            return;
+        }
+        self.last = Some(Instant::now());
+        #[expect(clippy::cast_precision_loss, reason = "it is only shown")]
+        let rate = progress.done as f64 / self.started.elapsed().as_secs_f64().max(0.001);
+        let end = if is_last { '\n' } else { self.end };
+        eprint!(
+            "{}: {} of {} frames, {rate:.1} a second   {end}",
+            progress.file.display(),
+            progress.done,
+            progress.frame_count
+        );
+        if is_last {
+            self.started = Instant::now();
+            self.last = None;
+        }
+    }
+}
+
+fn list_steps() -> String {
+    let mut text = String::new();
+    let mut groups: Vec<&str> = Vec::new();
+    for step in revontulet_workflow::steps() {
+        if !groups.contains(&step.group) {
+            groups.push(step.group);
+        }
+    }
+    for group in groups {
+        text.push_str(&format!("\n{group}\n"));
+        for step in revontulet_workflow::steps().filter(|step| step.group == group) {
+            let paragraph = step.about.lines().next().unwrap_or_default();
+            let about = paragraph.split_inclusive(". ").next().unwrap_or_default();
+            text.push_str(&format!("  {:26} {}\n", step.name, about.trim()));
+        }
+    }
+    text
+}
+
+fn explain(name: &str) -> Result<String, String> {
+    let step = revontulet_workflow::steps()
+        .find(|step| step.name == name)
+        .ok_or_else(|| format!("there is no step `{name}`. `revontulet steps` lists them"))?;
+    let mut text = format!("{name}\n{}\n", wrapped(step.about, 2));
+    for setting in step.settings() {
+        let default = match &setting.default {
+            Some(default) => format!("{default} if left out"),
+            None => "needed".to_owned(),
+        };
+        text.push_str(&format!("\n  {} ({default})\n", setting.name));
+        if !setting.about.is_empty() {
+            text.push_str(&format!("{}\n", wrapped(setting.about, 6)));
+        }
+        text.push_str(&format!(
+            "{}\n",
+            wrapped(&format!("Takes {}.", setting.input.describe()), 6)
+        ));
+        if let Input::Choice(choices) = &setting.input {
+            for choice in *choices {
+                let about = format!("{}: {}", choice.name, choice.about);
+                text.push_str(&format!("{}\n", wrapped(&about, 8)));
+            }
+        }
+    }
+    Ok(text)
+}
+
+/// Breaks a text into lines of 90 letters, with spaces before each.
+fn wrapped(text: &str, spaces: usize) -> String {
+    const WIDTH: usize = 90;
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = " ".repeat(spaces);
+        for word in paragraph.split_whitespace() {
+            if line.chars().count() + word.chars().count() >= WIDTH && !line.trim().is_empty() {
+                lines.push(line);
+                line = " ".repeat(spaces);
+            }
+            if !line.trim().is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}

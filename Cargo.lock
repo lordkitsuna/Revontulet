@@ -560,6 +560,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "revontulet-workflow"
+version = "0.4.0"
+dependencies = [
+ "revontulet",
+ "revontulet-colour",
+ "revontulet-descale",
+ "revontulet-doubling",
+ "revontulet-edges",
+ "revontulet-fields",
+ "revontulet-frequency",
+ "revontulet-grain",
+ "revontulet-nl-means",
+ "revontulet-scripts",
+ "revontulet-sharpen",
+ "revontulet-smooth",
+]
+
+[[package]]
 name = "rust_h264"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

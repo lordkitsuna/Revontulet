@@ -1,0 +1,275 @@
+//! Runs a workflow.
+
+use std::collections::BTreeMap;
+use std::ops::ControlFlow;
+use std::path::Path;
+use std::path::PathBuf;
+
+use revontulet::Clip;
+use revontulet::ClipInfo;
+use revontulet::source;
+
+use crate::given::Given;
+use crate::problem::Problem;
+use crate::save::Opened;
+use crate::save::Saving;
+use crate::save_settings::SaveSettings;
+use crate::setting::Clips;
+use crate::similar;
+use crate::step_info::Apply;
+use crate::steps;
+use crate::workflow::Step;
+use crate::workflow::Workflow;
+
+/// By how many seconds a clip may differ from its file for the sound to fit.
+const SOUND_TOLERANCE: f64 = 0.1;
+
+/// Steps after which the sound does not fit, even if the clip is as long as before.
+const MOVES_FRAMES: [&str; 3] = ["trim", "join", "reverse"];
+
+/// How far a file is.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct Progress<'run> {
+    /// The file that is being saved.
+    pub file: &'run Path,
+    /// Frames that are done.
+    pub done: usize,
+    /// Frames that it will have.
+    pub frame_count: usize,
+}
+
+/// The clip that the next step works on.
+#[derive(Clone)]
+struct Current {
+    clip: Clip,
+    /// The clip as it was opened.
+    opened: Clip,
+    file: PathBuf,
+    /// Seconds, if the rate is constant.
+    file_length: Option<f64>,
+    moved_by: Option<String>,
+}
+
+/// Looks for mistakes, without saving anything. Opens the files, as a step may not fit them.
+///
+/// # Errors
+/// The first problem. Some only show while frames are made.
+pub fn check(workflow: &Workflow, folder: &Path) -> Result<(), Problem> {
+    plan(workflow, folder).map(drop)
+}
+
+/// Does all steps, and saves the files one after another. Names of files count from `folder`.
+///
+/// `tell` hears how far it is, several times a second at least while a file is finished, and
+/// stops everything with `ControlFlow::Break`. What is not finished then goes away.
+///
+/// # Errors
+/// If a step is wrong, before anything is saved; if making frames or saving them fails; or if
+/// `tell` stopped it.
+pub fn run(
+    workflow: &Workflow,
+    folder: &Path,
+    mut tell: impl FnMut(Progress<'_>) -> ControlFlow<()>,
+) -> Result<(), Problem> {
+    for (line, saving) in plan(workflow, folder)? {
+        let file = saving.file().to_owned();
+        let frame_count = saving.frame_count();
+        let mut tell_done = |done| {
+            tell(Progress {
+                file: &file,
+                done,
+                frame_count,
+            })
+        };
+        saving
+            .run(&mut tell_done)
+            .map_err(|text| Problem::new(line, text))?;
+    }
+    Ok(())
+}
+
+fn plan(workflow: &Workflow, folder: &Path) -> Result<Vec<(usize, Saving)>, Problem> {
+    let mut planner = Planner {
+        folder,
+        current: None,
+        named: BTreeMap::new(),
+        clips: Clips::new(),
+        savings: Vec::new(),
+        read: Vec::new(),
+    };
+    check_names(workflow)?;
+    for step in &workflow.steps {
+        planner
+            .step(step)
+            .map_err(|text| Problem::new(step.line, text))?;
+    }
+    if planner.savings.is_empty() {
+        let line = workflow.steps.last().map_or(1, |step| step.line);
+        return Err(Problem::new(
+            line,
+            "nothing is saved. Add a line such as `save out.mkv`",
+        ));
+    }
+    for (line, saving) in &planner.savings {
+        // Saving would destroy it while it is read.
+        if planner
+            .read
+            .iter()
+            .any(|read| is_same_file(read, saving.file()))
+        {
+            let text = format!(
+                "{} is a file which this workflow reads",
+                saving.file().display()
+            );
+            return Err(Problem::new(*line, text));
+        }
+    }
+    Ok(planner.savings)
+}
+
+/// Finds mistyped steps before a large file is opened.
+fn check_names(workflow: &Workflow) -> Result<(), Problem> {
+    for step in &workflow.steps {
+        if !steps::steps().any(|known| known.name == step.name) {
+            let suggestion =
+                similar::suggestion(&step.name, steps::steps().map(|known| known.name));
+            let text = format!("there is no step `{}`{suggestion}", step.name);
+            return Err(Problem::new(step.line, text));
+        }
+    }
+    Ok(())
+}
+
+struct Planner<'run> {
+    folder: &'run Path,
+    current: Option<Current>,
+    named: BTreeMap<String, Current>,
+    /// The clips of `named`, for settings.
+    clips: Clips,
+    savings: Vec<(usize, Saving)>,
+    /// The files that frames and sound come from.
+    read: Vec<PathBuf>,
+}
+
+impl Planner<'_> {
+    fn step(&mut self, step: &Step) -> Result<(), String> {
+        let known = steps::steps()
+            .find(|known| known.name == step.name)
+            .ok_or("there is no such step")?;
+        let clips = self.clips.clone();
+        let mut given = Given::new(&step.arguments, &clips);
+        match known.apply {
+            Apply::Filter(filter) => {
+                let mut current = self.current()?;
+                current.clip = filter(current.clip, &mut given)?;
+                if MOVES_FRAMES.contains(&known.name) {
+                    current.moved_by = Some(known.name.to_owned());
+                }
+                self.current = Some(current);
+            }
+            Apply::Special => self.special(step, &mut given)?,
+        }
+        given.finish(known.name, &known.settings())
+    }
+
+    fn special(&mut self, step: &Step, given: &mut Given<'_>) -> Result<(), String> {
+        match step.name.as_str() {
+            "open" => {
+                let file = self.folder.join(given.need::<PathBuf>("file")?);
+                let clip = source::open(&file).map_err(|error| error.to_string())?;
+                self.read.push(file.clone());
+                self.current = Some(Current {
+                    file_length: seconds(clip.info()),
+                    opened: clip.clone(),
+                    clip,
+                    file,
+                    moved_by: None,
+                });
+            }
+            "as" => {
+                let name: String = given.need("name")?;
+                let is_fine = |letter: char| letter.is_alphanumeric() || letter == '_';
+                if name.is_empty() || name == "none" || !name.chars().all(is_fine) {
+                    return Err(format!(
+                        "`{name}` cannot be a name: use letters, digits and `_`"
+                    ));
+                }
+                let current = self.current()?;
+                self.clips.insert(name.clone(), current.clip.clone());
+                self.named.insert(name, current);
+            }
+            "use" => {
+                let name: String = given.need("name")?;
+                let found = self.named.get(&name).cloned().ok_or_else(|| {
+                    let names = self.named.keys().map(String::as_str);
+                    let suggestion = similar::suggestion(&name, names);
+                    format!("no clip above is named `{name}`{suggestion}")
+                })?;
+                self.current = Some(found);
+            }
+            _ => {
+                let what = SaveSettings::read(given)?;
+                let current = self.current()?;
+                let saving = Saving::new(
+                    current.clip.clone(),
+                    self.folder,
+                    what,
+                    current.file_with_sound(),
+                )?;
+                self.read.extend(saving.sound_file().map(Path::to_owned));
+                if self
+                    .savings
+                    .iter()
+                    .any(|(_, other)| other.file() == saving.file())
+                {
+                    return Err("a line above saves to the same file".to_owned());
+                }
+                self.savings.push((step.line, saving));
+            }
+        }
+        Ok(())
+    }
+
+    fn current(&self) -> Result<Current, String> {
+        let nothing = "there is no clip yet. Start with a line such as `open film.mkv`";
+        self.current.clone().ok_or_else(|| nothing.to_owned())
+    }
+}
+
+impl Current {
+    /// The file whose sound fits the clip, or why it does not.
+    fn file_with_sound(&self) -> Result<Opened<'_>, &str> {
+        if let Some(step) = &self.moved_by {
+            return Err(match step.as_str() {
+                "trim" => "`trim` cut the clip",
+                "join" => "`join` put other clips after it",
+                _ => "`reverse` turned the clip around",
+            });
+        }
+        match (self.file_length, seconds(self.clip.info())) {
+            (Some(before), Some(now)) if (before - now).abs() > SOUND_TOLERANCE => {
+                Err("the clip is not as long as its file")
+            }
+            (None, _) => Err("its pictures come at no constant rate"),
+            _ => Ok(Opened {
+                file: &self.file,
+                clip: &self.opened,
+            }),
+        }
+    }
+}
+
+/// Whether both names lead to one file that exists.
+fn is_same_file(one: &Path, two: &Path) -> bool {
+    match (one.canonicalize(), two.canonicalize()) {
+        (Ok(one), Ok(two)) => one == two,
+        _ => false,
+    }
+}
+
+#[expect(clippy::cast_precision_loss, reason = "a tenth of a second is enough")]
+fn seconds(info: &ClipInfo) -> Option<f64> {
+    let rate = info.frame_rate?;
+    Some(info.frame_count as f64 * rate.denominator as f64 / rate.numerator as f64)
+}
