@@ -72,7 +72,7 @@ fn rearranged(
             ));
         }
     }
-    output.frame_count = frame_count;
+    output.set_frame_count(frame_count);
     output.frame_rate = frame_rate;
     output.validate()?;
     let filter = Rearranged {

@@ -407,7 +407,7 @@ fn blur_shader(
     let [scale_x, scale_y] = scale;
     let most = sample.max_value().map_or(1.0, f32::from);
     // Floats can be beyond black and white, and colours are around 0.
-    let result = if sample == SampleFormat::F32 {
+    let result = if sample.is_float() {
         "mean".to_owned()
     } else {
         format!("clamp(mean, 0.0, {most:?})")

@@ -21,7 +21,7 @@ const NAME: &str = "trim";
 pub(crate) fn trim(clip: Clip, frames: &impl RangeBounds<usize>) -> Result<Clip> {
     let mut output = clip.info().clone();
     let frames = frame_range::resolve(frames, output.frame_count, NAME, "frames")?;
-    output.frame_count = frames.len();
+    output.set_frame_count(frames.len());
     let first = frames.start;
     Ok(Clip::from_filter(vec![clip], Trim { output, first }))
 }

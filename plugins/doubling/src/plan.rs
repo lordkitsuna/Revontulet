@@ -73,10 +73,11 @@ impl Plan {
             }
             if both_fields {
                 let twice = input.frame_count.checked_mul(2);
-                output.frame_count = twice.ok_or_else(|| {
+                let twice = twice.ok_or_else(|| {
                     let reason = "it is too long for twice as many frames".to_owned();
                     invalid("clip", reason)
                 })?;
+                output.set_frame_count(twice);
                 let rate = input.frame_rate;
                 output.frame_rate = rate.and_then(|rate| times::multiplied(rate, 2, 1));
             }

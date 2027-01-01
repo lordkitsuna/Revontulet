@@ -42,7 +42,7 @@ enum Origin {
 pub(crate) fn kept(clip: Clip, cycles: Clip, cycle: usize) -> Clip {
     let mut output = clip.info().clone();
     let count = cycles.info().frame_count;
-    output.frame_count -= count;
+    output.set_frame_count(output.frame_count - count);
     output.frame_rate = output.frame_rate.and_then(|rate| {
         times::multiplied(
             rate,

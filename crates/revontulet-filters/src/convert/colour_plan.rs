@@ -9,7 +9,6 @@ use revontulet_api::FrameShape;
 use revontulet_api::MatrixCoefficients;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 
 use crate::chroma_grid;
@@ -86,10 +85,10 @@ pub(crate) fn check(
         curve(wanted.transfer)?;
     }
     match (input.sample, output.sample, wanted.range) {
-        (_, SampleFormat::F32, ColourRange::Limited) => {
+        (_, output, ColourRange::Limited) if output.is_float() => {
             Err(invalid("range", "floats have no limited range".to_owned()))
         }
-        (SampleFormat::F32, output, ColourRange::Unspecified) if output != SampleFormat::F32 => {
+        (input, output, ColourRange::Unspecified) if input.is_float() && !output.is_float() => {
             Err(invalid(
                 "range",
                 "going from floats to integers needs one".to_owned(),
@@ -149,7 +148,7 @@ impl ColourPlan {
         let step = colour_step(input.layout, output.layout, from, to)?;
 
         let mut input_range = from.range;
-        if input.sample == SampleFormat::F32 {
+        if input.sample.is_float() {
             input_range = ColourRange::Full;
         } else if input_range == ColourRange::Unspecified {
             // Both ranges give the same result as long as every number keeps its
@@ -159,7 +158,7 @@ impl ColourPlan {
                 return Err(missing("range"));
             }
         }
-        if output.sample == SampleFormat::F32 {
+        if output.sample.is_float() {
             to.range = ColourRange::Full;
         }
         let chroma_move = chroma_move(input.layout, output.layout, from, &mut to, step.is_some())?;

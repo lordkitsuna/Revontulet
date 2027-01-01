@@ -128,7 +128,7 @@ impl Filter for TestFilter {
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         match self.operation {
             Operation::Invert => {
-                let mut output = inputs.get(0, n)?.to_mut();
+                let mut output = inputs.get(0, n)?.to_mut()?;
                 for plane in 0..3 {
                     for row in output.rows_mut::<u8>(plane)? {
                         for sample in row {
@@ -153,7 +153,7 @@ impl Filter for TestFilter {
                 Self::average(&[current, picked], context)
             }
             Operation::BlurDown => {
-                let mut output = inputs.get(0, n)?.to_mut();
+                let mut output = inputs.get(0, n)?.to_mut()?;
                 for plane in 0..3 {
                     let mut above: Option<Vec<u8>> = None;
                     for row in output.rows_mut::<u8>(plane)? {
@@ -167,7 +167,7 @@ impl Filter for TestFilter {
                 Ok(output.finish())
             }
             Operation::MarkIntra => {
-                let mut output = inputs.get(0, n)?.to_mut();
+                let mut output = inputs.get(0, n)?.to_mut()?;
                 output.properties_mut().picture_type = Some(PictureType::Intra);
                 Ok(output.finish())
             }

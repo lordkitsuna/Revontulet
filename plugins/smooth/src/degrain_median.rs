@@ -4,7 +4,6 @@
 use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 
 use crate::near::Near;
 use crate::point_filter;
@@ -122,7 +121,7 @@ pub(crate) fn degrain_median(clip: Clip, settings: &DegrainMedianSettings) -> Re
         };
         // Multiplied first, so that whole numbers stay exact.
         let limit = limit * most / 255.0;
-        let limit = if sample == SampleFormat::F32 {
+        let limit = if sample.is_float() {
             limit
         } else {
             limit.floor()

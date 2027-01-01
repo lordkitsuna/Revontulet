@@ -7,7 +7,6 @@ use revontulet_api::Clip;
 use revontulet_api::ColourRange;
 use revontulet_api::FieldOrder;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
@@ -98,7 +97,7 @@ fn soft(draft: Clip, range: ColourRange) -> Result<Clip> {
     let kept = &half + (&half - sign * EDGE_CHANGE) * passage;
     let made = smooth_sample + to_own - kept;
 
-    let is_full = range == ColourRange::Full || draft.info().sample == SampleFormat::F32;
+    let is_full = range == ColourRange::Full || draft.info().sample.is_float();
     let formulas = brighter_darks(&made, is_full);
     smooth.calculate([blurred, draft], &formulas)
 }

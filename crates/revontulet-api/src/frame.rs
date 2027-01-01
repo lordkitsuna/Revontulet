@@ -105,19 +105,15 @@ impl Frame {
 
     /// A writable copy. Always copies every sample.
     ///
-    /// # Panics
-    /// In the one case that [`Error::OnGpu`] describes.
-    #[must_use]
-    pub fn to_mut(&self) -> FrameMut {
-        let samples = self.content.samples.main.get();
-        FrameMut {
+    /// # Errors
+    /// [`Error::OnGpu`] in the one case described there.
+    pub fn to_mut(&self) -> Result<FrameMut> {
+        let samples = self.content.samples.main.get().ok_or(Error::OnGpu)?;
+        Ok(FrameMut {
             shape: self.content.shape,
             properties: self.content.properties.clone(),
-            samples: samples
-                .expect("the frame's samples are on the GPU")
-                .as_ref()
-                .clone(),
-        }
+            samples: samples.as_ref().clone(),
+        })
     }
 
     /// The same picture with other properties. The samples are shared, not
@@ -325,6 +321,14 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_without_samples_in_main_memory_has_no_copy() {
+        let frame = blank(SampleFormat::U8).finish();
+        assert!(frame.to_mut().is_ok(), "its samples are there");
+        let copy = frame.without_samples().to_mut();
+        assert!(matches!(copy.err(), Some(Error::OnGpu)), "nothing to copy");
+    }
+
+    #[test]
     fn the_wrong_type_or_plane_is_an_error() {
         let mut frame = blank(SampleFormat::U8);
         assert!(
@@ -367,7 +371,7 @@ mod tests {
         let frame = FrameMut::new(shape, FrameProperties::default(), &memory).finish();
         let shared = frame.clone();
         assert_eq!(memory.live(), 32, "a shared frame counts once");
-        let copy = frame.to_mut();
+        let copy = frame.to_mut().expect("samples in main memory");
         assert_eq!(memory.live(), 64, "a copy takes its own memory");
         drop((frame, copy));
         assert_eq!(memory.live(), 32, "one owner is left");
@@ -397,7 +401,7 @@ mod tests {
     #[test]
     fn writing_to_a_copy_leaves_the_original_alone() {
         let original = blank(SampleFormat::F32).finish();
-        let mut copy = original.to_mut();
+        let mut copy = original.to_mut().expect("samples in main memory");
         for row in copy.rows_mut::<f32>(0).expect("an f32 plane") {
             row.fill(1.0);
         }

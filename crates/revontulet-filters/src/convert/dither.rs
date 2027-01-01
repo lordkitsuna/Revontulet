@@ -23,7 +23,7 @@ impl Dither {
     /// What to add to the samples of row `y`, repeating along the row.
     pub(crate) fn row(self, sample: SampleFormat, y: usize) -> [f32; 8] {
         let mut row = PLAIN_ROUNDING;
-        let is_exact = matches!(sample, SampleFormat::U16 | SampleFormat::F32);
+        let is_exact = sample == SampleFormat::U16 || sample.is_float();
         if self == Self::Ordered && !is_exact {
             for (x, value) in row.iter_mut().enumerate() {
                 // From just above -0.5 to just below 0.5.

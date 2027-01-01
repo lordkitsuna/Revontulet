@@ -72,7 +72,7 @@ pub(crate) fn edge_mask(clip: Clip, settings: &EdgeMaskSettings) -> Result<Clip>
     const NAME: &str = "edge_mask";
     check(NAME, settings)?;
     let mut builder = Builder::new(NAME, clip.info().clone(), settings);
-    let most = (clip.info().sample == SampleFormat::F32).then_some(1.0);
+    let most = clip.info().sample.is_float().then_some(1.0);
     for plane in 0..builder.parts.output.plane_count() {
         let blurred = builder.add_blur(plane);
         builder.add_gradient(blurred, Made::Slope, most, Target::Plane(plane));

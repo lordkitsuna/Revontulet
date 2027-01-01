@@ -49,9 +49,9 @@ impl Levels {
 
     /// U and V of grey.
     pub(crate) fn neutral(self) -> f32 {
-        match self.sample {
-            SampleFormat::F32 => 0.0,
-            _ => 128.0 * self.step(),
+        match self.sample.is_float() {
+            true => 0.0,
+            false => 128.0 * self.step(),
         }
     }
 

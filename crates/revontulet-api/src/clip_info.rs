@@ -11,7 +11,8 @@ use crate::SampleFormat;
 /// The format, size and length of a clip. Every frame of a clip has the same
 /// format and size.
 ///
-/// A filter usually clones its input's info and changes what differs. The
+/// A filter usually clones its input's info and changes what differs. For
+/// the number of frames there is [`set_frame_count`](Self::set_frame_count). The
 /// result is checked before the first frame renders.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -51,6 +52,14 @@ impl ClipInfo {
         };
         info.validate()?;
         Ok(info)
+    }
+
+    /// Changes the number of frames. Filters that add, drop or reorder frames
+    /// use this and not the field, also if the number stays the same: if later
+    /// versions know more about each frame, it forgets that. `frame_rate` stays
+    /// as it is.
+    pub fn set_frame_count(&mut self, frame_count: usize) {
+        self.frame_count = frame_count;
     }
 
     /// Checks the size, length and frame rate. The engine does this for every clip before

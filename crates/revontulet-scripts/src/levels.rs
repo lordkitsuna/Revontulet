@@ -20,7 +20,7 @@ pub(crate) struct Levels {
 impl Levels {
     /// Takes whole numbers for limited range, as nearly all video has.
     pub(crate) fn of(sample: SampleFormat) -> Self {
-        if sample == SampleFormat::F32 {
+        if sample.is_float() {
             Self {
                 black: 0.0,
                 white: 255.0,

@@ -60,7 +60,7 @@ impl Rule for SmartMedian {
     /// The samples around it are an even number, so there are two in the middle. The mean far away
     /// from them tells of an edge.
     fn made(&self, near: &Near<'_>) -> f32 {
-        let is_integer = self.sample != SampleFormat::F32;
+        let is_integer = !self.sample.is_float();
         let rounded = |number: f32| match is_integer {
             true => (number + 0.5).floor(),
             false => number,

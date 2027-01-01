@@ -9,7 +9,6 @@ use revontulet_api::Error;
 use revontulet_api::PlaneLayout;
 use revontulet_api::PlaneSize;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 
 use crate::near::Near;
 use crate::random;
@@ -257,7 +256,7 @@ impl Deband {
             Some(most) => (f32::from(most) + 1.0) / 256.0,
             None => 1.0 / 255.0,
         };
-        let is_integer = info.sample != SampleFormat::F32;
+        let is_integer = !info.sample.is_float();
         Self {
             settings: settings.clone(),
             seed: random::seed(PURPOSE, settings.seed),

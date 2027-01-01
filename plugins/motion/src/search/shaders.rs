@@ -246,7 +246,7 @@ pub(crate) fn prepared(sample: SampleFormat) -> GpuShader {
 /// The same for U and V, which are from -0.5 to 0.5 in floats.
 fn prepared_colours(sample: SampleFormat) -> GpuShader {
     const STEPS: i32 = MOST + 1;
-    if sample != SampleFormat::F32 {
+    if !sample.is_float() {
         return prepared(sample);
     }
     let text = format!(

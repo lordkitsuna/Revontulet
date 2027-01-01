@@ -113,11 +113,7 @@ fn is_inside(y: usize, height: usize) -> bool {
 /// By how much another slope has to be better: one step of whole numbers, and one of
 /// 8-bit video in floats.
 fn one_step(sample: SampleFormat) -> f32 {
-    if sample == SampleFormat::F32 {
-        1.0 / 255.0
-    } else {
-        1.0
-    }
+    if sample.is_float() { 1.0 / 255.0 } else { 1.0 }
 }
 
 fn shader(method: Method, sample: SampleFormat, has_guide: bool) -> GpuShader {
@@ -126,7 +122,7 @@ fn shader(method: Method, sample: SampleFormat, has_guide: bool) -> GpuShader {
         Method::Yadif { checks_rows: true } => (yadif::TEXT, "y != 1 && y + 2 != height", false),
         Method::Yadif { checks_rows: false } => (yadif::TEXT, "false", false),
     };
-    let numbers = number::text(sample != SampleFormat::F32);
+    let numbers = number::text(!sample.is_float());
     let one_step = one_step(sample);
     let mut text = format!(
         "

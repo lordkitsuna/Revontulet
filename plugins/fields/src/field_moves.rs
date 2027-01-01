@@ -103,10 +103,11 @@ pub(crate) fn separate_fields(clip: Clip, order: FieldOrder) -> Result<Clip> {
     }
     output.height /= 2;
     let twice = input.frame_count.checked_mul(2);
-    output.frame_count = twice.ok_or_else(|| {
+    let twice = twice.ok_or_else(|| {
         let reason = "it is too long for twice as many frames".to_owned();
         invalid(NAME, "clip", reason)
     })?;
+    output.set_frame_count(twice);
     let rate = input.frame_rate;
     output.frame_rate = rate.and_then(|rate| times::multiplied(rate, 2, 1));
     Ok(apply(clip, NAME, output, Move::Separate { order }))
@@ -123,7 +124,7 @@ pub(crate) fn weave_fields(clip: Clip, order: FieldOrder) -> Result<Clip> {
         let reason = format!("it has {} frames, so one is left over", output.frame_count);
         return Err(invalid(NAME, "clip", reason));
     }
-    output.frame_count /= 2;
+    output.set_frame_count(output.frame_count / 2);
     if output.layout == PlaneLayout::Yuv420 && !output.height.is_multiple_of(2) {
         let reason = format!("its height is {}, which is odd in 4:2:0", output.height);
         return Err(invalid(NAME, "clip", reason));
@@ -153,7 +154,7 @@ pub(crate) fn choose_fields(
             return Err(invalid(NAME, "choices", reason));
         }
     }
-    output.frame_count = choices.len();
+    output.set_frame_count(choices.len());
     output.frame_rate = frame_rate;
     output.validate()?;
     Ok(apply(clip, NAME, output, Move::Choose { choices }))

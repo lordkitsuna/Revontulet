@@ -3,7 +3,6 @@
 use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 
 use crate::near::Near;
 use crate::neighbours;
@@ -56,7 +55,7 @@ pub(crate) fn remove_grain(clip: Clip, modes: &[u8]) -> Result<Clip> {
     let modes = plane_modes(NAME, &clip, modes, MODES)?;
     // These fill in one field from the other.
     let is_for_fields = modes.iter().all(|mode| matches!(mode, 0 | 13..=16));
-    let is_integer = clip.info().sample != SampleFormat::F32;
+    let is_integer = !clip.info().sample.is_float();
     let mut rules: Vec<Option<Box<dyn Rule>>> = Vec::with_capacity(modes.len());
     for mode in modes {
         rules.push(match mode {

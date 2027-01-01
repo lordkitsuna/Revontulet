@@ -5,7 +5,6 @@ use revontulet_api::Error;
 use revontulet_api::PlaneLayout;
 use revontulet_api::PlaneSize;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 
 use crate::enlargement::DescaleEdges;
 use crate::enlargement::Enlargement;
@@ -94,7 +93,7 @@ pub(crate) fn descale(
     if let Some(reason) = settings.kernel.fault() {
         return Err(invalid("kernel", reason));
     }
-    let is_dark_at_0 = input.sample == SampleFormat::F32 || input.layout == PlaneLayout::Rgb;
+    let is_dark_at_0 = input.sample.is_float() || input.layout == PlaneLayout::Rgb;
     if settings.edges == DescaleEdges::Black && !is_dark_at_0 {
         let reason = "0 is not black in integer YUV and grey: convert it to floats first";
         return Err(invalid("edges", reason.to_owned()));

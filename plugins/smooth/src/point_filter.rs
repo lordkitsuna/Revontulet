@@ -198,7 +198,7 @@ fn shader(
         "const MARGIN = vec2<i32>({}, {});\nconst IS_INTEGER = {};\n{}{PIXEL}",
         margin.columns,
         margin.rows,
-        sample != SampleFormat::F32,
+        !sample.is_float(),
         rule.text(),
     ));
     for number in 0..sources.len() {

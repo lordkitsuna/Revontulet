@@ -12,7 +12,6 @@ use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 
 use crate::compared;
 
@@ -23,7 +22,7 @@ const NAME: &str = "xpsnr";
 pub(crate) fn xpsnr(clip: Clip, original: Clip) -> Result<Clip> {
     compared::check_alike(NAME, &clip, &original)?;
     let info = clip.info();
-    let reason = if info.sample == SampleFormat::F32 {
+    let reason = if info.sample.is_float() {
         Some("it is in floats, but has to be in whole numbers: convert it first")
     } else if info.layout == PlaneLayout::Rgb {
         Some("it is RGB, but has to be YUV or grey: convert it first")

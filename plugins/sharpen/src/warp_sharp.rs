@@ -6,7 +6,6 @@ use revontulet_api::ClipInfo;
 use revontulet_api::Error;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
-use revontulet_api::SampleFormat;
 
 use crate::blur::Along;
 use crate::blur::NarrowBlur;
@@ -136,7 +135,7 @@ struct Builder {
 
 impl Builder {
     fn is_integer(&self) -> bool {
-        self.info.sample != SampleFormat::F32
+        !self.info.sample.is_float()
     }
 
     /// One step of 8-bit video. For integers a power of 2, as in the original.

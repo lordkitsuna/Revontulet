@@ -29,6 +29,14 @@ impl SampleFormat {
         }
     }
 
+    /// Whether samples are floats, with black at 0 and white at 1. Ask this
+    /// where the meaning of the numbers matters, and not for
+    /// [`F32`](Self::F32): later versions may have other floats.
+    #[must_use]
+    pub fn is_float(self) -> bool {
+        self.max_value().is_none()
+    }
+
     /// The largest integer value, or `None` for floats.
     #[must_use]
     pub fn max_value(self) -> Option<u16> {
@@ -77,6 +85,14 @@ pub struct PlaneSize {
     pub width: usize,
     /// Number of rows.
     pub height: usize,
+}
+
+impl PlaneSize {
+    /// The given samples in a row and number of rows.
+    #[must_use]
+    pub fn new(width: usize, height: usize) -> Self {
+        Self { width, height }
+    }
 }
 
 /// The format and size of a frame.
@@ -139,6 +155,19 @@ impl FrameShape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_floats_are_floats() {
+        for (sample, is_float) in [
+            (SampleFormat::U8, false),
+            (SampleFormat::U10, false),
+            (SampleFormat::U12, false),
+            (SampleFormat::U16, false),
+            (SampleFormat::F32, true),
+        ] {
+            assert_eq!(sample.is_float(), is_float, "{sample:?}");
+        }
+    }
 
     #[test]
     fn odd_chroma_sizes_round_up() {

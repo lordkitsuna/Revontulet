@@ -47,10 +47,11 @@ impl Timing {
         }
         let mut output = input.clone();
         if both_fields {
-            output.frame_count = input
+            let twice = input
                 .frame_count
                 .checked_mul(2)
                 .ok_or_else(|| invalid("clip", "it is too long for twice as many frames"))?;
+            output.set_frame_count(twice);
             output.frame_rate = input
                 .frame_rate
                 .and_then(|rate| times::multiplied(rate, 2, 1));

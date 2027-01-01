@@ -107,7 +107,7 @@ impl Halves {
 
 /// Makes a plane. If `linked`, it moves wherever the first one does.
 fn woven(sample: SampleFormat, has_guide: bool, linked: Option<Halves>) -> GpuShader {
-    let is_integer = sample != SampleFormat::F32;
+    let is_integer = !sample.is_float();
     let mut text = format!(
         "{}{}",
         number::text(is_integer),

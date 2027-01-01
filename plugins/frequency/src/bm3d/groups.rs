@@ -158,7 +158,7 @@ impl Groups {
     /// What a sample without any signal is, in steps of 8-bit video.
     fn middle(&self, plane: usize) -> f32 {
         let is_colour = plane > 0 && self.output.layout != PlaneLayout::Rgb;
-        if is_colour && self.input != SampleFormat::F32 {
+        if is_colour && !self.input.is_float() {
             128.0
         } else {
             0.0

@@ -13,7 +13,7 @@ use revontulet_filters::PlaneFormulas;
 /// A grey clip with the same numbers in floats, so that black stays at 16 in limited range. Frames
 /// do not have to state their range.
 pub(crate) fn of(plane: Clip) -> Result<Clip> {
-    if plane.info().sample == SampleFormat::F32 {
+    if plane.info().sample.is_float() {
         return Ok(plane);
     }
     let format = format_of(plane.clone())?;
@@ -26,7 +26,7 @@ pub(crate) fn of(plane: Clip) -> Result<Clip> {
 /// [`of`] stores numbers from 0 to 1, and formulas do not get exactly the same ones back. Where a
 /// number exactly at a limit counts, they have to read `plane` itself.
 pub(crate) fn format_of(plane: Clip) -> Result<Clip> {
-    if plane.info().sample == SampleFormat::F32 {
+    if plane.info().sample.is_float() {
         return Ok(plane);
     }
     // `convert` only gives the format here, so any range will do.

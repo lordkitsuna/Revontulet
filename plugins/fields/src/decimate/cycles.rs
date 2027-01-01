@@ -47,7 +47,7 @@ struct Cycles {
 pub(crate) fn cycles(changes: Clip, cycle: usize, limits: Limits) -> Clip {
     let mut output = changes.info().clone();
     output.width = 1;
-    output.frame_count /= cycle;
+    output.set_frame_count(output.frame_count / cycle);
     output.frame_rate = None;
     let gather = (0..cycle)
         .step_by(AT_ONCE)

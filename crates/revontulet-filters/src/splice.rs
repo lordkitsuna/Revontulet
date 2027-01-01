@@ -39,7 +39,7 @@ pub(crate) fn splice(clips: Vec<Clip>) -> Result<Clip> {
             .checked_add(info.frame_count)
             .ok_or_else(|| invalid("together they have too many frames".to_owned()))?;
     }
-    output.frame_count = frame_count;
+    output.set_frame_count(frame_count);
     Ok(Clip::from_filter(clips, Splice { output, starts }))
 }
 

@@ -189,7 +189,7 @@ fn check_colour(
     layout: PlaneLayout,
     colour: ColourDescription,
 ) -> Result<()> {
-    let is_whole = sample != SampleFormat::F32;
+    let is_whole = !sample.is_float();
     let missing = if colour.transfer == TransferFunction::Unspecified {
         "a transfer function"
     } else if is_whole && colour.range == ColourRange::Unspecified {

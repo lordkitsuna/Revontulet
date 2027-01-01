@@ -20,7 +20,7 @@ pub(crate) fn of_float(sample: f32) -> i32 {
 
 /// WGSL with `level(sample)`, which does the same.
 pub(crate) fn text(sample: SampleFormat) -> &'static str {
-    if sample == SampleFormat::F32 {
+    if sample.is_float() {
         "
 fn level(sample: f32) -> i32 {
     return i32(floor(clamp(sample, -4.0, 4.0) * 65535.0 + 0.5));

@@ -130,11 +130,7 @@ pub(crate) fn comb_mask(clip: Clip, settings: &CombMaskSettings) -> Result<Clip>
 }
 
 fn rounding(sample: SampleFormat) -> f32 {
-    if sample == SampleFormat::F32 {
-        ROUNDING
-    } else {
-        0.0
-    }
+    if sample.is_float() { ROUNDING } else { 0.0 }
 }
 
 /// How to find the combed samples of a clip.
