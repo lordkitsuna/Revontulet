@@ -13,6 +13,7 @@ use vulkanalia::Instance;
 use vulkanalia::vk;
 
 use crate::gpu_error::GpuError;
+use crate::gpu_info::GpuInfo;
 use crate::vulkan::device_choice::DeviceChoice;
 use crate::vulkan::vulkan_instance::VulkanInstance;
 
@@ -76,11 +77,21 @@ impl VideoDevice {
         Ok(device)
     }
 
-    /// Opens the GPU that decodes the most codecs, which may be none.
+    /// All GPUs that could be used.
     ///
     /// # Errors
-    /// There is no Vulkan loader, no GPU with Vulkan 1.3, or a Vulkan call
-    /// fails.
+    /// There is no Vulkan loader, or a Vulkan call fails.
+    pub fn list() -> Result<Vec<GpuInfo>, GpuError> {
+        DeviceChoice::list(VulkanInstance::new()?.instance())
+    }
+
+    /// Opens the GPU that the environment variable `REVONTULET_GPU` names: by a
+    /// part of its name, or its place in [`list`](Self::list), counted from 1.
+    /// Without it, opens the one that decodes the most codecs, which may be none.
+    ///
+    /// # Errors
+    /// There is no Vulkan loader, no GPU with Vulkan 1.3, none that the variable
+    /// names, or a Vulkan call fails.
     pub fn open() -> Result<Self, GpuError> {
         let instance = VulkanInstance::new()?;
         let choice = DeviceChoice::choose(instance.instance())?;

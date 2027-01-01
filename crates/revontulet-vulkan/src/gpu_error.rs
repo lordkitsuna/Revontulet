@@ -3,6 +3,9 @@
 use std::error::Error;
 use std::fmt;
 
+/// The environment variable that says which GPU to use.
+pub(crate) const CHOSEN_DEVICE: &str = "REVONTULET_GPU";
+
 /// Why the GPU cannot do its work, or the Vulkan call that failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuError {
@@ -12,6 +15,9 @@ pub enum GpuError {
     VersionTooOld { found: String, needed: String },
     /// There is no GPU with the Vulkan version this crate needs.
     NoDevice,
+    /// The user asked for a GPU that is not there. `known` are the names of all
+    /// that could be used, in order.
+    NoSuchDevice { wanted: String, known: Vec<String> },
     /// The GPU has no queue that decodes video.
     NoVideoDevice,
     /// No device decodes video, and a device's driver keeps it switched
@@ -48,6 +54,18 @@ impl fmt::Display for GpuError {
                 )
             }
             Self::NoDevice => formatter.write_str("no GPU has Vulkan 1.3"),
+            Self::NoSuchDevice { wanted, known } => {
+                write!(
+                    formatter,
+                    "{CHOSEN_DEVICE} asks for `{wanted}`, but there is no such GPU. \
+                     These are usable:"
+                )?;
+                for (place, name) in known.iter().enumerate() {
+                    let separator = if place == 0 { "" } else { "," };
+                    write!(formatter, "{separator} {}. {name}", place + 1)?;
+                }
+                Ok(())
+            }
             Self::NoVideoDevice => formatter.write_str("no Vulkan device decodes video"),
             Self::VideoSwitchedOff { device, switch } => write!(
                 formatter,

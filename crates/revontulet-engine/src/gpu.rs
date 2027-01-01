@@ -1,6 +1,6 @@
 //! Runs the work of GPU filters.
 
-mod failure;
+pub(crate) mod failure;
 mod picture;
 mod pictures;
 mod placement;

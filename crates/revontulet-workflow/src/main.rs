@@ -27,7 +27,8 @@ revontulet compare NEW ORIGINAL [every=10]
                         measures how much a video differs from its original, here in
                         each tenth frame
 revontulet steps        lists all steps
-revontulet help STEP    explains a step and its settings";
+revontulet help STEP    explains a step and its settings
+revontulet gpus         lists the GPUs, and how to choose one";
 
 fn main() -> ExitCode {
     let arguments: Result<Vec<String>, _> =
@@ -45,6 +46,7 @@ fn main() -> ExitCode {
             every_of(every).and_then(|every| compare(new, original, every))
         }
         ["steps"] => print(&list_steps()),
+        ["gpus"] => list_gpus().and_then(|text| print(&text)),
         ["help", step] => explain(step).and_then(|text| print(&text)),
         [] | ["help" | "--help" | "-h"] => print(USAGE),
         _ => Err(format!("that is not a command. These are:\n{USAGE}")),
@@ -90,6 +92,36 @@ fn run(file: &str) -> Result<(), String> {
         ControlFlow::Continue(())
     })
     .map_err(|problem| format!("{file}, {problem}"))
+}
+
+fn list_gpus() -> Result<String, String> {
+    let gpus = revontulet::gpus().map_err(|error| error.to_string())?;
+    if gpus.is_empty() {
+        return Ok("There is no GPU with Vulkan 1.3, so the CPU does all the work.".to_owned());
+    }
+    let mut text = String::new();
+    for (place, gpu) in gpus.iter().enumerate() {
+        let mark = if gpu.is_chosen { " (in use)" } else { "" };
+        let codecs = if gpu.codecs.is_empty() {
+            "no video".to_owned()
+        } else {
+            gpu.codecs.join(", ")
+        };
+        text.push_str(&format!(
+            "{}. {}{mark}\n   driver: {}\n   decodes: {codecs}\n",
+            place + 1,
+            gpu.name,
+            gpu.driver
+        ));
+    }
+    if gpus.iter().all(|gpu| !gpu.is_chosen) {
+        text.push_str("REVONTULET_GPU asks for one that is not there.\n");
+    }
+    text.push_str(
+        "To use another one, set REVONTULET_GPU to its number or to a part of its name:\n\
+         REVONTULET_GPU=1 revontulet run FILE",
+    );
+    Ok(text)
 }
 
 fn every_of(word: &str) -> Result<NonZeroUsize, String> {

@@ -7,7 +7,9 @@ use vulkanalia::Instance;
 use vulkanalia::Version;
 use vulkanalia::vk;
 
+use crate::gpu_error::CHOSEN_DEVICE;
 use crate::gpu_error::GpuError;
+use crate::gpu_info::GpuInfo;
 use crate::vulkan::driver_switches;
 use crate::vulkan::vulkan_instance::NEEDED_VERSION;
 
@@ -34,9 +36,81 @@ pub(crate) struct DeviceChoice {
     kind: vk::PhysicalDeviceType,
 }
 
+/// What the user asks for. Nothing if the variable is empty.
+fn wanted() -> Option<String> {
+    let wanted = std::env::var_os(CHOSEN_DEVICE)?;
+    let wanted = wanted.to_string_lossy().trim().to_owned();
+    (!wanted.is_empty()).then_some(wanted)
+}
+
 impl DeviceChoice {
-    /// The best device of the system.
+    /// The device that the user asked for with [`CHOSEN_DEVICE`], or else the best of the system.
     pub(crate) fn choose(instance: &Instance) -> Result<Self, GpuError> {
+        Self::wanted(Self::all(instance)?, wanted().as_deref())
+    }
+
+    /// All devices that could be used.
+    pub(crate) fn list(instance: &Instance) -> Result<Vec<GpuInfo>, GpuError> {
+        let all = Self::all(instance)?;
+        let mut list: Vec<GpuInfo> = all.iter().map(Self::info).collect();
+        let handles: Vec<_> = all.iter().map(|choice| choice.physical).collect();
+        // Without one that fits, none is marked.
+        if let Ok(chosen) = Self::wanted(all, wanted().as_deref()) {
+            for (info, handle) in list.iter_mut().zip(handles) {
+                info.is_chosen = handle == chosen.physical;
+            }
+        }
+        Ok(list)
+    }
+
+    fn info(&self) -> GpuInfo {
+        let mut codecs = Vec::new();
+        for (operation, name) in [
+            (vk::VideoCodecOperationFlagsKHR::DECODE_H264, "H.264"),
+            (vk::VideoCodecOperationFlagsKHR::DECODE_H265, "HEVC"),
+            (vk::VideoCodecOperationFlagsKHR::DECODE_AV1, "AV1"),
+            (vk::VideoCodecOperationFlagsKHR::DECODE_VP9, "VP9"),
+        ] {
+            if self.operations.contains(operation) {
+                codecs.push(name);
+            }
+        }
+        GpuInfo {
+            name: self.device_name.clone(),
+            driver: self.driver.clone(),
+            codecs,
+            is_chosen: false,
+        }
+    }
+
+    /// The best of those that fit `wanted`: a place in the list, counted from 1, or a part of the
+    /// name. Numbers that are no place, such as 6800, are parts of a name.
+    fn wanted(mut candidates: Vec<Self>, wanted: Option<&str>) -> Result<Self, GpuError> {
+        if let Some(wanted) = wanted {
+            let names = candidates.iter().map(|choice| choice.device_name.clone());
+            let known: Vec<String> = names.collect();
+            let place = wanted
+                .parse()
+                .ok()
+                .and_then(|place: usize| place.checked_sub(1));
+            if let Some(place) = place.filter(|&place| place < candidates.len()) {
+                candidates = vec![candidates.swap_remove(place)];
+            } else {
+                let part = wanted.to_lowercase();
+                candidates.retain(|choice| choice.device_name.to_lowercase().contains(&part));
+            }
+            // Without any GPU, that is the reason.
+            if candidates.is_empty() && !known.is_empty() {
+                return Err(GpuError::NoSuchDevice {
+                    wanted: wanted.to_owned(),
+                    known,
+                });
+            }
+        }
+        Self::best(candidates).ok_or(GpuError::NoDevice)
+    }
+
+    fn all(instance: &Instance) -> Result<Vec<Self>, GpuError> {
         use vulkanalia::vk::InstanceV1_0;
 
         // SAFETY: `instance` is a live instance.
@@ -49,7 +123,7 @@ impl DeviceChoice {
         for physical in devices {
             candidates.extend(Self::inspect(instance, physical)?);
         }
-        Self::best(candidates).ok_or(GpuError::NoDevice)
+        Ok(candidates)
     }
 
     /// The device offering the most codec operations; on a tie a discrete GPU,
@@ -259,6 +333,51 @@ mod tests {
             assert_eq!(best.kind, expected);
         }
         assert!(DeviceChoice::best(Vec::new()).is_none(), "there is none");
+    }
+
+    fn named(names: &[&str]) -> Vec<DeviceChoice> {
+        let names = names.iter().map(|name| {
+            // The last ones are as good as the first.
+            let mut choice = device(vk::PhysicalDeviceType::DISCRETE_GPU, Ok(1));
+            choice.device_name = (*name).to_owned();
+            choice
+        });
+        names.collect()
+    }
+
+    #[test]
+    fn the_user_can_choose() {
+        let names = [
+            "AMD Radeon RX 6800 XT (RADV)",
+            "Intel Arc A750",
+            "Intel UHD 770",
+        ];
+        for (wanted, expected) in [
+            (None, 0),
+            (Some("arc"), 1),
+            (Some("INTEL"), 1),
+            (Some("uhd"), 2),
+            (Some("1"), 0),
+            (Some("3"), 2),
+            (Some("6800"), 0),
+            (Some("770"), 2),
+        ] {
+            let chosen = DeviceChoice::wanted(named(&names), wanted).expect("one fits");
+            assert_eq!(chosen.device_name, names[expected], "{wanted:?}");
+        }
+    }
+
+    #[test]
+    fn a_gpu_that_is_not_there_is_an_error() {
+        let found = DeviceChoice::wanted(named(&["One", "Two"]), Some("Arc")).err();
+        let error = found.expect("none fits");
+        assert_eq!(
+            error.to_string(),
+            "REVONTULET_GPU asks for `Arc`, but there is no such GPU. These are usable: 1. One, \
+             2. Two"
+        );
+        let found = DeviceChoice::wanted(Vec::new(), Some("Arc")).err();
+        assert_eq!(found, Some(GpuError::NoDevice), "there is none at all");
     }
 
     #[test]

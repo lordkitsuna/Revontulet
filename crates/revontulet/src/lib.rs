@@ -24,11 +24,14 @@
 #![warn(missing_docs)]
 
 mod frames;
+mod gpus;
 mod sealed;
 mod write_y4m;
 
 pub use frames::Frames;
 pub use frames::RenderExt;
+pub use gpus::GpuInfo;
+pub use gpus::gpus;
 pub use revontulet_api::CacheMode;
 pub use revontulet_api::ChromaLocation;
 pub use revontulet_api::Chromaticity;

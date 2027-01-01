@@ -16,7 +16,7 @@ revontulet-api.workspace = true
 revontulet-engine.workspace = true
 revontulet-filters.workspace = true
 revontulet-source.workspace = true
+revontulet-vulkan.workspace = true
 
 [dev-dependencies]
 revontulet-testkit.workspace = true
-revontulet-vulkan.workspace = true

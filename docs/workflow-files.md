@@ -27,6 +27,10 @@ Saving needs FFmpeg.
 | `revontulet check FILE` | Looks for mistakes, without saving anything |
 | `revontulet steps` | Lists all steps |
 | `revontulet help STEP` | Explains a step and its settings |
+| `revontulet gpus` | Lists the GPUs, and says which one is in use |
+
+With several GPUs, the variable `REVONTULET_GPU` chooses one, by its number in that list or by a
+part of its name: `REVONTULET_GPU=arc revontulet run dvd.workflow`.
 
 ## The rules
 

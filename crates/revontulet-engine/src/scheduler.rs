@@ -25,10 +25,12 @@ use revontulet_api::internals;
 use revontulet_api::internals::FrameRequest;
 use revontulet_api::internals::Maker;
 use revontulet_api::internals::MemoryUse;
+use revontulet_vulkan::GpuError;
 
 use crate::cache::Cache;
 use crate::filter_call;
 use crate::gpu::Gpu;
+use crate::gpu::failure;
 use crate::gpu::transfer;
 use crate::graph::GpuRole;
 use crate::graph::Graph;
@@ -528,7 +530,9 @@ fn open_gpu(graph: &Graph, wish: &GpuUse) -> Result<Option<Gpu>> {
     }
     match Gpu::open() {
         Ok(gpu) => Ok(Some(gpu)),
-        Err(error) if *wish == GpuUse::Required => Err(error),
+        // Whoever names a GPU does not want the CPU in its place.
+        Err(error @ GpuError::NoSuchDevice { .. }) => Err(failure::failed(&error)),
+        Err(error) if *wish == GpuUse::Required => Err(failure::failed(&error)),
         Err(_) => Ok(None),
     }
 }

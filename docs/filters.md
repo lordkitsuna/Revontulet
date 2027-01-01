@@ -1393,6 +1393,8 @@ matched twice.
 On 2027-01-01 `nnedi3` got much faster on that Arc, and more work may wait for the GPU at once (32
 submissions in place of 4). On the film below, `QtgmcSourceMatch::ThreeTimes` took 65 ms for a
 frame after that, and 233 before. The default takes 62 now. The Radeon was not measured again.
+Later that day small pieces of work began to share a submission, of which 8 may wait. That brought
+`ThreeTimes` to 55 ms. With `smooth_frames` at 0 it was 48 ms before and 30 after.
 
 ### A whole script on grainy film
 
@@ -1420,7 +1422,7 @@ grain. That was only done where nothing moves:
 
 Both are as good as the same to the eye. `most_difference` was half of the script's `thsad`, and
 `scene_difference` half of its `thscd1`. The script made 21 frames a second on a CPU with 36
-threads, of which it had 24. Here it was 10.8 on the Arc A750, so that CPU is still faster.
+threads, of which it had 24. Here it was 11.6 on the Arc A750, so that CPU is still faster.
 
 ### Repairing what another deinterlacer did
 

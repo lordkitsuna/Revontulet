@@ -15,6 +15,7 @@ use revontulet_api::internals::PicturePlace;
 use revontulet_vulkan::ComputeQueue;
 use revontulet_vulkan::ComputeShader;
 use revontulet_vulkan::GpuCommand;
+use revontulet_vulkan::GpuError;
 use revontulet_vulkan::PlanarMemory;
 use revontulet_vulkan::ShaderRun;
 
@@ -53,8 +54,8 @@ impl std::fmt::Debug for Gpu {
 }
 
 impl Gpu {
-    pub(crate) fn open() -> Result<Self> {
-        let queue = ComputeQueue::shared().map_err(|error| failed(&error))?;
+    pub(crate) fn open() -> std::result::Result<Self, GpuError> {
+        let queue = ComputeQueue::shared()?;
         Ok(Self {
             shaders: Shaders::new(queue.device()),
             queue,
