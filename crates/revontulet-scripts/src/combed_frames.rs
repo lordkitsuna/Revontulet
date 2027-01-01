@@ -24,7 +24,7 @@ const NAME: &str = "combed_frames";
 const LARGEST_BLOCK: usize = 2048;
 
 /// What [`combed_frames`](crate::ScriptsExt::combed_frames) takes for combs.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CombedFramesSettings {
     /// By how much a sample has to stand out from those above and below, from 0 to 255 in steps of

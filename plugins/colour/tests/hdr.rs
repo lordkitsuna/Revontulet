@@ -540,16 +540,15 @@ fn cutting_off_needs_no_peak() {
     let clip = lamp(|_| 0.4, &[0.5, 0.5, 0.5, 0.58]);
     let measured = HdrBrightness::measured(24);
     let fixed = HdrBrightness::fixed(100.0);
-    let detail = Some(HdrDetail::default());
     for (brightness, detail) in [
         (measured, None),
         (fixed, None),
-        (measured, detail),
-        (fixed, detail),
+        (measured, Some(HdrDetail::default())),
+        (fixed, Some(HdrDetail::default())),
     ] {
         let mut settings = settings(brightness);
         settings.curve = HdrToneCurve::Clip;
-        settings.detail = detail;
+        settings.detail = detail.clone();
         let made = clip.clone().hdr_to_sdr(&settings).expect("valid settings");
         let brightest = steps(&made, 3).into_iter().fold(0.0, f32::max);
         assert!(brightest > 252.0, "{brightness:?}, {detail:?}: {brightest}");

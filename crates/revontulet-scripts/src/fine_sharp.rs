@@ -70,7 +70,7 @@ const SORTING_PAIRS: [[usize; 2]; 19] = [
 
 /// How [`fine_sharp`](crate::ScriptsExt::fine_sharp) works. "Detail" is how far a sample is from its
 /// surroundings, in steps of 8-bit video.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct FineSharpSettings {
     /// How much sharper detail gets, from 0 to 255. 2 by default.

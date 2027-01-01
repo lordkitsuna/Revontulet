@@ -48,7 +48,7 @@ pub struct ColoursOverTimeSettings {
 }
 
 /// How much a sample of another frame counts for each difference in one plane.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Likeness {
     /// The difference from which on it does not count, above 0 and up to 255, in steps of 8-bit
@@ -92,22 +92,15 @@ pub enum DistanceWeight {
 
 impl Default for ColoursOverTimeSettings {
     fn default() -> Self {
-        let colour = Likeness {
-            limit: 47.0,
-            strength: 1.0,
-            falloff: Falloff::Even,
-            power: 1.0,
-        };
         Self {
             frames: 2,
             brightness: Likeness {
-                limit: 35.0,
                 strength: 0.75,
                 falloff: Falloff::Late,
-                power: 1.0,
+                ..Likeness::new(35.0)
             },
-            u: colour,
-            v: colour,
+            u: Likeness::new(47.0),
+            v: Likeness::new(47.0),
             distance: DistanceWeight::default(),
             scene_threshold: Some(25.5),
             guide: None,
@@ -120,6 +113,17 @@ fn invalid(argument: &'static str, reason: String) -> Error {
 }
 
 impl Likeness {
+    /// Samples count fully without a difference, and not at all from `limit` on.
+    #[must_use]
+    pub const fn new(limit: f32) -> Self {
+        Self {
+            limit,
+            strength: 1.0,
+            falloff: Falloff::Even,
+            power: 1.0,
+        }
+    }
+
     fn validate(&self, argument: &'static str) -> Result<()> {
         if !(self.limit > 0.0 && self.limit <= 255.0) {
             let reason = format!(
@@ -239,7 +243,7 @@ pub(crate) fn smooth_colours_over_time(
         brightness,
         scene_lengths,
     };
-    let [u, v] = [(1, settings.u), (2, settings.v)]
+    let [u, v] = [(1, &settings.u), (2, &settings.v)]
         .map(|(plane, likeness)| changes(&sources, &format, plane, likeness, settings));
     let changed = |plane: usize| {
         let change = Formula::from(Read::clip(plane).plane(0)) / (2 * settings.frames) as f32;
@@ -256,7 +260,7 @@ fn changes(
     sources: &Sources,
     format: &Clip,
     plane: usize,
-    likeness: Likeness,
+    likeness: &Likeness,
     settings: &ColoursOverTimeSettings,
 ) -> Result<Clip> {
     // A formula can read 14 pictures. With a guide, those for two distances are too many.

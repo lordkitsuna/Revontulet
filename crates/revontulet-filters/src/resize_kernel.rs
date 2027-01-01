@@ -21,6 +21,7 @@ pub enum ResizeKernel {
     Bilinear,
     /// Two cubic curves over four samples, as Mitchell and Netravali describe
     /// them, both from -1 to 2. `b` 0 with `c` 0.5 is sharp (Catmull-Rom), 1/3 with 1/3 a balance.
+    #[non_exhaustive]
     Bicubic {
         /// The amount of blur.
         b: f32,
@@ -29,6 +30,7 @@ pub enum ResizeKernel {
     },
     /// A windowed sinc over twice `taps` samples. Sharp, with some ringing.
     /// `taps` goes from 1 to 16; 3 is common.
+    #[non_exhaustive]
     Lanczos {
         /// Samples used on each side.
         taps: u8,
@@ -39,6 +41,18 @@ pub enum ResizeKernel {
 }
 
 impl ResizeKernel {
+    /// [`ResizeKernel::Bicubic`] with this blur and this ringing.
+    #[must_use]
+    pub const fn bicubic(b: f32, c: f32) -> Self {
+        Self::Bicubic { b, c }
+    }
+
+    /// [`ResizeKernel::Lanczos`] with this many samples on each side.
+    #[must_use]
+    pub const fn lanczos(taps: u8) -> Self {
+        Self::Lanczos { taps }
+    }
+
     /// Fails if the kernel's own numbers make no sense.
     pub(crate) fn check(self, filter: &'static str, argument: &'static str) -> Result<()> {
         let reason = match self {
@@ -136,12 +150,9 @@ mod tests {
         ResizeKernel::Point,
         ResizeKernel::Mean,
         ResizeKernel::Bilinear,
-        ResizeKernel::Bicubic { b: 0.0, c: 0.5 },
-        ResizeKernel::Bicubic {
-            b: 1.0 / 3.0,
-            c: 1.0 / 3.0,
-        },
-        ResizeKernel::Lanczos { taps: 3 },
+        ResizeKernel::bicubic(0.0, 0.5),
+        ResizeKernel::bicubic(1.0 / 3.0, 1.0 / 3.0),
+        ResizeKernel::lanczos(3),
         ResizeKernel::Spline36,
     ];
 
@@ -171,11 +182,11 @@ mod tests {
         let mut kernels = ALL[1..].to_vec();
         for b in [-1.0, 0.0, 1.0, 2.0] {
             for c in [-1.0, 0.0, 1.0, 2.0] {
-                kernels.push(ResizeKernel::Bicubic { b, c });
+                kernels.push(ResizeKernel::bicubic(b, c));
             }
         }
         for taps in [1, 2, 16] {
-            kernels.push(ResizeKernel::Lanczos { taps });
+            kernels.push(ResizeKernel::lanczos(taps));
         }
         for kernel in kernels {
             for percent in (100_i16..=240).step_by(2) {
@@ -203,13 +214,10 @@ mod tests {
     #[test]
     fn impossible_kernels_are_refused() {
         for kernel in [
-            ResizeKernel::Lanczos { taps: 0 },
-            ResizeKernel::Lanczos { taps: 17 },
-            ResizeKernel::Bicubic {
-                b: f32::NAN,
-                c: 0.0,
-            },
-            ResizeKernel::Bicubic { b: 0.0, c: 2.1 },
+            ResizeKernel::lanczos(0),
+            ResizeKernel::lanczos(17),
+            ResizeKernel::bicubic(f32::NAN, 0.0),
+            ResizeKernel::bicubic(0.0, 2.1),
         ] {
             assert!(kernel.check("test", "kernel").is_err(), "{kernel:?}");
         }

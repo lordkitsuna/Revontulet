@@ -76,10 +76,7 @@ fn clip(picture: Picture, sample: SampleFormat, layout: PlaneLayout, size: (usiz
 
 fn settings(kept: Field) -> Eedi2Settings {
     let mut settings = Eedi2Settings::default();
-    settings.rows = Rows::Replaced {
-        kept,
-        planes: [true; 3],
-    };
+    settings.rows = Rows::replaced(kept, [true; 3]);
     settings
 }
 

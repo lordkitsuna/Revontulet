@@ -79,7 +79,7 @@ fn it_equals_the_original() {
     let usual = TemporalSmoothSettings::default();
     let all = [
         Expected {
-            settings: usual,
+            settings: usual.clone(),
             is_guided: false,
             in_8_bits: include_bytes!("data/temporal_default.u8"),
             in_16_bits: include_bytes!("data/temporal_default.u16"),

@@ -20,6 +20,7 @@ mod rearrange;
 mod resampler;
 mod resize;
 mod resize_kernel;
+mod sealed;
 mod set_colour;
 mod set_field_order;
 mod splice;

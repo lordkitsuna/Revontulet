@@ -65,11 +65,12 @@ use crate::qtgmc;
 use crate::qtgmc::Work;
 use crate::remove_banding;
 use crate::scene_starts;
+use crate::sealed::Sealed;
 use crate::soothe;
 use crate::vinverse;
 
 /// Adds filters that are put together from others to [`Clip`].
-pub trait ScriptsExt: Sized {
+pub trait ScriptsExt: Sealed + Sized {
     /// Removes halos around edges, the bright lines that too much sharpening leaves. It works
     /// on the brightness only, and on everything: detail suffers. See
     /// [`fine_dehalo`](Self::fine_dehalo).

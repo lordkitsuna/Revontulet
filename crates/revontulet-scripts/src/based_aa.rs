@@ -149,7 +149,7 @@ fn smoothed(brightness: Clip, settings: &BasedAaSettings) -> Result<Clip> {
     made.calculate([brightness, scaled], &PlaneFormulas::all(whole))
 }
 
-const SHARP: ResizeKernel = ResizeKernel::Bicubic { b: 0.0, c: 0.5 };
+const SHARP: ResizeKernel = ResizeKernel::bicubic(0.0, 0.5);
 
 /// Smooths flat edges, and then steep ones in the turned picture.
 fn both_ways(clip: Clip, settings: &Eedi3Settings) -> Result<Clip> {
@@ -164,10 +164,7 @@ fn of_both_fields(clip: Clip, guide: Clip, settings: &Eedi3Settings) -> Result<C
     let mut settings = settings.clone();
     settings.guide = Some(guide);
     let mut from = |kept| {
-        settings.rows = Rows::Replaced {
-            kept,
-            planes: [true; 3],
-        };
+        settings.rows = Rows::replaced(kept, [true; 3]);
         clip.clone().eedi3(&settings)
     };
     let (top, bottom) = (from(Field::Top)?, from(Field::Bottom)?);

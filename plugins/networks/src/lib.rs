@@ -19,6 +19,7 @@
 mod filter;
 mod network;
 mod networks_ext;
+mod sealed;
 mod settings;
 mod shaders;
 mod store;

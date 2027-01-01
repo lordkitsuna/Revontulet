@@ -11,6 +11,7 @@ use crate::filter::Task;
 use crate::network::artcnn;
 use crate::network::dpir;
 use crate::network::ffdnet;
+use crate::sealed::Sealed;
 
 /// The strength of noise that is 1 for networks.
 const NOISE_STEPS: f32 = 255.0;
@@ -23,7 +24,7 @@ const BLOCK_STEPS: f32 = 100.0;
 /// They take grey clips, and RGB clips in floats and in the curve that video usually has, such as
 /// that of BT.709 or sRGB. `convert` of `revontulet-filters` makes such clips. Samples are held
 /// between black and white before. Without a GPU these filters are very slow.
-pub trait NetworksExt: Sized {
+pub trait NetworksExt: Sealed + Sized {
     /// Removes noise with FFDNet, which is small and fast. `strength` is how far samples usually
     /// are from the true ones, in steps of 8-bit video, from 0 to 100.
     ///

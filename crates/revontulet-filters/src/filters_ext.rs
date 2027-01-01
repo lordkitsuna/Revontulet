@@ -31,6 +31,7 @@ use crate::plane_number::PlaneNumber;
 use crate::planes;
 use crate::rearrange;
 use crate::resize;
+use crate::sealed::Sealed;
 use crate::set_colour;
 use crate::set_field_order;
 use crate::splice;
@@ -43,7 +44,7 @@ use crate::turn;
 /// is needed, the frame is an error that names it. State it with
 /// [`set_colour`](Self::set_colour) then. The one exception is 4:2:2 without a
 /// chroma location: it counts as left, the only place the standards give it.
-pub trait FiltersExt: Sized {
+pub trait FiltersExt: Sealed + Sized {
     /// Keeps only the frames in `frames`, counted from 0: `trim(100..200)`
     /// keeps a hundred. The frames keep their timestamps.
     ///

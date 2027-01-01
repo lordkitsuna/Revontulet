@@ -151,7 +151,7 @@ pub(crate) fn hdr_to_sdr(clip: Clip, settings: &HdrToSdrSettings) -> Result<Clip
         return Err(invalid("clip", reason));
     }
     settings.curve.check()?;
-    if let Some(detail) = settings.detail {
+    if let Some(detail) = &settings.detail {
         detail.check()?;
     }
     let curves = match settings.brightness {
@@ -172,5 +172,5 @@ pub(crate) fn hdr_to_sdr(clip: Clip, settings: &HdrToSdrSettings) -> Result<Clip
         }
     };
     let table = gamut::table(settings.gamut, settings.mapping)?;
-    mapped::mapped(clip, curves, table, settings.detail)
+    mapped::mapped(clip, curves, table, settings.detail.as_ref())
 }

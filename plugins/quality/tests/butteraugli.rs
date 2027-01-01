@@ -19,7 +19,7 @@ fn settings(result: ButteraugliResult) -> ButteraugliSettings {
 fn compared(change: Change, size: [usize; 2], settings: ButteraugliSettings) -> Clip {
     let original = common::picture(Change::Same, size, common::stated());
     let clip = common::picture(change, size, common::stated());
-    clip.butteraugli(original, settings).expect("valid")
+    clip.butteraugli(original, &settings).expect("valid")
 }
 
 /// The expected numbers are those of `butteraugli_main` in libjxl 0.13, for the same pictures
@@ -77,7 +77,7 @@ fn a_map_shows_where_the_differences_are() {
     });
     let original = revontulet_testkit::painted_clip(info, common::stated(), |_| 0.5);
     let map = clip
-        .butteraugli(original, settings(ButteraugliResult::Map))
+        .butteraugli(original, &settings(ButteraugliResult::Map))
         .expect("valid");
     assert_eq!([map.info().width, map.info().height], size);
     revontulet_testkit::check_gpu(&map, 0.02);
@@ -102,7 +102,9 @@ fn flat(sample: f32, properties: FrameProperties) -> Clip {
 fn tiny_differences_have_a_mean() {
     let [clip, original] = [0.50001, 0.5].map(|sample| flat(sample, common::stated()));
     let means = [ButteraugliResult::Mean, ButteraugliResult::Worst].map(|result| {
-        let compared = clip.clone().butteraugli(original.clone(), settings(result));
+        let compared = clip
+            .clone()
+            .butteraugli(original.clone(), &settings(result));
         // Floats hold such a difference of the pictures to a tenth.
         common::score(&compared.expect("valid"), 1e-3)
     });
@@ -121,7 +123,7 @@ fn unusable_samples_have_no_result() {
         ButteraugliResult::Worst,
         ButteraugliResult::Map,
     ] {
-        common::check_unusable(|clip, original| clip.butteraugli(original, settings(result)));
+        common::check_unusable(|clip, original| clip.butteraugli(original, &settings(result)));
     }
 }
 
@@ -129,7 +131,9 @@ fn unusable_samples_have_no_result() {
 fn negative_light_is_the_same_on_the_gpu() {
     let [clip, original] = common::negative_light();
     for result in [ButteraugliResult::Mean, ButteraugliResult::Map] {
-        let compared = clip.clone().butteraugli(original.clone(), settings(result));
+        let compared = clip
+            .clone()
+            .butteraugli(original.clone(), &settings(result));
         let found = common::score(&compared.expect("valid"), 0.002);
         assert!(found > 0.1, "{found}");
     }
@@ -140,7 +144,7 @@ fn a_result_has_the_time_of_its_frame() {
     let [properties, expected] = common::times();
     for result in [ButteraugliResult::Mean, ButteraugliResult::Map] {
         let clip = flat(0.4, properties.clone());
-        let compared = clip.butteraugli(flat(0.5, common::stated()), settings(result));
+        let compared = clip.butteraugli(flat(0.5, common::stated()), &settings(result));
         let compared = compared.expect("valid");
         let frame = revontulet_testkit::render_frame(&compared, 0).expect("it renders");
         assert_eq!(*frame.properties(), expected, "{result:?}");
@@ -153,7 +157,7 @@ fn a_result_has_the_time_of_its_frame() {
 fn black_against_white_is_in_range() {
     let mut settings = settings(ButteraugliResult::Mean);
     settings.brightness = 10_000.0;
-    let clip = flat(0.0, common::stated()).butteraugli(flat(1.0, common::stated()), settings);
+    let clip = flat(0.0, common::stated()).butteraugli(flat(1.0, common::stated()), &settings);
     let clip = clip.expect("valid");
     let found = common::score(&clip, 0.5);
     assert!((1100.0..1250.0).contains(&found), "{found}");
@@ -165,13 +169,13 @@ fn what_cannot_be_compared_is_refused() {
     for brightness in [0.0, 10_001.0, f32::NAN] {
         let mut settings = ButteraugliSettings::default();
         settings.brightness = brightness;
-        let error = clip(common::stated()).butteraugli(clip(common::stated()), settings);
+        let error = clip(common::stated()).butteraugli(clip(common::stated()), &settings);
         let error = error.expect_err("out of range").to_string();
         assert!(error.contains("brightness"), "{error}");
     }
     let mut other = common::stated();
     other.colour.transfer = TransferFunction::Srgb;
-    let compared = clip(common::stated()).butteraugli(clip(other), ButteraugliSettings::default());
+    let compared = clip(common::stated()).butteraugli(clip(other), &ButteraugliSettings::default());
     let compared = compared.expect("only seen later");
     let error = revontulet_testkit::render_frame(&compared, 0).expect_err("refused");
     let error = error.to_string();

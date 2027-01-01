@@ -4,7 +4,7 @@ use std::num::NonZeroUsize;
 
 /// How to render. These change speed and memory use, not the output, except that
 /// [`gpu`](Self::gpu) may change samples by a rounding step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RenderSettings {
     /// How many frames to work on at once. `None` uses every processor.
@@ -24,7 +24,7 @@ pub struct RenderSettings {
 }
 
 /// Whether filters that can work on a GPU do.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GpuUse {
     /// If there is a GPU that can.

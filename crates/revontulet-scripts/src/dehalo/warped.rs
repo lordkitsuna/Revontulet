@@ -16,7 +16,7 @@ use super::parts;
 use super::settings;
 
 /// How [`edge_cleaner`](crate::ScriptsExt::edge_cleaner) works.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct EdgeCleanerSettings {
     /// How far to move samples, from 1 to 64. 5 by default.
@@ -39,7 +39,7 @@ impl Default for EdgeCleanerSettings {
 }
 
 /// How [`yahr`](crate::ScriptsExt::yahr) works.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct YahrSettings {
     /// How far to move samples, from 1 to 64. 32 by default.

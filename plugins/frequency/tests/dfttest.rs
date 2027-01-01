@@ -29,11 +29,7 @@ fn points(points: &[(f32, f32)]) -> Vec<SigmaPoint> {
 }
 
 fn by_axis(horizontal: &[(f32, f32)], vertical: &[(f32, f32)], temporal: &[(f32, f32)]) -> Sigma {
-    Sigma::ByAxis {
-        horizontal: points(horizontal),
-        vertical: points(vertical),
-        temporal: points(temporal),
-    }
+    Sigma::by_axis(points(horizontal), points(vertical), points(temporal))
 }
 
 /// A change to the settings, and the samples that the original makes with it.
@@ -58,14 +54,14 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.sigma, with.rule) = (Sigma::Same(60.0), Rule::Wiener { power: 0.5 }),
+            |with| (with.sigma, with.rule) = (Sigma::Same(60.0), Rule::wiener(0.5)),
             [
                 62.9049, 63.8903, 119.1208, 65.4115, 98.4744, 92.7287, 85.4534, 88.5164, 137.8914,
                 85.1056, 117.571, 94.9913,
             ],
         ),
         (
-            |with| (with.sigma, with.rule) = (Sigma::Same(60.0), Rule::Wiener { power: 1.7 }),
+            |with| (with.sigma, with.rule) = (Sigma::Same(60.0), Rule::wiener(1.7)),
             [
                 66.2325, 65.0129, 117.5139, 65.0134, 99.3358, 92.3242, 85.4866, 87.5031, 135.533,
                 85.892, 117.4068, 96.4496,
@@ -88,11 +84,7 @@ fn all_settings_equal_the_original() {
         (
             |with| {
                 with.sigma = Sigma::Same(0.3);
-                with.rule = Rule::MultiplyRange {
-                    least: 20.0,
-                    most: 900.0,
-                    outside: 0.9,
-                };
+                with.rule = Rule::multiply_range(20.0, 900.0, 0.9);
             },
             [
                 67.6788, 64.8751, 116.2775, 67.5083, 97.3995, 89.3319, 84.232, 85.6539, 130.7123,
@@ -102,10 +94,7 @@ fn all_settings_equal_the_original() {
         (
             |with| {
                 with.sigma = Sigma::Same(1.2);
-                with.rule = Rule::Enhance {
-                    least: 20.0,
-                    most: 900.0,
-                };
+                with.rule = Rule::enhance(20.0, 900.0);
             },
             [
                 64.7837, 84.604, 113.6539, 86.474, 91.7523, 100.2556, 92.3041, 96.3465, 118.3218,
@@ -226,7 +215,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::Kaiser { beta: 2.5 }),
+            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::kaiser(2.5)),
             [
                 64.1544, 64.2198, 117.9489, 65.5329, 99.3761, 92.9412, 85.2186, 87.9888, 136.5641,
                 85.855, 117.7493, 96.8922,
@@ -482,21 +471,15 @@ fn wrong_settings_are_refused() {
         (|with| with.overlap = 11, "overlap"),
         (|with| (with.block_size, with.overlap) = (32, 31), "overlap"),
         (|with| with.frames = 7, "frames"),
+        (|with| with.window = Window::kaiser(f64::NAN), "window"),
         (
-            |with| with.window = Window::Kaiser { beta: f64::NAN },
-            "window",
-        ),
-        (
-            |with| with.time_window = Window::Kaiser { beta: -1.0 },
+            |with| with.time_window = Window::kaiser(-1.0),
             "time_window",
         ),
-        (|with| with.rule = Rule::Wiener { power: 0.0 }, "rule"),
+        (|with| with.rule = Rule::wiener(0.0), "rule"),
         (
             |with| {
-                with.rule = Rule::Enhance {
-                    least: 2.0,
-                    most: 1.0,
-                };
+                with.rule = Rule::enhance(2.0, 1.0);
             },
             "rule",
         ),

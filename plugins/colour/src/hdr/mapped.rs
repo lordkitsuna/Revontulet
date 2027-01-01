@@ -54,7 +54,7 @@ pub(crate) fn mapped(
     clip: Clip,
     curves: Clip,
     table: Clip,
-    detail: Option<HdrDetail>,
+    detail: Option<&HdrDetail>,
 ) -> Result<Clip> {
     let plane = |plane: &str| {
         let text = format!("fn pixel(at: vec2<i32>) -> f32 {{ return source(at).{plane}; }}");
@@ -135,7 +135,7 @@ fn ipt(samples: vec3<f32>, curve: f32) -> vec3<f32> {{
     )
 }
 
-fn shader(detail: Option<HdrDetail>) -> GpuShader {
+fn shader(detail: Option<&HdrDetail>) -> GpuShader {
     let (darkest, brightest) = ends();
     let (scale, lift) = screen();
     let after = detail.map_or("curved(before)".to_owned(), |detail| {

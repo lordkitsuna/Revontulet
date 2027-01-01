@@ -48,11 +48,14 @@ const NAME: &str = "match_fields";
 
 /// When to look for a candidate with clearly fewer combs than the one that was chosen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CombCheck {
+    /// The choice stays as the comparison made it.
     Never,
     /// Next to a complete change of the picture, where the comparison is often wrong.
     #[default]
     SceneChanges,
+    /// In every frame, which is slower.
     Always,
 }
 

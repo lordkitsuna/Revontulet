@@ -177,7 +177,7 @@ fn darken_lines_matches_the_original() {
     changed.most_contrast = 85.0;
     changed.brightest = brightest(140.0);
     changed.threshold = 2.0;
-    let mut thinner = usual;
+    let mut thinner = usual.clone();
     thinner.thinning = 1.5;
     let cases: [(&str, DarkenLinesSettings, &[u8]); 3] = [
         ("default", usual, include_bytes!("data/darken_default.f32")),

@@ -13,7 +13,7 @@ use super::steps;
 use crate::levels;
 
 /// Catmull-Rom, which VapourSynth takes for bicubic if nothing is said.
-const CATMULL_ROM: ResizeKernel = ResizeKernel::Bicubic { b: 0.0, c: 0.5 };
+const CATMULL_ROM: ResizeKernel = ResizeKernel::bicubic(0.0, 0.5);
 
 pub(crate) fn descale_mask(
     clip: Clip,

@@ -23,6 +23,7 @@ mod edges_ext;
 mod gradient;
 mod mosquito_noise;
 mod near;
+mod sealed;
 mod step_filter;
 
 pub use deblock::DeblockSettings;

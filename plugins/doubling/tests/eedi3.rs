@@ -70,10 +70,7 @@ fn numbers<T: Sample + Into<f32>>(frame: &Frame) -> Vec<Vec<f32>> {
 
 fn replaced(kept: Field) -> Eedi3Settings {
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::Replaced {
-        kept,
-        planes: [true; 3],
-    };
+    settings.rows = Rows::replaced(kept, [true; 3]);
     settings
 }
 
@@ -191,10 +188,7 @@ fn each_frame_and_plane_has_its_own_guide() {
     let paint = |at: Position| (at.frame * 50 + at.plane * 15 + at.y % 9) as f32;
     let guide = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::Deinterlaced {
-        order: FieldOrder::Unspecified,
-        both_fields: true,
-    };
+    settings.rows = Rows::of_both_fields(FieldOrder::Unspecified);
     settings.guide = Some(guide);
     let mut strict = DirectionCheck::default();
     (strict.difference, strict.change, strict.reach) = (1e-6, 1e-6, 1e30);
@@ -222,10 +216,7 @@ fn interlaced_guides_are_refused_where_the_result_is_not() {
     properties.field_order = FieldOrder::TopFirst;
     let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, (64, 32), properties);
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::Deinterlaced {
-        order: FieldOrder::Unspecified,
-        both_fields: false,
-    };
+    settings.rows = Rows::of_first_fields(FieldOrder::Unspecified);
     settings.guide = Some(clip.clone());
     let made = clip.clone().eedi3(&settings).expect("valid settings");
     let error = revontulet_testkit::render_frame(&made, 0).expect_err("the guide is interlaced");
@@ -243,10 +234,7 @@ fn progressive_frames_pass_with_a_guide() {
     properties.field_order = FieldOrder::Progressive;
     let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, (64, 32), properties);
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::Deinterlaced {
-        order: FieldOrder::Unspecified,
-        both_fields: false,
-    };
+    settings.rows = Rows::of_first_fields(FieldOrder::Unspecified);
     settings.guide = Some(
         clip.clone()
             .eedi3(&replaced(Field::Top))
@@ -326,10 +314,7 @@ fn all_formats_are_the_same_on_the_gpu() {
                 let mut simple = SangnomSettings::default();
                 simple.rows = settings.rows.clone();
                 settings.guide = Some(clip.clone().sangnom(&simple).expect("valid settings"));
-                settings.rows = Rows::Replaced {
-                    kept,
-                    planes: [true, false, true],
-                };
+                settings.rows = Rows::replaced(kept, [true, false, true]);
                 check(&settings);
             });
         }
@@ -384,10 +369,7 @@ fn fields_become_frames_with_a_guide_of_twice_the_length() {
     let size = (64, 32);
     let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, size, properties);
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::Deinterlaced {
-        order: FieldOrder::Unspecified,
-        both_fields: true,
-    };
+    settings.rows = Rows::of_both_fields(FieldOrder::Unspecified);
     let guide = clip.clone().eedi3(&settings).expect("valid settings");
     assert_eq!(guide.info().frame_count, 4);
     settings.guide = Some(clip.clone());

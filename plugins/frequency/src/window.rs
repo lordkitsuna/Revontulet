@@ -18,6 +18,7 @@ pub enum Window {
     /// With six cosines.
     BlackmanHarris7,
     /// A Bessel function. A larger `beta` makes it narrower. The original has 2.5.
+    #[non_exhaustive]
     Kaiser {
         /// From 0 to 20.
         beta: f64,
@@ -37,6 +38,12 @@ pub enum Window {
 }
 
 impl Window {
+    /// [`Window::Kaiser`] with this `beta`.
+    #[must_use]
+    pub const fn kaiser(beta: f64) -> Self {
+        Self::Kaiser { beta }
+    }
+
     /// The weights of `size` samples.
     pub(crate) fn weights(self, size: usize) -> Vec<f64> {
         (0..size)

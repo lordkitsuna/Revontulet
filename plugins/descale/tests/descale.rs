@@ -204,11 +204,11 @@ fn what_makes_no_sense_is_refused() {
         DescaleKernel::bicubic(f64::NAN, 0.0),
         DescaleKernel::bicubic(0.0, 11.0),
     ] {
-        let mut settings = usual;
+        let mut settings = usual.clone();
         settings.kernel = kernel;
         refused(PlaneLayout::Grey, SMALL, &settings, "kernel");
     }
-    let mut black = usual;
+    let mut black = usual.clone();
     black.edges = DescaleEdges::Black;
     refused(PlaneLayout::Grey, SMALL, &black, "edges");
     refused(PlaneLayout::Yuv444, SMALL, &black, "edges");
@@ -220,7 +220,7 @@ fn what_makes_no_sense_is_refused() {
         // It would have been shrunk.
         DescaleArea::new(0.0, 0.0, 65.0, 30.0),
     ] {
-        let mut settings = usual;
+        let mut settings = usual.clone();
         settings.area = Some(area);
         refused(PlaneLayout::Grey, SMALL, &settings, "area");
     }

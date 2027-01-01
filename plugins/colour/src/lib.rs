@@ -25,6 +25,7 @@ mod near;
 mod percentile;
 mod recolour;
 mod retinex;
+mod sealed;
 mod step_filter;
 mod tone_map;
 mod tweak;

@@ -15,11 +15,13 @@ use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_engine::Output;
 
+use crate::sealed::Sealed;
+
 /// The name in this module's errors.
 const NAME: &str = "write_y4m";
 
 /// Adds Y4M output to [`Clip`].
-pub trait WriteY4mExt: Sized {
+pub trait WriteY4mExt: Sealed + Sized {
     /// Renders every frame and writes it as Y4M, with default settings.
     ///
     /// Y4M holds the frame rate, field order, sample format, colour range and,

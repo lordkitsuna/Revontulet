@@ -36,7 +36,7 @@ struct Measure {
 pub(crate) fn butteraugli(
     clip: Clip,
     original: Clip,
-    settings: ButteraugliSettings,
+    settings: &ButteraugliSettings,
 ) -> Result<Clip> {
     settings.check(NAME)?;
     compared::check_clips(NAME, &clip, &original)?;
@@ -53,8 +53,8 @@ pub(crate) fn butteraugli(
         output,
         size,
         half: half.iter().all(|&side| side >= LEAST_SIDE).then_some(half),
-        shaders: Shaders::new(&settings),
-        settings,
+        shaders: Shaders::new(settings),
+        settings: settings.clone(),
     };
     Ok(Clip::from_filter(vec![clip, original], filter))
 }

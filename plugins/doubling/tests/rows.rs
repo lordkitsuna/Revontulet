@@ -59,10 +59,7 @@ fn assert_same(one: &Frame, other: &Frame, name: &str) {
 }
 
 fn replaced(kept: Field) -> Rows {
-    Rows::Replaced {
-        kept,
-        planes: [true; 3],
-    }
+    Rows::replaced(kept, [true; 3])
 }
 
 /// Every second row of the clip, from this one on.
@@ -77,7 +74,11 @@ fn field_of(clip: &Clip, first: usize) -> Clip {
 }
 
 fn deinterlaced(order: FieldOrder, both_fields: bool) -> Rows {
-    Rows::Deinterlaced { order, both_fields }
+    if both_fields {
+        Rows::of_both_fields(order)
+    } else {
+        Rows::of_first_fields(order)
+    }
 }
 
 #[test]
@@ -127,7 +128,7 @@ fn planes_can_stay_as_they_are() {
     let clip = clip(FieldOrder::Progressive);
     let planes = [false, true, false];
     let kept = Field::Bottom;
-    let made = filled(&clip, Rows::Replaced { kept, planes }).expect("valid");
+    let made = filled(&clip, Rows::replaced(kept, planes)).expect("valid");
     let (before, after) = (render(&clip, 0), render(&made, 0));
     let changed = [0, 1, 2].map(|plane| rows(&before, plane) != rows(&after, plane));
     assert_eq!(changed, planes);
@@ -276,10 +277,7 @@ fn what_does_not_fit_is_refused() {
     }
     assert!(filled(&grey(6, PlaneLayout::Yuv422), interlaced).is_ok());
     // The chroma with its 3 rows stays as it is.
-    let luma = Rows::Replaced {
-        kept: Field::Top,
-        planes: [true, false, false],
-    };
+    let luma = Rows::replaced(Field::Top, [true, false, false]);
     let made = filled(&grey(6, PlaneLayout::Yuv420), luma).expect("valid");
     revontulet_testkit::check_gpu(&made, 0.0);
     assert!(filled(&grey(6, PlaneLayout::Yuv420), Rows::Doubled(Field::Top)).is_ok());

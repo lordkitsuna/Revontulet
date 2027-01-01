@@ -25,7 +25,7 @@ const NAME: &str = "remove_field_leftovers";
 const MAX_RADIUS: usize = 3;
 
 /// How [`remove_field_leftovers`](crate::ScriptsExt::remove_field_leftovers) works.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct FieldLeftoversSettings {
     /// Which field came first before the frames were put together again. It matters little, and
@@ -132,10 +132,7 @@ fn repaired(clip: Clip, original: &Clip, settings: &FieldLeftoversSettings) -> R
 /// The pictures that the upper and the lower rows alone make.
 fn bobbed(clip: &Clip, settings: &FieldLeftoversSettings) -> Result<[Clip; 2]> {
     let mut network = linear_light::strong_network();
-    network.rows = Rows::Deinterlaced {
-        order: settings.order,
-        both_fields: true,
-    };
+    network.rows = Rows::of_both_fields(settings.order);
     let mut bobbed = clip.clone().nnedi3(&network)?;
     if settings.compares_frames {
         let mut deinterlace = DeinterlaceSettings::default();

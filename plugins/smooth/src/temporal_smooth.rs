@@ -24,7 +24,7 @@ const MAX_GUIDED_RADIUS: usize = 3;
 
 /// How to smooth over time. Differences are in steps of 8-bit video, whatever
 /// the sample format.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct TemporalSmoothSettings {
     /// Frames to look at before and after each frame, from 1 to 6. With a guide,

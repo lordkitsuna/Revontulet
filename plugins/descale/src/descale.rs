@@ -23,7 +23,7 @@ use crate::undone::Weights;
 const NAME: &str = "descale";
 
 /// How a picture was enlarged.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DescaleSettings {
     /// The curve that was used. A wrong one gives halos or a blurred picture.

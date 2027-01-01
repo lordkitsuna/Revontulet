@@ -543,8 +543,8 @@ fn rgb_in_yuv_planes_is_refused() {
     to_limited.colour.range = ColourRange::Limited;
     for layout in [PlaneLayout::Yuv444, PlaneLayout::Yuv420] {
         let clip = flat(SampleFormat::U8, layout, colour, [200.0, 100.0, 50.0]);
-        for conversion in [to_rgb, to_limited, to_sample(SampleFormat::F32)] {
-            let message = failure(&clip, &conversion);
+        for conversion in [&to_rgb, &to_limited, &to_sample(SampleFormat::F32)] {
+            let message = failure(&clip, conversion);
             assert!(message.contains("hold RGB"), "{layout:?}: {message}");
         }
         let same = convert(&clip, &Conversion::default());

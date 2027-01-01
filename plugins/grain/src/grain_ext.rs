@@ -10,9 +10,10 @@ use crate::deband;
 use crate::film_grain;
 use crate::grain;
 use crate::grain_mask;
+use crate::sealed::Sealed;
 
 /// Adds the filters of this crate to [`Clip`].
-pub trait GrainExt: Sized {
+pub trait GrainExt: Sealed + Sized {
     /// Adds random grain, known as AddGrain. The same settings always give the
     /// same grain.
     ///

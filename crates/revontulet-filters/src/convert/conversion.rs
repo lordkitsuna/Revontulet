@@ -29,7 +29,7 @@ use crate::ResizeKernel;
 /// let mut to_ten_bits = Conversion::default();
 /// to_ten_bits.sample = Some(SampleFormat::U10);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Conversion {
     /// How to store samples. `None` keeps the format.
@@ -51,10 +51,7 @@ impl Default for Conversion {
             layout: None,
             colour: ColourDescription::default(),
             dither: Dither::default(),
-            chroma_kernel: ResizeKernel::Bicubic {
-                b: 1.0 / 3.0,
-                c: 1.0 / 3.0,
-            },
+            chroma_kernel: ResizeKernel::bicubic(1.0 / 3.0, 1.0 / 3.0),
         }
     }
 }

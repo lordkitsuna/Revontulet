@@ -14,7 +14,7 @@ use crate::floats;
 const ROUNDING: f32 = 0.001;
 
 /// How [`vinverse`](crate::ScriptsExt::vinverse) works.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct VinverseSettings {
     /// How much of the detail that is lost with the combing is brought back, from 0 to 20. 2.7 by

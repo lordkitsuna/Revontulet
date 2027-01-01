@@ -29,6 +29,7 @@ mod passes;
 mod picture;
 mod planes;
 mod quality_ext;
+mod sealed;
 mod ssim;
 mod ssimulacra2;
 mod xpsnr;

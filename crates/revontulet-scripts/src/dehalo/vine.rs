@@ -21,7 +21,7 @@ use crate::linear_light;
 const NAME: &str = "vine_dehalo";
 
 /// The kernel of Catmull and Rom.
-const CATROM: ResizeKernel = ResizeKernel::Bicubic { b: 0.0, c: 0.5 };
+const CATROM: ResizeKernel = ResizeKernel::bicubic(0.0, 0.5);
 
 /// How [`vine_dehalo`](crate::ScriptsExt::vine_dehalo) works.
 #[derive(Clone, Debug)]

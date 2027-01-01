@@ -21,7 +21,7 @@ use crate::step_filter::Target;
 const NAME: &str = "remove_mosquito_noise";
 
 /// How `remove_mosquito_noise` works.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct MosquitoNoiseSettings {
     /// How far each sample goes towards the mean of the line through it, from 0 to 1. 0.5 by

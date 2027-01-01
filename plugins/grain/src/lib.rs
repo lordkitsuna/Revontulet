@@ -24,6 +24,7 @@ mod grain_ext;
 mod grain_mask;
 mod near;
 mod random;
+mod sealed;
 mod step_filter;
 
 pub use deband::DebandDetail;

@@ -19,6 +19,7 @@
 
 mod band;
 mod nl_means;
+mod sealed;
 mod settings;
 mod shaders;
 

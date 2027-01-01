@@ -7,12 +7,13 @@ use crate::ButteraugliSettings;
 use crate::butteraugli;
 use crate::gmsd::Gmsd;
 use crate::planes;
+use crate::sealed::Sealed;
 use crate::ssim::Ssim;
 use crate::ssimulacra2;
 use crate::xpsnr;
 
 /// Adds measures of quality to [`Clip`].
-pub trait QualityExt: Sized {
+pub trait QualityExt: Sealed + Sized {
     /// Compares each frame with that of `original` by SSIMULACRA2. The result has one float
     /// sample for each frame: 100 if both are the same, about 90 if nobody sees a difference,
     /// 70 for high, 50 for medium and 30 for low quality. It can be below 0.
@@ -42,7 +43,7 @@ pub trait QualityExt: Sized {
     ///
     /// # Errors
     /// The same as for [`ssimulacra2`](Self::ssimulacra2), and if the brightness is out of range.
-    fn butteraugli(self, original: Clip, settings: ButteraugliSettings) -> Result<Clip>;
+    fn butteraugli(self, original: Clip, settings: &ButteraugliSettings) -> Result<Clip>;
 
     /// Compares each frame with that of `original` by XPSNR, in dB: the more, the better, and
     /// infinite if both are the same. It is the PSNR, but errors weigh less where the original has
@@ -91,7 +92,7 @@ impl QualityExt for Clip {
         ssimulacra2::ssimulacra2(self, original)
     }
 
-    fn butteraugli(self, original: Clip, settings: ButteraugliSettings) -> Result<Clip> {
+    fn butteraugli(self, original: Clip, settings: &ButteraugliSettings) -> Result<Clip> {
         butteraugli::butteraugli(self, original, settings)
     }
 

@@ -18,6 +18,7 @@ mod blur;
 mod contrast_adaptive;
 mod edge_mask;
 mod near;
+mod sealed;
 mod sharpen_ext;
 mod shrink;
 mod step_filter;

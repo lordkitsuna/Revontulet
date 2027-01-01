@@ -26,6 +26,7 @@ mod joined;
 mod motion;
 mod motion_ext;
 mod moved;
+mod sealed;
 mod search;
 mod times;
 

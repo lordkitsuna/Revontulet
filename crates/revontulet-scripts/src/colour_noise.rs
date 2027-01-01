@@ -88,7 +88,7 @@ pub struct ColourNoiseSettings {
 
 /// Up to three rings of places around each sample. Distances are in samples of the whole picture with
 /// a [`scale`](ColourNoiseSettings::scale) of 1. In colour planes of half the size they are half.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct PlacesToCompare {
     /// Four places about 6 samples away.
@@ -166,7 +166,7 @@ pub(crate) fn remove_colour_noise(clip: Clip, settings: &ColourNoiseSettings) ->
     let scale = (size.height as f32 / USUAL_ROWS).max(1.0);
     let scale = settings.scale.unwrap_or(scale);
     let shrinks = [info.width / size.width, info.height / size.height];
-    let places = places(settings.places, shrinks, scale);
+    let places = places(&settings.places, shrinks, scale);
 
     let guide = settings.guide.clone().unwrap_or_else(|| clip.clone());
     let is_rgb = info.layout == PlaneLayout::Rgb;
@@ -213,7 +213,7 @@ pub(crate) fn remove_colour_noise(clip: Clip, settings: &ColourNoiseSettings) ->
 }
 
 /// The places to compare, for planes that are smaller by `shrinks`.
-fn places(rings: PlacesToCompare, shrinks: [usize; 2], scale: f32) -> Vec<[i32; 2]> {
+fn places(rings: &PlacesToCompare, shrinks: [usize; 2], scale: f32) -> Vec<[i32; 2]> {
     let mut all = Vec::new();
     for (is_used, ring) in [
         (rings.near, &NEAR[..]),

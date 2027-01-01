@@ -34,7 +34,7 @@ use revontulet_scripts::ScriptsExt;
 use revontulet_scripts::Sigmoid;
 use revontulet_testkit::Position;
 
-const HERMITE: ResizeKernel = ResizeKernel::Bicubic { b: 0.0, c: 0.0 };
+const HERMITE: ResizeKernel = ResizeKernel::bicubic(0.0, 0.0);
 
 /// How far from an edge of the picture samples are compared: the originals mirror it there.
 const MARGIN: usize = 6;
@@ -108,7 +108,11 @@ fn it_matches_the_original() {
     let source = source.set_colour(srgb);
     let plain = LinearLightSettings::default();
     let results: [(_, _, &[u8]); 4] = [
-        ([60, 40], plain, include_bytes!("data/light_down_0.f32")),
+        (
+            [60, 40],
+            plain.clone(),
+            include_bytes!("data/light_down_0.f32"),
+        ),
         (
             [60, 40],
             with_sigmoid(),
@@ -508,7 +512,7 @@ fn what_cannot_be_done_is_refused() {
     for (slope, centre, part) in numbers {
         let mut sigmoid = Sigmoid::default();
         (sigmoid.slope, sigmoid.centre) = (slope, centre);
-        let mut settings = plain;
+        let mut settings = plain.clone();
         settings.sigmoid = Some(sigmoid);
         let made = grey().in_linear_light(colour(), &settings, Ok);
         refused(made, &format!("in_linear_light: invalid {part}"));

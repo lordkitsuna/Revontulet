@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod sealed;
 mod write_y4m;
 
 pub use revontulet_api::CacheMode;

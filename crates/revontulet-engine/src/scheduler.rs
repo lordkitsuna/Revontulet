@@ -184,7 +184,7 @@ impl Scheduler {
         if settings.gpu != GpuUse::Off {
             graph.find_gpu_filters()?;
         }
-        let gpu = open_gpu(&graph, settings.gpu)?;
+        let gpu = open_gpu(&graph, &settings.gpu)?;
         let mut first_cached_node = Graph::OUTPUT + 1;
         if gpu.is_some() {
             graph = Graph::try_new(&main_memory_output::wrap(clip))?;
@@ -522,13 +522,13 @@ impl Scheduler {
 }
 
 /// The GPU, if a filter of the graph works there and `wish` allows it.
-fn open_gpu(graph: &Graph, wish: GpuUse) -> Result<Option<Gpu>> {
+fn open_gpu(graph: &Graph, wish: &GpuUse) -> Result<Option<Gpu>> {
     if !graph.has_gpu_filter() {
         return Ok(None);
     }
     match Gpu::open() {
         Ok(gpu) => Ok(Some(gpu)),
-        Err(error) if wish == GpuUse::Required => Err(error),
+        Err(error) if *wish == GpuUse::Required => Err(error),
         Err(_) => Ok(None),
     }
 }

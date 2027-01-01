@@ -19,7 +19,7 @@ pub enum Weights {
 
 /// How to denoise. The time taken grows with the number of samples compared:
 /// `(2 * frames + 1) * (2 * search + 1)²`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct NlMeansSettings {
     /// How different two patches of the first plane, or of any RGB plane, may

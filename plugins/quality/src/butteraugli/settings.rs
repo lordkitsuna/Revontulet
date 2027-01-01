@@ -18,7 +18,7 @@ pub enum ButteraugliResult {
 }
 
 /// How to compare with Butteraugli.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct ButteraugliSettings {
     /// How bright a sample of 1 is on the screen, in cd/m². From 1 to 10000. The default is 80.

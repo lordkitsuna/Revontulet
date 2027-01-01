@@ -42,10 +42,7 @@ const PLACES: [(usize, usize); 8] = [
 
 fn settings(kept: Field) -> Nnedi3Settings {
     let mut settings = Nnedi3Settings::default();
-    settings.rows = Rows::Replaced {
-        kept,
-        planes: [true; 3],
-    };
+    settings.rows = Rows::replaced(kept, [true; 3]);
     settings
 }
 

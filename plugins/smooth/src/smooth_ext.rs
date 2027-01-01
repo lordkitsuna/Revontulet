@@ -20,6 +20,7 @@ use crate::limit_change;
 use crate::median;
 use crate::remove_grain;
 use crate::repair;
+use crate::sealed::Sealed;
 use crate::smart_median;
 use crate::temporal_median;
 use crate::temporal_repair;
@@ -37,7 +38,7 @@ use crate::vertical_cleaner;
 /// - Filters that would mix the rows of a frame known to be interlaced refuse
 ///   it when rendering. `remove_grain` accepts it if every plane has one of the
 ///   modes 0 and 13 to 16, which are made for fields.
-pub trait SmoothExt: Sized {
+pub trait SmoothExt: Sealed + Sized {
     /// Holds each sample to what the eight around it allow. The outermost rows
     /// and columns stay as they are.
     ///

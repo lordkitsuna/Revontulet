@@ -204,10 +204,7 @@ fn processed(source: Clip, work: Work, settings: &QtgmcSettings) -> Result<Clip>
 /// Fills in the missing rows of each field. The own rows stay as they are.
 fn bob(clip: Clip, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {
     let mut interpolation = settings.interpolation.clone();
-    interpolation.rows = Rows::Deinterlaced {
-        order,
-        both_fields: true,
-    };
+    interpolation.rows = Rows::of_both_fields(order);
     clip.nnedi3(&interpolation)
 }
 

@@ -123,19 +123,19 @@ pub enum BlockCodec {
 impl BlockCodec {
     /// MPEG-2 with 8 bits for the mean of a block.
     #[must_use]
-    pub fn mpeg2(scale: u8) -> Self {
+    pub const fn mpeg2(scale: u8) -> Self {
         Self::mpeg2_with_mean_bits(scale, 8)
     }
 
     /// MPEG-2 with 8 to 11 bits for the mean of a block.
     #[must_use]
-    pub fn mpeg2_with_mean_bits(scale: u8, mean_bits: u8) -> Self {
+    pub const fn mpeg2_with_mean_bits(scale: u8, mean_bits: u8) -> Self {
         Self::Mpeg2 { scale, mean_bits }
     }
 
     /// JPEG of a quality from 1 to 100.
     #[must_use]
-    pub fn jpeg(quality: u8) -> Self {
+    pub const fn jpeg(quality: u8) -> Self {
         Self::Jpeg { quality }
     }
 
@@ -160,7 +160,7 @@ impl BlockCodec {
 }
 
 /// How [`compress_blocks`](crate::FrequencyExt::compress_blocks) damages a picture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CompressBlocksSettings {
     /// MPEG-2 with a scale of 8 by default.

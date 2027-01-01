@@ -358,7 +358,7 @@ fn twice_as_large(clip: Clip, weights: &Weights) -> Result<Clip> {
     floats.sample = Some(SampleFormat::F32);
     let clip = clip.convert(&floats)?;
     let brightness = clip.clone().plane(0)?.artcnn(weights)?;
-    let colours = clip.resize(width, height, ResizeKernel::Bicubic { b: 0.0, c: 0.5 })?;
+    let colours = clip.resize(width, height, ResizeKernel::bicubic(0.0, 0.5))?;
     let [u, v] = [colours.clone().plane(1)?, colours.plane(2)?];
     brightness.join_planes([u, v], layout)
 }

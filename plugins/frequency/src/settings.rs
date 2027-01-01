@@ -43,6 +43,7 @@ pub struct DfttestSettings {
 pub enum Rule {
     /// Weakens each frequency by how much of its power is noise: `sigma` is the power of the
     /// noise.
+    #[non_exhaustive]
     Wiener {
         /// From 0.01 to 10. Below 1 it removes less, and above more.
         power: f32,
@@ -52,6 +53,7 @@ pub enum Rule {
     /// Multiplies all frequencies by `sigma`.
     Multiply,
     /// Multiplies frequencies whose power is within a range by `sigma`.
+    #[non_exhaustive]
     MultiplyRange {
         /// The least power, from 0.
         least: f32,
@@ -64,12 +66,38 @@ pub enum Rule {
     /// power `p` is multiplied by `sigma * sqrt(p * most / ((p + least) * (p + most)))`.
     /// That is largest at the root of `least * most`, never quite `sigma`, and falls towards
     /// 0 for weaker and stronger ones.
+    #[non_exhaustive]
     Enhance {
         /// Weaker frequencies than this lose strength, from 0.
         least: f32,
         /// Stronger ones than this do.
         most: f32,
     },
+}
+
+impl Rule {
+    /// [`Rule::Wiener`] with this power.
+    #[must_use]
+    pub const fn wiener(power: f32) -> Self {
+        Self::Wiener { power }
+    }
+
+    /// [`Rule::MultiplyRange`] for powers from `least` to `most`, with the factor `outside`
+    /// for all others.
+    #[must_use]
+    pub const fn multiply_range(least: f32, most: f32, outside: f32) -> Self {
+        Self::MultiplyRange {
+            least,
+            most,
+            outside,
+        }
+    }
+
+    /// [`Rule::Enhance`], where powers below `least` and above `most` lose strength.
+    #[must_use]
+    pub const fn enhance(least: f32, most: f32) -> Self {
+        Self::Enhance { least, most }
+    }
 }
 
 /// The strength for each frequency.
@@ -82,6 +110,7 @@ pub enum Sigma {
     Radial(Vec<SigmaPoint>),
     /// The product of what these three give, each to the power of 1/3. Without other frames
     /// it is two, and 1/2.
+    #[non_exhaustive]
     ByAxis {
         /// Details from left to right.
         horizontal: Vec<SigmaPoint>,
@@ -90,6 +119,23 @@ pub enum Sigma {
         /// Changes from frame to frame.
         temporal: Vec<SigmaPoint>,
     },
+}
+
+impl Sigma {
+    /// [`Sigma::ByAxis`] with these points from left to right, from top to bottom and from
+    /// frame to frame.
+    #[must_use]
+    pub fn by_axis(
+        horizontal: Vec<SigmaPoint>,
+        vertical: Vec<SigmaPoint>,
+        temporal: Vec<SigmaPoint>,
+    ) -> Self {
+        Self::ByAxis {
+            horizontal,
+            vertical,
+            temporal,
+        }
+    }
 }
 
 /// The strength at one frequency. Between two points it changes evenly.
@@ -114,7 +160,7 @@ impl SigmaPoint {
 impl Default for DfttestSettings {
     fn default() -> Self {
         Self {
-            rule: Rule::Wiener { power: 1.0 },
+            rule: Rule::wiener(1.0),
             sigma: Sigma::Same(8.0),
             block_size: 16,
             overlap: 12,

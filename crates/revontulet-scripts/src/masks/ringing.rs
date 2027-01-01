@@ -19,7 +19,7 @@ const WHITE: f32 = 255.0;
 
 /// What [`ringing_mask`](crate::ScriptsExt::ringing_mask) finds. For strengths, the operator of
 /// Prewitt counts an edge 3 times as much as it is high, in steps of 8-bit video.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RingingMaskSettings {
     /// How far from an edge the mask is, from 1 to 16 samples. 2 by default, which gives a band of

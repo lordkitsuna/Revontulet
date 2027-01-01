@@ -45,7 +45,7 @@ const LIMITS: [u8; MAX_STRENGTH + 1] = [
 ];
 
 /// How to remove the edges of blocks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DeblockSettings {
     /// How strong to filter, from 0 to 60. Nothing happens if this and one of the

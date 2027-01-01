@@ -18,7 +18,7 @@ use crate::step_filter::Target;
 const NAME: &str = "tweak";
 
 /// How to change colours. The default changes nothing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct TweakSettings {
     /// How far to turn all colours around the colour circle, in degrees from -360
@@ -50,7 +50,7 @@ impl Default for TweakSettings {
 
 /// `sample * scale + other * other_scale + offset`, held to a range. The numbers are
 /// the offset and both ends of the range.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Mix {
     levels: Levels,
     /// For source 0, the plane itself.
@@ -136,7 +136,7 @@ pub(crate) fn tweak(clip: Clip, settings: &TweakSettings) -> Result<Clip> {
             levels,
             scale,
             other_scale,
-            settings: *settings,
+            settings: settings.clone(),
         })
     };
     let mut steps = Vec::with_capacity(3);

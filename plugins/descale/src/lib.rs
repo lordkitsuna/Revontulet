@@ -20,6 +20,7 @@ mod descale_ext;
 mod enlargement;
 mod kernel;
 mod samples;
+mod sealed;
 mod step_filter;
 mod undone;
 

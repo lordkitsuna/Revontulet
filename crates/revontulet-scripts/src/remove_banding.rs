@@ -179,13 +179,17 @@ mod tests {
         settings.seed = 7;
         let passes = settings.three();
         assert_eq!(
-            passes.map(|pass| pass.range),
+            passes.each_ref().map(|pass| pass.range),
             [21, 11, 5],
             "4/3, 2/3 and 1/3"
         );
-        assert_eq!(passes.map(|pass| pass.luma_threshold), [0.5, 1.0, 1.0], "Y");
         assert_eq!(
-            passes.map(|pass| pass.chroma_threshold),
+            passes.each_ref().map(|pass| pass.luma_threshold),
+            [0.5, 1.0, 1.0],
+            "Y"
+        );
+        assert_eq!(
+            passes.each_ref().map(|pass| pass.chroma_threshold),
             [1.0, 2.0, 2.0],
             "U"
         );

@@ -22,7 +22,7 @@ const ROUNDING: f32 = 1e-3;
 
 /// What [`comb_mask`](crate::ScriptsExt::comb_mask) takes for combs. All limits are from 0 to 255,
 /// in steps of 8-bit video.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CombMaskSettings {
     /// By how much a sample has to stand out from those above and below. 6 by default.

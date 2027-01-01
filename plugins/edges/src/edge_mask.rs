@@ -27,7 +27,7 @@ const SMALLEST_BLUR: f32 = 0.1;
 const MAX_SCALE: f32 = 1000.0;
 
 /// How to look for edges.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct EdgeMaskSettings {
     /// How much to blur first, against noise: the standard deviation in luma

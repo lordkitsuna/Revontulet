@@ -32,7 +32,7 @@ const SMALLEST_SHARE: f32 = 0.001;
 const MAX_LUMA_SCALING: f32 = 1000.0;
 
 /// What grain to add.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct GrainSettings {
     /// How strong the grain is: its standard deviation in steps of 8-bit video,

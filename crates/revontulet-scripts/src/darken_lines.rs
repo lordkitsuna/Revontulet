@@ -21,7 +21,7 @@ const NAME: &str = "darken_lines";
 const ROUNDING: f32 = 1e-3;
 
 /// How [`darken_lines`](crate::ScriptsExt::darken_lines) works. Brightness is in steps of 8-bit video.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DarkenLinesSettings {
     /// How much darker lines get, as a share of how much darker they are than what is around them.

@@ -5,11 +5,12 @@ use revontulet_api::Result;
 
 use crate::WarpSharpSettings;
 use crate::contrast_adaptive;
+use crate::sealed::Sealed;
 use crate::warp_sharp;
 
 /// Adds the sharpening filters to [`Clip`]. When rendering, both refuse frames
 /// known to be interlaced, as their rows belong to two moments.
-pub trait SharpenExt: Sized {
+pub trait SharpenExt: Sealed + Sized {
     /// Sharpens fine detail more than strong edges, known as CAS. `sharpness`
     /// goes from 0, which still sharpens a little, to 1. 0.5 is a good start. U
     /// and V stay as they are.

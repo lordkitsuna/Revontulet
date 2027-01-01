@@ -44,7 +44,7 @@ const FADE_CURVE: f32 = 0.1;
 const PATTERN: usize = 16;
 
 /// What banding is, and how to smooth it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DebandSettings {
     /// How far away to look at most in each direction, in luma samples, from 1 to
@@ -90,7 +90,7 @@ pub enum DebandSamples {
 ///
 /// In 8 bits a step of banding differs by 1. So with a threshold of 1, nothing is smoothed but what
 /// `slopes` boosts. Take 2 or more there.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DebandDetail {
     /// Each sample has to differ by less, in thresholds of the plane, from 0.01 to 100. Smaller
@@ -109,7 +109,7 @@ pub struct DebandDetail {
 
 /// Multiplies all limits where the picture rises in the same direction in the middle and at the samples
 /// around, or is flat in all these places. The direction is measured over 40 samples.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DebandSlopes {
     /// What to multiply the limits by, from 0 to 100. 1.5 by default. With 0 nothing is smoothed
@@ -168,7 +168,7 @@ pub(crate) fn deband(clip: Clip, settings: &DebandSettings) -> Result<Clip> {
             return Err(invalid(argument, reason));
         }
     }
-    if let Some(detail) = settings.detail {
+    if let Some(detail) = &settings.detail {
         let mut checks = vec![
             (
                 "detail.most_difference",
@@ -178,7 +178,7 @@ pub(crate) fn deband(clip: Clip, settings: &DebandSettings) -> Result<Clip> {
             ),
             ("detail.most_bend", detail.most_bend, 0.01, 100.0),
         ];
-        if let Some(slopes) = detail.slopes {
+        if let Some(slopes) = &detail.slopes {
             checks.push(("detail.slopes.boost", slopes.boost, 0.0, 100.0));
             checks.push(("detail.slopes.most_angle", slopes.most_angle, 0.0, 90.0));
         }
@@ -259,7 +259,7 @@ impl Deband {
         };
         let is_integer = info.sample != SampleFormat::F32;
         Self {
-            settings: *settings,
+            settings: settings.clone(),
             seed: random::seed(PURPOSE, settings.seed),
             threshold: threshold * step,
             flat: (FLAT * step).powi(2),

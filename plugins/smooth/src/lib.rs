@@ -27,6 +27,7 @@ mod point_filter;
 mod ranks;
 mod remove_grain;
 mod repair;
+mod sealed;
 mod smart_median;
 mod smooth_ext;
 mod temporal_median;

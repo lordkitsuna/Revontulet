@@ -22,7 +22,7 @@ const TWO_BEFORE: usize = 3;
 const TWO_AFTER: usize = 4;
 
 /// How `remove_dot_crawl` works. Numbers are in steps of 8-bit video.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DotCrawlSettings {
     /// Up to which difference another frame counts fully, from 0 to 255. What is compared is four

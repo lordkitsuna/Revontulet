@@ -30,6 +30,7 @@ pub enum Rows {
     DoubledWidth(Field),
     /// Keeps one field of each frame and makes the other one anew. This smooths jagged
     /// edges.
+    #[non_exhaustive]
     Replaced {
         /// The field that stays.
         kept: Field,
@@ -37,6 +38,7 @@ pub enum Rows {
         planes: [bool; 3],
     },
     /// Turns the fields of interlaced frames into full frames.
+    #[non_exhaustive]
     Deinterlaced {
         /// Which field comes first. `Unspecified` goes by what each frame states, and
         /// leaves progressive frames as they are. The others treat every frame as
@@ -46,6 +48,35 @@ pub enum Rows {
         /// field is lost.
         both_fields: bool,
     },
+}
+
+impl Rows {
+    /// [`Rows::Replaced`]: keeps this field in the planes to change, and makes the other one
+    /// anew.
+    #[must_use]
+    pub const fn replaced(kept: Field, planes: [bool; 3]) -> Self {
+        Self::Replaced { kept, planes }
+    }
+
+    /// [`Rows::Deinterlaced`] with a full frame of each field, so twice as many. `order` says
+    /// which field comes first, and `Unspecified` goes by what each frame states.
+    #[must_use]
+    pub const fn of_both_fields(order: FieldOrder) -> Self {
+        Self::Deinterlaced {
+            order,
+            both_fields: true,
+        }
+    }
+
+    /// [`Rows::Deinterlaced`] with a full frame of the first field of each frame. The second one
+    /// is lost. `order` says which comes first, and `Unspecified` goes by what each frame states.
+    #[must_use]
+    pub const fn of_first_fields(order: FieldOrder) -> Self {
+        Self::Deinterlaced {
+            order,
+            both_fields: false,
+        }
+    }
 }
 
 /// The bottom field of all planes is made anew.

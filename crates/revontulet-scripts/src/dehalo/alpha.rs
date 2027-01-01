@@ -12,12 +12,9 @@ use revontulet_filters::Shape;
 use super::settings;
 use super::settings::DehaloAlphaSettings;
 
-const SHARP: ResizeKernel = ResizeKernel::Lanczos { taps: 3 };
+const SHARP: ResizeKernel = ResizeKernel::lanczos(3);
 /// Mitchell's own numbers. It hardly rings, which limits must not.
-const SOFT: ResizeKernel = ResizeKernel::Bicubic {
-    b: 1.0 / 3.0,
-    c: 1.0 / 3.0,
-};
+const SOFT: ResizeKernel = ResizeKernel::bicubic(1.0 / 3.0, 1.0 / 3.0);
 
 pub(crate) fn dehalo_alpha(clip: Clip, settings: &DehaloAlphaSettings) -> Result<Clip> {
     const NAME: &str = "dehalo_alpha";

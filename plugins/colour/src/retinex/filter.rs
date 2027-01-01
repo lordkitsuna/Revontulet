@@ -20,7 +20,7 @@ const NAME: &str = "retinex";
 const NAME_RGB: &str = "retinex_rgb";
 
 /// How to compare places with their surroundings.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RetinexSettings {
     /// The sizes of the surroundings: standard deviations in samples, from 0.5 to

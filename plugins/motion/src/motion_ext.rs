@@ -18,10 +18,11 @@ use crate::SearchSettings;
 use crate::SteadySettings;
 use crate::camera;
 use crate::moved;
+use crate::sealed::Sealed;
 use crate::search;
 
 /// Adds the search for motion, and the filters that follow it, to [`Clip`].
-pub trait MotionExt: Sized {
+pub trait MotionExt: Sealed + Sized {
     /// Finds how each block of a frame moves to the frames around it, by its brightness.
     ///
     /// Searching a clip with less noise, such as a blurred one, often finds truer motion. The

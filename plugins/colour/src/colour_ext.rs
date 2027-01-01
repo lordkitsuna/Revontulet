@@ -11,11 +11,12 @@ use crate::TweakSettings;
 use crate::clahe;
 use crate::hdr;
 use crate::retinex;
+use crate::sealed::Sealed;
 use crate::tone_map;
 use crate::tweak;
 
 /// Adds the filters of this plugin to [`Clip`].
-pub trait ColourExt: Sized {
+pub trait ColourExt: Sealed + Sized {
     /// Changes hue, saturation, brightness and contrast of YUV, or the last two of
     /// grey.
     ///

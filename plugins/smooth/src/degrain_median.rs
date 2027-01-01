@@ -22,7 +22,7 @@ const BEFORE: usize = 1;
 const AFTER: usize = 2;
 
 /// How `degrain_median` works.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DegrainMedianSettings {
     /// From 0, which changes the most, to 5, which changes the least. 1 by default.

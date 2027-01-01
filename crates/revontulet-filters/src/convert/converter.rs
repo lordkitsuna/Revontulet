@@ -51,7 +51,7 @@ pub(crate) fn convert(clip: Clip, conversion: &Conversion) -> Result<Clip> {
     let filter = Convert {
         input,
         output,
-        conversion: *conversion,
+        conversion: conversion.clone(),
     };
     Ok(Clip::from_filter(vec![clip], filter))
 }

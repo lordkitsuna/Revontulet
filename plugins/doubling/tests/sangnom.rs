@@ -86,10 +86,7 @@ const FLOATS: [[f32; 32]; 12] = [
 
 fn settings(kept: Field, strength: f32) -> SangnomSettings {
     let mut settings = SangnomSettings::default();
-    settings.rows = Rows::Replaced {
-        kept,
-        planes: [true; 3],
-    };
+    settings.rows = Rows::replaced(kept, [true; 3]);
     settings.strength = [strength; 3];
     settings
 }

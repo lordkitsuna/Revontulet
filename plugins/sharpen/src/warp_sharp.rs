@@ -27,7 +27,7 @@ const NAME: &str = "warp_sharp";
 const MAX_BLUR_PASSES: u8 = 32;
 
 /// How to sharpen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct WarpSharpSettings {
     /// The most that an edge counts, in steps of 8-bit video. Less sharpens
@@ -98,7 +98,7 @@ pub(crate) fn warp_sharp(clip: Clip, settings: &WarpSharpSettings) -> Result<Cli
     }
     let mut builder = Builder {
         info,
-        settings: *settings,
+        settings: settings.clone(),
         parts: Parts {
             name: NAME,
             scratch: Vec::new(),

@@ -95,7 +95,7 @@ impl VulkanSource {
         Ok(Self {
             device: describe_device(&device),
             video: Arc::new(Video {
-                messages: settings.messages,
+                messages: settings.messages.clone(),
                 film_grain: settings.film_grain,
                 codec,
                 properties: stream_description::properties(&source.track, &picture),
@@ -230,7 +230,7 @@ impl SourceReader for VulkanReader {
         if is_lost && !self.was_reopened {
             self.was_reopened = true;
             message::tell(
-                self.video.messages,
+                &self.video.messages,
                 &self.video.source.file,
                 "the GPU was reset, opening it again",
             );

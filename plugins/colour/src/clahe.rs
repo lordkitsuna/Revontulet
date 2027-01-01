@@ -33,7 +33,7 @@ const MAX_TILES: usize = 16;
 const MAX_LIMIT: f32 = 256.0;
 
 /// How `clahe` works.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct ClaheSettings {
     /// How far contrast may grow where many samples of a tile are nearly the same, such as in the

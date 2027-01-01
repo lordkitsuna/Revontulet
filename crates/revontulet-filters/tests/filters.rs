@@ -210,7 +210,7 @@ fn resize_keeps_flat_pictures_flat_in_every_format() {
             properties.colour.chroma_location = ChromaLocation::Left;
             let info = info(sample, layout, 33, 21);
             let clip = revontulet_testkit::painted_clip(info, properties.clone(), move |_| value);
-            let kernel = ResizeKernel::Lanczos { taps: 3 };
+            let kernel = ResizeKernel::lanczos(3);
             for (width, height) in [(17, 50), (1, 1), (100, 21)] {
                 let resized = clip.clone().resize(width, height, kernel);
                 let frame = render_on_both(&resized.expect("the size is valid"), 0);
@@ -320,8 +320,8 @@ fn the_gpu_crops_and_resizes_the_same() {
         ResizeKernel::Point,
         ResizeKernel::Mean,
         ResizeKernel::Bilinear,
-        ResizeKernel::Bicubic { b: 0.0, c: 0.5 },
-        ResizeKernel::Lanczos { taps: 4 },
+        ResizeKernel::bicubic(0.0, 0.5),
+        ResizeKernel::lanczos(4),
         ResizeKernel::Spline36,
     ];
     let samples = [

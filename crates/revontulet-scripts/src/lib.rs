@@ -42,6 +42,7 @@ mod qtgmc;
 mod remove_banding;
 mod scene_starts;
 mod scripts_ext;
+mod sealed;
 mod sharpened_planes;
 mod soothe;
 mod vinverse;

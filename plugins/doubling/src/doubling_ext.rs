@@ -13,9 +13,10 @@ use crate::eedi3;
 use crate::enlarged;
 use crate::nnedi3;
 use crate::sangnom;
+use crate::sealed::Sealed;
 
 /// Adds the filters that fill in rows to [`Clip`].
-pub trait DoublingExt: Sized {
+pub trait DoublingExt: Sealed + Sized {
     /// Fills in rows along the direction in which the rows above and below differ least,
     /// out of nine. Fast, and known for smoothing jagged edges.
     ///

@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::Messages;
 
 /// Prints one line about a file, if the user wants messages.
-pub(crate) fn tell(messages: Messages, file: &Path, text: &str) {
+pub(crate) fn tell(messages: &Messages, file: &Path, text: &str) {
     match messages {
         Messages::Stderr => {
             // The name is enough to tell which file is meant.

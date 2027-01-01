@@ -18,7 +18,7 @@ use crate::floats;
 const SIZE: f32 = 8.0;
 
 /// How [`deblock_qed`](crate::ScriptsExt::deblock_qed) works.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DeblockQedSettings {
     /// How to filter the outermost samples of each block. By default with a strength of 24 and offsets
@@ -54,7 +54,7 @@ impl Default for DeblockQedSettings {
         borders.strength = 24;
         borders.alpha_offset = 1;
         borders.beta_offset = 2;
-        let mut insides = borders;
+        let mut insides = borders.clone();
         insides.strength = 26;
         Self {
             borders,
@@ -74,8 +74,8 @@ pub(crate) fn deblock_qed(clip: Clip, settings: &DeblockQedSettings) -> Result<C
         settings.filters_chroma = is_alike || colours == alone;
         clip.clone().deblock(&settings)
     };
-    let normal = deblocked(settings.borders, DeblockedColours::LikeBorders)?;
-    let strong = deblocked(settings.insides, DeblockedColours::LikeInsides)?;
+    let normal = deblocked(settings.borders.clone(), DeblockedColours::LikeBorders)?;
+    let strong = deblocked(settings.insides.clone(), DeblockedColours::LikeInsides)?;
     let formulas = |formula| {
         if is_alike {
             PlaneFormulas::all(formula)

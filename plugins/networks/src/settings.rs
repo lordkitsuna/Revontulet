@@ -13,7 +13,7 @@ pub enum Removes {
 }
 
 /// How [`dpir`](crate::NetworksExt::dpir) works.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DpirSettings {
     /// What the weights were trained to remove. Noise by default.

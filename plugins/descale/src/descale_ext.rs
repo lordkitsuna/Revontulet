@@ -5,9 +5,10 @@ use revontulet_api::Result;
 
 use crate::DescaleSettings;
 use crate::descale;
+use crate::sealed::Sealed;
 
 /// Adds `descale` to [`Clip`].
-pub trait DescaleExt: Sized {
+pub trait DescaleExt: Sealed + Sized {
     /// Gives back the picture of this size that was enlarged to this one. It
     /// finds the one whose enlargement comes closest. That only works well if the
     /// kernel and the size are right, and not much happened to the picture since. A

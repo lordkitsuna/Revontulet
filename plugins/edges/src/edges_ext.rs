@@ -9,10 +9,11 @@ use crate::MosquitoNoiseSettings;
 use crate::deblock;
 use crate::edge_mask;
 use crate::mosquito_noise;
+use crate::sealed::Sealed;
 
 /// Adds the filters of this crate to [`Clip`]. When rendering, they refuse frames
 /// known to be interlaced, as their rows belong to two moments.
-pub trait EdgesExt: Sized {
+pub trait EdgesExt: Sealed + Sized {
     /// Smooths the edges between blocks of 4x4 samples that compression leaves,
     /// with the filter of H.264. Crop only by multiples of 4 before this, or 8
     /// where U and V have half the size.

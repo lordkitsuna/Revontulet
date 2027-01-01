@@ -15,6 +15,7 @@ use crate::deinterlace;
 use crate::deinterlace::Method;
 use crate::field_match;
 use crate::field_moves;
+use crate::sealed::Sealed;
 use crate::tdeint;
 
 /// Adds the filters for interlaced video to [`Clip`].
@@ -23,7 +24,7 @@ use crate::tdeint;
 ///   0, 2, 4 and so on, the top field, and one in the others, the bottom field.
 /// - Filters that need to know which comes first go by what each frame states. Where
 ///   it states nothing, or something wrong, give the order.
-pub trait FieldsExt: Sized {
+pub trait FieldsExt: Sealed + Sized {
     /// Turns fields into full frames. Where the picture moves, it fills in missing
     /// rows from those around with a kernel made for that, and elsewhere from the
     /// fields before and after. The best of the simple deinterlacers.

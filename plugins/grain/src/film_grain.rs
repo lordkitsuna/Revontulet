@@ -78,7 +78,7 @@ const SQUARES: usize = 2;
 const PACKED: f32 = 256.0;
 
 /// How [`film_grain`](crate::GrainExt::film_grain) draws a picture.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct FilmGrainSettings {
     /// The radius of the grains in samples, from 0.05 to 2. 0.1 by default. Larger grains are

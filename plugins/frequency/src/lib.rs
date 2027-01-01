@@ -27,6 +27,7 @@ mod frequency_ext;
 mod interlaced;
 mod plan;
 mod plane;
+mod sealed;
 mod settings;
 mod shaders;
 mod window;

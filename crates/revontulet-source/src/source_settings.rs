@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 /// How to open a video file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SourceSettings {
     /// Which decoder to use.
@@ -37,7 +37,7 @@ impl Default for SourceSettings {
 }
 
 /// Which decoder to use. It stays the same for the whole file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Decoder {
     /// The first one that supports the file: Vulkan, then the CPU, then
@@ -80,7 +80,7 @@ pub enum Indexing {
 }
 
 /// Where messages go.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Messages {
     /// To standard error, one line for each opened file.

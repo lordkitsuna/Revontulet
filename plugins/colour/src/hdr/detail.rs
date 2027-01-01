@@ -24,7 +24,7 @@ use crate::step_filter::Target;
 
 /// Keeps contrast in small details that the curve would take. With it,
 /// [`hdr_to_sdr`](crate::ColourExt::hdr_to_sdr) refuses interlaced frames.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct HdrDetail {
     /// How much of the contrast to keep, from 0 to 2. 1 is all of it. Much can leave halos around
@@ -44,7 +44,7 @@ impl Default for HdrDetail {
 }
 
 impl HdrDetail {
-    pub(super) fn check(self) -> Result<()> {
+    pub(super) fn check(&self) -> Result<()> {
         for (name, value, least, most) in [
             ("detail.strength", self.strength, 0.0, 2.0),
             ("detail.size", self.size, 1.0, 10.0),
@@ -89,7 +89,7 @@ fn pixel(at: vec2<i32>) -> f32 {{
 }
 
 /// The mean brightness around each sample, in PQ.
-pub(crate) fn surroundings(clip: Clip, detail: HdrDetail) -> Result<Clip> {
+pub(crate) fn surroundings(clip: Clip, detail: &HdrDetail) -> Result<Clip> {
     let info = clip.info();
     let shape = FrameShape::new(
         SampleFormat::F32,

@@ -60,7 +60,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         .iter()
         .flat_map(|clip| decoders.iter().map(move |decoder| (clip, decoder)));
     for (clip, (device, decoder)) in pairs {
-        let text = match check(clip, *decoder)? {
+        let text = match check(clip, decoder.clone())? {
             Outcome::Exact => "exact".to_owned(),
             Outcome::NotDecoded(reason) => format!("not decoded: {reason}"),
             Outcome::Wrong(count) => {

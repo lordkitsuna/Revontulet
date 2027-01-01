@@ -20,7 +20,7 @@ const NAME: &str = "texture_mask";
 const WHITE: f32 = 255.0;
 
 /// What [`texture_mask`](crate::ScriptsExt::texture_mask) takes for texture.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct TextureMaskSettings {
     /// How far the circle reaches in which samples are compared, from 1 to 16 samples. 2 by

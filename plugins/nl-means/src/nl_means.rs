@@ -25,6 +25,7 @@ use crate::NlMeansSettings;
 use crate::band;
 use crate::band::Band;
 use crate::band::Source;
+use crate::sealed::Sealed;
 use crate::shaders::Plane;
 use crate::shaders::Shaders;
 
@@ -35,7 +36,7 @@ const NAME: &str = "nl_means";
 const BAND_ROWS: usize = 64;
 
 /// Adds the denoiser to [`Clip`].
-pub trait NlMeansExt: Sized {
+pub trait NlMeansExt: Sealed + Sized {
     /// Removes noise by averaging samples whose surroundings look alike. Frames
     /// around the current one are left out if they are interlaced or state other
     /// colours.
@@ -87,7 +88,7 @@ fn denoised(name: &'static str, inputs: Vec<Clip>, settings: &NlMeansSettings) -
     let filter = NlMeans {
         name,
         output: inputs[0].info().clone(),
-        settings: *settings,
+        settings: settings.clone(),
         shaders: Shaders::new(settings),
         input_count: inputs.len(),
     };

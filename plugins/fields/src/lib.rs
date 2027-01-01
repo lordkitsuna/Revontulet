@@ -26,6 +26,7 @@ mod levels;
 mod nearby;
 mod number;
 mod rows;
+mod sealed;
 mod tdeint;
 mod times;
 mod timing;

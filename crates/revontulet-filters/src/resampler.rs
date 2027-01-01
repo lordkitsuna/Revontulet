@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn the_same_size_changes_nothing() {
-        let kernel = ResizeKernel::Bicubic { b: 1.0, c: 0.0 };
+        let kernel = ResizeKernel::bicubic(1.0, 0.0);
         assert_eq!(apply(kernel, &[1.0, 5.0, 2.0], 3), [1.0, 5.0, 2.0]);
     }
 
@@ -396,7 +396,7 @@ mod tests {
         let ramp: Vec<f32> = (0u8..64).map(f32::from).collect();
         for kernel in [
             ResizeKernel::Bilinear,
-            ResizeKernel::Bicubic { b: 0.0, c: 0.5 },
+            ResizeKernel::bicubic(0.0, 0.5),
             ResizeKernel::Spline36,
         ] {
             for count in [32, 128] {
@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn extreme_sizes_work() {
         for (from, to) in [(1, 1), (1, 50), (50, 1), (2, 3), (1000, 7)] {
-            for kernel in [ResizeKernel::Lanczos { taps: 16 }, ResizeKernel::Point] {
+            for kernel in [ResizeKernel::lanczos(16), ResizeKernel::Point] {
                 let scaled = apply(kernel, &vec![3.0; from], to);
                 assert_eq!(scaled.len(), to);
                 for value in scaled {

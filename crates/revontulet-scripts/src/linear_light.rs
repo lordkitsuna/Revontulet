@@ -28,7 +28,7 @@ use revontulet_filters::ResizeKernel;
 use crate::doubler::Doubler;
 
 /// Soft, and without any ringing.
-const HERMITE: ResizeKernel = ResizeKernel::Bicubic { b: 0.0, c: 0.0 };
+const HERMITE: ResizeKernel = ResizeKernel::bicubic(0.0, 0.0);
 
 /// White, as formulas see it.
 const WHITE: f32 = 255.0;
@@ -60,7 +60,7 @@ impl GoodResizeSettings {
 }
 
 /// For [`in_linear_light`](crate::ScriptsExt::in_linear_light).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct LinearLightSettings {
     /// Bends the light so that dark and bright edges ring alike, which is good for enlarging and
@@ -69,7 +69,7 @@ pub struct LinearLightSettings {
 }
 
 /// The shape of an S that light is bent to.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Sigmoid {
     /// How steep it is, from 1 to 20. 6.5 by default.

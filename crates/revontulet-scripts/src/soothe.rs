@@ -20,7 +20,7 @@ const MAX_RADIUS: usize = 10;
 
 /// How [`soothe`](crate::ScriptsExt::soothe) works. Its strengths go from 0, which leaves out that
 /// step, to 1.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SootheSettings {
     /// How much of the change goes that frames before and after do not have at the same place. 0.75 by

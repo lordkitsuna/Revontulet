@@ -12,10 +12,11 @@ use crate::block_codec;
 use crate::bm3d;
 use crate::dct_filter;
 use crate::dfttest;
+use crate::sealed::Sealed;
 use crate::wnnm;
 
 /// Adds the filters of this plugin to [`Clip`].
-pub trait FrequencyExt: Sized {
+pub trait FrequencyExt: Sealed + Sized {
     /// Removes noise. For each block of 8x8 samples it finds those most alike, in the frame
     /// and the ones around it, and removes the weak frequencies of all of them together.
     ///

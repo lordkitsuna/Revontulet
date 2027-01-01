@@ -358,7 +358,8 @@ fn deband_with_detail_is_the_same_on_the_gpu() {
         for change in changes {
             let mut settings = with_detail(change);
             settings.samples = samples;
-            let is_gradual = settings.detail.is_some_and(|detail| detail.is_gradual);
+            let detail = settings.detail.as_ref();
+            let is_gradual = detail.is_some_and(|detail| detail.is_gradual);
             // The curve of the fade is not equal to the last bit.
             let steps = if is_gradual { 1.0 } else { 0.0 };
             settings.luma_threshold = 2.3;

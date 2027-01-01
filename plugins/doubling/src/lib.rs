@@ -31,6 +31,7 @@ mod nnedi3;
 mod plan;
 mod rows;
 mod sangnom;
+mod sealed;
 mod times;
 
 pub use doubling_ext::DoublingExt;

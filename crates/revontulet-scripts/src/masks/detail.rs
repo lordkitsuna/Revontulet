@@ -30,7 +30,7 @@ const AROUND: [(i32, i32); 8] = [
 ];
 
 /// What [`detail_mask`](crate::ScriptsExt::detail_mask) takes for detail.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DetailMaskSettings {
     /// Where the samples in a circle span this much or more, there is texture: `brz_mm`. In steps

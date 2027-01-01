@@ -113,10 +113,7 @@ fn distance(a: &Frame, b: &Frame) -> f32 {
 
 fn bobbed(clip: Clip, order: FieldOrder) -> Clip {
     let mut settings = settings(|_| ()).interpolation;
-    settings.rows = Rows::Deinterlaced {
-        order,
-        both_fields: true,
-    };
+    settings.rows = Rows::of_both_fields(order);
     let bobbed = clip.set_field_order(order).nnedi3(&settings);
     bobbed.expect("valid settings")
 }
