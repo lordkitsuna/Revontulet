@@ -280,7 +280,7 @@ impl<'run> Planner<'run> {
                     self.folder,
                     self.files,
                     what,
-                    current.file_with_sound(),
+                    &current.opened(),
                 )?;
                 self.read.extend(saving.sound_file().map(Path::to_owned));
                 if self
@@ -303,10 +303,18 @@ impl<'run> Planner<'run> {
 }
 
 impl Current {
-    /// The file whose sound fits the clip, or why it does not.
-    fn file_with_sound(&self) -> Result<Opened<'_>, &str> {
+    fn opened(&self) -> Opened<'_> {
+        Opened {
+            file: &self.file,
+            clip: &self.opened,
+            misfit: self.misfit(),
+        }
+    }
+
+    /// Why the sound of the file would not fit the clip.
+    fn misfit(&self) -> Option<&'static str> {
         if let Some(step) = &self.moved_by {
-            return Err(match step.as_str() {
+            return Some(match step.as_str() {
                 "trim" => "`trim` cut the clip",
                 "join" => "`join` put other clips after it",
                 _ => "`reverse` turned the clip around",
@@ -314,13 +322,10 @@ impl Current {
         }
         match (self.file_length, seconds(self.clip.info())) {
             (Some(before), Some(now)) if (before - now).abs() > SOUND_TOLERANCE => {
-                Err("the clip is not as long as its file")
+                Some("the clip is not as long as its file")
             }
-            (None, _) => Err("its pictures come at no constant rate"),
-            _ => Ok(Opened {
-                file: &self.file,
-                clip: &self.opened,
-            }),
+            (None, _) => Some("its pictures come at no constant rate"),
+            _ => None,
         }
     }
 }

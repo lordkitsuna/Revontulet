@@ -118,7 +118,6 @@ use revontulet_scripts::FineSharpSettings;
 use revontulet_scripts::FineSharpSurroundings;
 use revontulet_scripts::GuidedEdges;
 use revontulet_scripts::GuidedFilterSettings;
-use revontulet_scripts::OverlaySettings;
 use revontulet_scripts::QtgmcBackBlend;
 use revontulet_scripts::QtgmcLossless;
 use revontulet_scripts::QtgmcNoiseRows;
@@ -781,13 +780,6 @@ pub(crate) const STEPS: &[StepInfo] = &[
         about: "Fades into `next` over the last `frames` frames of this clip and the first of `next`, which then play at the same time. 0 plays one after the other.",
         describe: describe_crossfade,
         apply: Apply::Filter(crossfade),
-    },
-    StepInfo {
-        name: "overlay",
-        group: "ready-made",
-        about: "Lays `over` on this clip, such as a logo.",
-        describe: describe_overlay,
-        apply: Apply::Filter(overlay),
     },
     StepInfo {
         name: "fix_edge_lines",
@@ -3606,30 +3598,6 @@ fn crossfade(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let next: Clip = given.need("next")?;
     let frames: usize = given.need("frames")?;
     clip.crossfade(next, frames)
-        .map_err(|error| error.to_string())
-}
-
-fn describe_overlay(list: &mut Description) {
-    list.needs::<Clip>("over", "The clip to lay on this one.");
-    let settings = OverlaySettings::default();
-    list.has("column", "The column of the clip where the overlay begins. Below 0, its first columns are cut off. Even where U and V have half the columns. 0 by default.", &settings.column);
-    list.has("row", "The same for rows.", &settings.row);
-    list.has("mask", "How much of the overlay shows: all where this is white. It has the overlay's size and length. By default everything shows.", &settings.mask);
-    list.has(
-        "opacity",
-        "Multiplies the mask, from 0 to 1. 1 by default.",
-        &settings.opacity,
-    );
-}
-
-fn overlay(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
-    let over: Clip = given.need("over")?;
-    let mut settings = OverlaySettings::default();
-    given.set("column", &mut settings.column)?;
-    given.set("row", &mut settings.row)?;
-    given.set("mask", &mut settings.mask)?;
-    given.set("opacity", &mut settings.opacity)?;
-    clip.overlay(over, &settings)
         .map_err(|error| error.to_string())
 }
 

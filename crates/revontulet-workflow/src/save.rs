@@ -61,14 +61,14 @@ pub(crate) struct Saving {
 }
 
 impl Saving {
-    /// `opened` is the file whose sound still fits the clip, or why there is none. Makes the
-    /// first frame, as much of what can go wrong shows there.
+    /// `opened` is the file that the clip comes from. Makes the first frame, as much of what can go
+    /// wrong shows there.
     pub(crate) fn new(
         clip: Clip,
         folder: &Path,
         files: &Files,
         (file, settings): (PathBuf, SaveSettings),
-        opened: Result<Opened<'_>, &str>,
+        opened: &Opened<'_>,
     ) -> Result<Self, String> {
         let file = files.new_file(&folder.join(file))?;
         if !settings.overwrite && file.exists() {
@@ -79,18 +79,7 @@ impl Saving {
         }
         let sound = match settings.audio.as_str() {
             "none" => Sound::Without,
-            "copy" => {
-                let opened = opened.map_err(|reason| {
-                    format!(
-                        "the sound of the opened file does not fit any more: {reason}. Write \
-                         audio=none, or audio= and a file with the right sound"
-                    )
-                })?;
-                Sound::Opened {
-                    delay: opened.delay()?,
-                    file: opened.file.to_owned(),
-                }
-            }
+            "copy" => opened.sound()?,
             other => Sound::Other(files.media(&folder.join(other))?),
         };
         if clip.info().frame_rate.is_none() {
@@ -288,25 +277,56 @@ impl Words {
 pub(crate) struct Opened<'run> {
     pub(crate) file: &'run Path,
     pub(crate) clip: &'run Clip,
+    /// Why its sound would not fit what the clip has become.
+    pub(crate) misfit: Option<&'static str>,
 }
 
 impl Opened<'_> {
+    fn sound(&self) -> Result<Sound, String> {
+        match self.misfit {
+            None => Ok(Sound::Opened {
+                delay: self.delay()?,
+                file: self.file.to_owned(),
+            }),
+            Some(_) if !self.has_sound()? => Ok(Sound::Without),
+            Some(reason) => Err(format!(
+                "the sound of the opened file does not fit any more: {reason}. Write audio=none, \
+                 or audio= and a file with the right sound"
+            )),
+        }
+    }
+
+    fn has_sound(&self) -> Result<bool, String> {
+        let found = self.probe(&["-select_streams", "a", "-show_entries", "stream=index"])?;
+        Ok(!found.trim().is_empty())
+    }
+
+    /// What ffprobe says about the file, without names.
+    fn probe(&self, arguments: &[&str]) -> Result<String, String> {
+        let mut name = OsString::from("file:");
+        name.push(self.file);
+        let mut command = Command::new("ffprobe");
+        command
+            .args(["-v", "error"])
+            .args(arguments)
+            .args(["-of", "default=noprint_wrappers=1:nokey=1"])
+            .arg(name);
+        let output = child::output(&mut command, Vec::new())?;
+        if !output.status.success() {
+            return Err(format!("ffprobe failed: {}", beginning(&output.stderr)));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
     /// How many seconds after the beginning of the file its first frame is shown.
     fn delay(&self) -> Result<f64, String> {
         let first = self.clip.frame(0).map_err(|error| error.to_string())?;
         let Some(shown) = first.properties().timestamp else {
             return Ok(0.0);
         };
-        let mut name = OsString::from("file:");
-        name.push(self.file);
-        let mut command = Command::new("ffprobe");
-        command
-            .args(["-v", "error", "-show_entries", "format=start_time"])
-            .args(["-of", "default=noprint_wrappers=1:nokey=1"])
-            .arg(name);
-        let output = child::output(&mut command, Vec::new())?;
+        let found = self.probe(&["-show_entries", "format=start_time"])?;
         // Pictures have no time, and no sound either.
-        let begins: Option<f64> = String::from_utf8_lossy(&output.stdout).trim().parse().ok();
+        let begins: Option<f64> = found.trim().parse().ok();
         Ok(begins.map_or(0.0, |begins| {
             (stream_words::number(shown) - begins).max(0.0)
         }))

@@ -126,6 +126,98 @@ fn the_sound_comes_along_while_it_fits() {
     assert_eq!(folder.streams("cut.mkv", "codec_type"), "video", "no sound");
 }
 
+/// A picture of one colour, of 16 by 16 pixels.
+fn picture(folder: &Folder, colour: &str, file: &str) {
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .arg(format!("color={colour}:s=16x16,format=rgb24"))
+        .args(["-frames:v", "1"])
+        .arg(folder.0.join(file))
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success(), "a picture");
+}
+
+#[test]
+fn a_file_without_sound_needs_no_words_about_it() {
+    let folder = Folder::new("silent");
+    for cut in ["trim from=3", "reverse", "set_frame_rate 50"] {
+        folder
+            .run(&format!(
+                "open h264_bframes.mkv\n{cut}\nsave cut.mkv speed=ultrafast overwrite=yes"
+            ))
+            .unwrap_or_else(|problem| panic!("{cut}: {problem}"));
+    }
+}
+
+/// The mean of Y, U and V in 12 by 12 pixels of the last frame.
+fn last_means(folder: &Folder, file: &str, column: usize, row: usize) -> Vec<f64> {
+    let output = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(folder.0.join(file))
+        .arg("-vf")
+        .arg(format!("crop=12:12:{column}:{row},format=yuv444p"))
+        .args(["-f", "rawvideo", "-"])
+        .output()
+        .expect("ffmpeg runs");
+    let planes = output.stdout.rchunks(144).take(3);
+    let mut means: Vec<f64> = planes
+        .map(|plane| plane.iter().copied().map(f64::from).sum::<f64>() / 144.0)
+        .collect();
+    means.reverse();
+    means
+}
+
+#[test]
+fn a_picture_lies_on_every_frame() {
+    let folder = Folder::new("overlay");
+    picture(&folder, "red", "logo.png");
+    picture(&folder, "gray", "shape.png");
+    let laid = |more: &str| {
+        let text = format!(
+            "open logo.png\nas logo\nopen shape.png\nas shape\nopen h264_bframes.mkv\n\
+             set_colour matrix=bt709 range=limited chroma_location=left\nconvert bits=10\n\
+             save plain.mkv codec=ffv1 overwrite=yes\noverlay logo column=8 row=8{more}\n\
+             save laid.mkv codec=ffv1 overwrite=yes"
+        );
+        folder
+            .run(&text)
+            .unwrap_or_else(|problem| panic!("{problem}"));
+        last_means(&folder, "laid.mkv", 10, 10)
+    };
+    let is_near = |found: &[f64], wanted: [f64; 3]| {
+        found.len() == 3 && found.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1.5)
+    };
+    // Red in BT.709, in limited range.
+    let red = [63.0, 102.0, 240.0];
+    let found = laid("");
+    assert!(is_near(&found, red), "red, but {found:?}");
+    let below = last_means(&folder, "plain.mkv", 10, 10);
+    let half = [0, 1, 2].map(|plane| {
+        let share = 128.0 / 255.0;
+        red[plane] * share + below[plane] * (1.0 - share)
+    });
+    let found = laid(" mask=shape");
+    assert!(is_near(&found, half), "half of {half:?}, but {found:?}");
+    let beside = last_means(&folder, "laid.mkv", 30, 30);
+    let plain = last_means(&folder, "plain.mkv", 30, 30);
+    assert_eq!(beside, plain, "beside the picture nothing changes");
+}
+
+#[test]
+fn a_picture_does_not_glare_on_hdr() {
+    let folder = Folder::new("overlay-hdr");
+    picture(&folder, "white", "logo.png");
+    let problem = folder
+        .run(
+            "open logo.png\nas logo\nopen h264_bframes.mkv\nset_colour transfer=pq\n\
+             overlay logo\nsave out.mkv",
+        )
+        .expect_err("white of SDR is the brightest white in HDR");
+    assert_eq!(problem.line, 5, "{problem}");
+    assert!(problem.text.contains("HDR"), "{problem}");
+}
+
 #[test]
 fn clips_have_names() {
     let folder = Folder::new("names");

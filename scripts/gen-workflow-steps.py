@@ -36,7 +36,7 @@ TRAITS = [
 # Written by hand, because a file says them in another way.
 BY_HAND = {
     "trim", "crop", "resize", "convert", "set_colour", "splice", "set_pixel_aspect", "set_frame_rate",
-    "add_borders", "good_resize",
+    "add_borders", "good_resize", "overlay",
 }
 
 # What a step refuses, whatever it is.
@@ -141,7 +141,6 @@ REWORDED = {
     "`select_every(2, &[0])` keeps": "`select_every 2 0` keeps",
     "see `dfttest_rule`": "see `rule`",
     " The original takes `art_cnn` with the weights `R8F64`, for which the clip has to be in floats.": "",
-    " For other ways to mix the two, make `over` with `calculate` first.": "",
     "mix the result with the clip, for example with `calculate` of `revontulet-filters`.":
         "mix the result with the clip, for example with `merge`.",
     "`blur` is that of `edge_mask_settings`, and 1 is usual.": "A `blur` of 1 is usual.",

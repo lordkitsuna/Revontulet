@@ -8,6 +8,7 @@ use revontulet::ColourDescription;
 use revontulet::ColourRange;
 use revontulet::Conversion;
 use revontulet::FiltersExt;
+use revontulet::FramePick;
 use revontulet::PlaneLayout;
 use revontulet::Rational;
 use revontulet::RenderExt;
@@ -16,8 +17,10 @@ use revontulet::SampleFormat;
 use revontulet::TransferFunction;
 use revontulet_descale::DescaleKernel;
 use revontulet_scripts::GoodResizeSettings;
+use revontulet_scripts::OverlaySettings;
 use revontulet_scripts::ScriptsExt;
 
+use crate::assumed_colour;
 use crate::given::Description;
 use crate::given::Given;
 use crate::save_settings::SaveSettings;
@@ -167,6 +170,35 @@ pub(super) const STEPS: &[StepInfo] = &[
         describe: |list| list.needs::<Vec<Clip>>("next", "The clips, in order."),
         apply: Apply::Filter(join),
     },
+    StepInfo {
+        name: "overlay",
+        group: "ready-made",
+        about: "Lays another clip on this one, such as a logo. A picture stays for the whole clip, and \
+                gets its colours and number of bits.",
+        describe: |list| {
+            let usual = OverlaySettings::default();
+            list.needs::<Clip>("over", "The clip or picture to lay on this one.");
+            list.has(
+                "column",
+                "Where its left edge is. Below 0, its first columns are cut off. Even where U and V \
+                 have half the columns.",
+                &usual.column,
+            );
+            list.has("row", "Where its top edge is, in the same way.", &usual.row);
+            list.has(
+                "mask",
+                "How much of it shows: all where this is white. It has the same size. By default \
+                 everything shows.",
+                &usual.mask,
+            );
+            list.has(
+                "opacity",
+                "Multiplies the mask, from 0 to 1.",
+                &usual.opacity,
+            );
+        },
+        apply: Apply::Filter(overlay),
+    },
 ];
 
 fn describe_sides(list: &mut Description) {
@@ -298,6 +330,61 @@ fn set_pixel_aspect(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
 
 fn join(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     worded(clip.splice(given.need::<Vec<Clip>>("next")?))
+}
+
+fn overlay(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let over: Clip = given.need("over")?;
+    let mut settings = OverlaySettings::default();
+    given.set("column", &mut settings.column)?;
+    given.set("row", &mut settings.row)?;
+    given.set("mask", &mut settings.mask)?;
+    given.set("opacity", &mut settings.opacity)?;
+    settings.mask = match settings.mask {
+        // Pictures are RGB even if they are grey, and then all planes are the same.
+        Some(mask) if mask.info().layout == PlaneLayout::Rgb => Some(worded(mask.plane(0))?),
+        mask => mask,
+    };
+    let frame_count = clip.info().frame_count;
+    settings.mask = settings
+        .mask
+        .map(|mask| held(mask, frame_count))
+        .transpose()?;
+    let over = held(as_stored(over, &clip)?, frame_count)?;
+    worded(clip.overlay(over, &settings))
+}
+
+/// A picture as a clip of this length. Longer clips stay as they are.
+fn held(picture: Clip, frame_count: usize) -> Result<Clip, String> {
+    if picture.info().frame_count != 1 || frame_count == 1 {
+        return Ok(picture);
+    }
+    worded(picture.rearrange([], frame_count, |_| FramePick::new(0, 0)))
+}
+
+/// The clip with the bits and the planes of the other one.
+fn as_stored(clip: Clip, other: &Clip) -> Result<Clip, String> {
+    let (own, wanted) = (clip.info(), other.info());
+    if (own.sample, own.layout) == (wanted.sample, wanted.layout) {
+        return Ok(clip);
+    }
+    let first = other.frame(0).map_err(|error| error.to_string())?;
+    let colour = first.properties().colour;
+    if matches!(
+        colour.transfer,
+        TransferFunction::Pq | TransferFunction::Hlg
+    ) {
+        let reason = "the clip is HDR, and `over` has another format. Use `convert` on `over` first, \
+                      with the colours of the clip";
+        return Err(reason.to_owned());
+    }
+    let colour = assumed_colour::assumed(colour, wanted.layout, wanted.height);
+    let mut conversion = Conversion::default();
+    conversion.sample = Some(wanted.sample);
+    conversion.layout = Some(wanted.layout);
+    conversion.colour.matrix = colour.matrix;
+    conversion.colour.range = colour.range;
+    conversion.colour.chroma_location = colour.chroma_location;
+    worded(clip.convert(&conversion))
 }
 
 /// The formats by their number of bits.

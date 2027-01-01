@@ -51,6 +51,10 @@ overlay logo column=40 row=40
 save film-with-logo.mkv
 ```
 
+The picture stays for the whole clip and gets its format. Its transparency is not read. A second
+picture can say how much of it shows, white for all: `overlay logo mask=shape`.
+`ffmpeg -i logo.png -vf alphaextract shape.png` makes one from a transparent picture.
+
 A file may have several `save` lines. They run one after another.
 
 ## Sound
