@@ -169,11 +169,7 @@ pub(crate) fn fix_edge_lines(clip: Clip, settings: &EdgeLinesSettings) -> Result
 }
 
 fn invalid(direction: Direction, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument: direction.argument(),
-        reason,
-    }
+    Error::invalid_argument(NAME, direction.argument(), reason)
 }
 
 fn check_all(direction: Direction, lines: &[EdgeLine], info: &ClipInfo) -> Result<()> {

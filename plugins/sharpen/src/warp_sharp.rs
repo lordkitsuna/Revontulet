@@ -83,11 +83,7 @@ impl Default for WarpSharpSettings {
 }
 
 pub(crate) fn warp_sharp(clip: Clip, settings: &WarpSharpSettings) -> Result<Clip> {
-    let invalid = |argument, reason| Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    };
+    let invalid = |argument, reason| Error::invalid_argument(NAME, argument, reason);
     if settings.blur_passes > MAX_BLUR_PASSES {
         let reason = format!(
             "it is {}, but must be at most {MAX_BLUR_PASSES}",

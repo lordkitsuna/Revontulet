@@ -15,7 +15,7 @@ use crate::Result;
 /// must always give the same result.
 pub trait Filter: Send + Sync + 'static {
     /// Shown in errors, logs and profiles. Read once, when the clip is made.
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
 
     /// The format, size and length of the output. Read once, when the clip is
     /// made.
@@ -25,7 +25,7 @@ pub trait Filter: Send + Sync + 'static {
     fn request(&self, n: usize, requests: &mut Requests);
 
     /// Asks for more frames after seeing the first ones. Rarely needed.
-    /// Called exactly once per render, when every frame from `request` is
+    /// Called once each time a frame is made, when every frame from `request` is
     /// ready. Asking again for a ready frame does nothing. When the filter works
     /// on the GPU, the frames have properties but no samples.
     ///

@@ -13,7 +13,5 @@ pub(crate) fn failed(error: &GpuError) -> Error {
 
 /// The error for work that makes no sense.
 pub(crate) fn wrong(reason: impl Into<String>) -> Error {
-    Error::Gpu {
-        reason: reason.into(),
-    }
+    Error::gpu(reason)
 }

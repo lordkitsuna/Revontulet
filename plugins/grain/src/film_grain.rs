@@ -113,11 +113,11 @@ impl FilmGrainSettings {
             ("blur", self.blur, LEAST_BLUR, MOST_BLUR),
         ] {
             if !(least..=most).contains(&value) {
-                return Err(Error::InvalidArgument {
-                    filter: NAME,
+                return Err(Error::invalid_argument(
+                    NAME,
                     argument,
-                    reason: format!("it is {value}, but must be from {least} to {most}"),
-                });
+                    format!("it is {value}, but must be from {least} to {most}"),
+                ));
             }
         }
         Ok(())
@@ -289,11 +289,11 @@ impl Levels {
                 black: 16.0 * step,
                 reach: 219.0 * step,
             }),
-            _ => Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "clip",
-                reason: "the frame does not state its range: set it with `set_colour`".to_owned(),
-            }),
+            _ => Err(Error::invalid_argument(
+                NAME,
+                "clip",
+                "the frame does not state its range: set it with `set_colour`",
+            )),
         }
     }
 
@@ -484,11 +484,11 @@ fn check_fields(properties: &FrameProperties) -> Result<()> {
     ) {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
-        filter: NAME,
-        argument: "clip",
-        reason: "it is interlaced, so rows of two moments would be mixed".to_owned(),
-    })
+    Err(Error::invalid_argument(
+        NAME,
+        "clip",
+        "it is interlaced, so rows of two moments would be mixed",
+    ))
 }
 
 impl FilmGrain {

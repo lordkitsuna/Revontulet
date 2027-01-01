@@ -62,11 +62,11 @@ pub(crate) fn deblend(
     check_length("source", source_clip, wanted)?;
     let (found, needed) = (source_clip.info().shape(), matched.info().shape());
     if found != needed {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "source",
-            reason: format!("it has {found:?}, but the clip has {needed:?}"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "source",
+            format!("it has {found:?}, but the clip has {needed:?}"),
+        ));
     }
     check_length("combed", &combed, Some(frames))?;
     let mut taken_apart = taken_apart(&matched, source)?;
@@ -97,11 +97,11 @@ fn check_length(argument: &'static str, clip: &Clip, wanted: Option<usize>) -> R
         return Ok(());
     }
     let wanted = wanted.map_or("more than possible".to_owned(), |wanted| wanted.to_string());
-    Err(Error::InvalidArgument {
-        filter: NAME,
+    Err(Error::invalid_argument(
+        NAME,
         argument,
-        reason: format!("it has {found} frames, but needs {wanted}"),
-    })
+        format!("it has {found} frames, but needs {wanted}"),
+    ))
 }
 
 fn first_sample(clip: Clip) -> Result<Clip> {

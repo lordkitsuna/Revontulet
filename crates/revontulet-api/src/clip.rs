@@ -18,7 +18,7 @@ pub struct Clip {
 }
 
 struct Node {
-    name: &'static str,
+    name: String,
     info: ClipInfo,
     inputs: Vec<Clip>,
     maker: Maker,
@@ -39,7 +39,7 @@ impl Clip {
     pub fn from_filter(inputs: Vec<Clip>, filter: impl Filter) -> Self {
         Self {
             node: Arc::new(Node {
-                name: filter.name(),
+                name: filter.name().to_owned(),
                 info: filter.output().clone(),
                 inputs,
                 maker: Maker::Filter(Box::new(filter)),
@@ -53,7 +53,7 @@ impl Clip {
     pub fn from_source(source: impl Source) -> Self {
         Self {
             node: Arc::new(Node {
-                name: source.name(),
+                name: source.name().to_owned(),
                 info: source.output().clone(),
                 inputs: Vec::new(),
                 maker: Maker::Source(Box::new(source)),
@@ -68,8 +68,8 @@ impl Clip {
         &self.node.info
     }
 
-    pub(crate) fn name(&self) -> &'static str {
-        self.node.name
+    pub(crate) fn name(&self) -> &str {
+        &self.node.name
     }
 
     pub(crate) fn inputs(&self) -> &[Clip] {

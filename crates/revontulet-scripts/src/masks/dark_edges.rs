@@ -17,17 +17,17 @@ use crate::levels;
 
 pub(crate) fn dark_edge_mask(clip: Clip, blur: f32) -> Result<Clip> {
     if clip.info().layout == PlaneLayout::Rgb {
-        return Err(Error::UnsupportedLayout {
-            filter: "dark_edge_mask",
-            found: PlaneLayout::Rgb,
-        });
+        return Err(Error::unsupported_layout(
+            "dark_edge_mask",
+            PlaneLayout::Rgb,
+        ));
     }
     if !blur.is_finite() {
-        return Err(Error::InvalidArgument {
-            filter: "dark_edge_mask",
-            argument: "blur",
-            reason: format!("it is {blur}"),
-        });
+        return Err(Error::invalid_argument(
+            "dark_edge_mask",
+            "blur",
+            format!("it is {blur}"),
+        ));
     }
     let brightness = clip.plane(0)?;
     let white = levels::mask_white(brightness.info().sample);

@@ -85,25 +85,25 @@ pub(crate) fn apply(clips: Vec<Clip>, parts: Parts<'_>) -> Result<Clip> {
     let infos: Vec<&ClipInfo> = clips.iter().map(Clip::info).collect();
     for (number, info) in infos.iter().enumerate() {
         if info.frame_count != output.frame_count {
-            return Err(Error::InvalidArgument {
-                filter: name,
-                argument: "clips",
-                reason: format!(
+            return Err(Error::invalid_argument(
+                name,
+                "clips",
+                format!(
                     "clip {number} has {} frames, but the first has {}",
                     info.frame_count, output.frame_count
                 ),
-            });
+            ));
         }
     }
     let mut planes = Vec::with_capacity(formulas.len());
     for (plane, formula) in formulas.iter().enumerate() {
         let made = formula.as_ref().map(|formula| {
             PlaneProgram::new(formula, &infos, &output, plane, kind).map_err(|reason| {
-                Error::InvalidArgument {
-                    filter: name,
-                    argument: "formulas",
-                    reason: format!("the one for plane {plane} cannot be used: {reason}"),
-                }
+                Error::invalid_argument(
+                    name,
+                    "formulas",
+                    format!("the one for plane {plane} cannot be used: {reason}"),
+                )
             })
         });
         planes.push(made.transpose()?);
@@ -129,11 +129,11 @@ impl Calculated {
     /// Fails if rows of two moments would be mixed.
     fn check(&self, source: &PlaneSource, properties: &FrameProperties) -> Result<()> {
         if source.mixes_rows && resize::is_interlaced(properties) {
-            return Err(Error::InvalidArgument {
-                filter: self.name,
-                argument: "clip",
-                reason: "it is interlaced, so rows of two moments would be mixed".to_owned(),
-            });
+            return Err(Error::invalid_argument(
+                self.name,
+                "clip",
+                "it is interlaced, so rows of two moments would be mixed",
+            ));
         }
         Ok(())
     }

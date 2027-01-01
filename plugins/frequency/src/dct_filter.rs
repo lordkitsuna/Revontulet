@@ -70,11 +70,11 @@ struct DctFilter {
 pub(crate) fn dct_filter(clip: Clip, settings: &DctFilterSettings) -> Result<Clip> {
     let is_wrong = |factor: &&f64| !(0.0..=1.0).contains(*factor);
     if let Some(factor) = settings.factors.iter().find(is_wrong) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "factors",
-            reason: format!("one is {factor}, but they must be from 0 to 1"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "factors",
+            format!("one is {factor}, but they must be from 0 to 1"),
+        ));
     }
     clip.info().validate()?;
     let matrix = matrix(&settings.factors);

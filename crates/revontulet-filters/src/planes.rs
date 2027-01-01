@@ -16,14 +16,14 @@ pub(crate) fn plane(clip: Clip, plane: usize) -> Result<Clip> {
     const NAME: &str = "plane";
     let mut output = clip.info().clone();
     let Some(size) = output.plane_size(plane) else {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "plane",
-            reason: format!(
+        return Err(Error::invalid_argument(
+            NAME,
+            "plane",
+            format!(
                 "it is {plane}, but the clip has {}, counted from 0",
                 output.plane_count()
             ),
-        });
+        ));
     };
     output.layout = PlaneLayout::Grey;
     output.width = size.width;
@@ -41,11 +41,11 @@ pub(crate) fn plane(clip: Clip, plane: usize) -> Result<Clip> {
 pub(crate) fn join_planes(clips: [Clip; 3], layout: PlaneLayout) -> Result<Clip> {
     const NAME: &str = "join_planes";
     if layout.plane_count() != clips.len() {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "layout",
-            reason: format!("{layout:?} does not have three planes"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "layout",
+            format!("{layout:?} does not have three planes"),
+        ));
     }
     let mut output = clips[0].info().clone();
     output.layout = layout;
@@ -53,10 +53,10 @@ pub(crate) fn join_planes(clips: [Clip; 3], layout: PlaneLayout) -> Result<Clip>
         let info = clip.info();
         let (size, needed) = (info.plane_size(0), output.plane_size(number));
         if (size, info.frame_count) != (needed, output.frame_count) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "others",
-                reason: format!(
+            return Err(Error::invalid_argument(
+                NAME,
+                "others",
+                format!(
                     "plane {number} would be {} frames of {} by {}, which do not fit {layout:?} \
                      with {} frames of {} by {}",
                     info.frame_count,
@@ -66,7 +66,7 @@ pub(crate) fn join_planes(clips: [Clip; 3], layout: PlaneLayout) -> Result<Clip>
                     output.width,
                     output.height
                 ),
-            });
+            ));
         }
     }
     let formulas: Vec<Option<Formula>> = (0..clips.len())

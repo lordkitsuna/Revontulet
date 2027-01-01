@@ -29,6 +29,7 @@ pub use revontulet_api::GpuPicture;
 pub use revontulet_api::GpuShader;
 pub use revontulet_api::GpuUse;
 pub use revontulet_api::GpuWork;
+pub use revontulet_api::HdrMetadata;
 pub use revontulet_api::Inputs;
 pub use revontulet_api::MasteringDisplay;
 pub use revontulet_api::MatrixCoefficients;

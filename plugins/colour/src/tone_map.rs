@@ -4,6 +4,7 @@
 use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::FrameProperties;
+use revontulet_api::HdrMetadata;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
@@ -228,16 +229,11 @@ fn pq_light(sample: f32) -> f32 {
 /// What is true of the screen and the light before is not true any more.
 fn relabel(properties: &mut FrameProperties) {
     properties.colour.transfer = TransferFunction::Linear;
-    properties.mastering_display = None;
-    properties.content_light = None;
+    properties.hdr = HdrMetadata::default();
 }
 
 fn invalid(argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(NAME, argument, reason)
 }
 
 pub(crate) fn tone_map(clip: Clip, curve: &ToneCurve, exposure: f32) -> Result<Clip> {

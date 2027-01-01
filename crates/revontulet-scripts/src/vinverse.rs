@@ -47,11 +47,11 @@ impl VinverseSettings {
         ];
         for (argument, number, most) in numbers {
             if !(0.0..=most).contains(&number) {
-                return Err(Error::InvalidArgument {
-                    filter: "vinverse",
+                return Err(Error::invalid_argument(
+                    "vinverse",
                     argument,
-                    reason: format!("it is {number}, but must be from 0 to {most}"),
-                });
+                    format!("it is {number}, but must be from 0 to {most}"),
+                ));
             }
         }
         Ok(())

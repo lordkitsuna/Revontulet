@@ -59,11 +59,7 @@ impl<'clip> Reference<'clip> {
         let frame_count = self.clip.info().frame_count;
         if n >= frame_count {
             // The caller stands where a filter would, with the clip as its input 0.
-            return Err(Error::OutOfRange {
-                input: 0,
-                frame: n,
-                frame_count,
-            });
+            return Err(Error::out_of_range(0, n, frame_count));
         }
         self.render(self.clip, n)
     }

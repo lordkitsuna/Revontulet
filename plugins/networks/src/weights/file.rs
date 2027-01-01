@@ -60,10 +60,7 @@ impl Weights {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let bytes = read(path)?;
-        let found = found(&bytes).map_err(|unusable| Error::Open {
-            file: path.to_owned(),
-            reason: unusable.to_string(),
-        })?;
+        let found = found(&bytes).map_err(|unusable| Error::open(path, unusable.to_string()))?;
         Ok(Self {
             tensors: Arc::new(found.tensors),
             steps: found.steps.into(),
@@ -89,20 +86,17 @@ impl Weights {
 }
 
 fn read(path: &Path) -> Result<Vec<u8>> {
-    let failed = |source| Error::Io {
-        action: "reading the weights of a network",
-        source: Arc::new(source),
-    };
+    let failed = |source| Error::io("reading the weights of a network", source);
     let file = File::open(path).map_err(failed)?;
     let mut bytes = Vec::new();
     // One more, to see that there are more.
     let mut limited = file.take(MOST_BYTES + 1);
     limited.read_to_end(&mut bytes).map_err(failed)?;
     if bytes.len() as u64 > MOST_BYTES {
-        return Err(Error::Open {
-            file: path.to_owned(),
-            reason: "it has more than 1 GiB, which no network here needs".to_owned(),
-        });
+        return Err(Error::open(
+            path,
+            "it has more than 1 GiB, which no network here needs",
+        ));
     }
     Ok(bytes)
 }

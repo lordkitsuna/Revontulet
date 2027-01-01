@@ -114,11 +114,7 @@ fn pixel(at: vec2<i32>) -> f32 {{
 pub(crate) fn tweak(clip: Clip, settings: &TweakSettings) -> Result<Clip> {
     let info = clip.info().clone();
     info.validate()?;
-    let invalid = |argument, reason| Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    };
+    let invalid = |argument, reason| Error::invalid_argument(NAME, argument, reason);
     if info.layout == PlaneLayout::Rgb {
         let reason = "it is RGB: convert it to YUV first".to_owned();
         return Err(invalid("clip", reason));

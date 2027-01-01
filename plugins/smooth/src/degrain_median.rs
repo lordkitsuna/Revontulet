@@ -96,13 +96,7 @@ fn pairs(settings: &DegrainMedianSettings) -> Vec<Pair> {
 }
 
 pub(crate) fn degrain_median(clip: Clip, settings: &DegrainMedianSettings) -> Result<Clip> {
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
     if settings.mode > 5 {
         let reason = format!("it is {}, but must be from 0 to 5", settings.mode);
         return invalid("mode", reason);

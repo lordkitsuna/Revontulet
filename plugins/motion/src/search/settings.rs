@@ -131,13 +131,8 @@ impl RefineSettings {
 
 impl SearchSettings {
     pub(super) fn validate(&self, filter: &'static str) -> Result<()> {
-        let invalid = |argument, reason: String| {
-            Err(Error::InvalidArgument {
-                filter,
-                argument,
-                reason,
-            })
-        };
+        let invalid =
+            |argument, reason: String| Err(Error::invalid_argument(filter, argument, reason));
         if !(1..=MOST_FRAMES).contains(&self.frames) {
             let reason = format!("it is {}, but must be from 1 to {MOST_FRAMES}", self.frames);
             return invalid("frames", reason);

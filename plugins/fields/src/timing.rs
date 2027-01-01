@@ -38,11 +38,7 @@ impl Timing {
         order: FieldOrder,
         guide: Option<&Clip>,
     ) -> Result<Self> {
-        let invalid = |argument, reason: &str| Error::InvalidArgument {
-            filter: name,
-            argument,
-            reason: reason.to_owned(),
-        };
+        let invalid = |argument, reason: &str| Error::invalid_argument(name, argument, reason);
         if order == FieldOrder::Progressive {
             return Err(invalid(
                 "order",
@@ -100,11 +96,11 @@ impl Timing {
                 (FieldOrder::BottomFirst, Moment::First)
                 | (FieldOrder::TopFirst, Moment::Second) => Some(0),
                 _ => {
-                    return Err(Error::InvalidArgument {
-                        filter: self.name,
-                        argument: "order",
-                        reason: format!("frame {number} does not state its field_order, so set it"),
-                    });
+                    return Err(Error::invalid_argument(
+                        self.name,
+                        "order",
+                        format!("frame {number} does not state its field_order, so set it"),
+                    ));
                 }
             };
         let mut properties = found.clone();

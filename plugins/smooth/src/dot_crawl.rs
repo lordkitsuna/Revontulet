@@ -67,11 +67,11 @@ pub(crate) fn remove_dot_crawl(clip: Clip, settings: &DotCrawlSettings) -> Resul
     ];
     for (argument, value, least) in limits {
         if !(least..=255.0).contains(&value) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
+            return Err(Error::invalid_argument(
+                NAME,
                 argument,
-                reason: format!("it is {value}, but must be from {least} to 255"),
-            });
+                format!("it is {value}, but must be from {least} to 255"),
+            ));
         }
     }
     let step = point_filter::step(clip.info().sample);

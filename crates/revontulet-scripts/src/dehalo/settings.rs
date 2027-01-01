@@ -79,22 +79,22 @@ pub(crate) fn check(
     if (least..=most).contains(&found) {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
+    Err(Error::invalid_argument(
         filter,
         argument,
-        reason: format!("it is {found}, but must be from {least} to {most}"),
-    })
+        format!("it is {found}, but must be from {least} to {most}"),
+    ))
 }
 
 pub(super) fn check_radius(filter: &'static str, radius: usize) -> Result<()> {
     if (1..=16).contains(&radius) {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
+    Err(Error::invalid_argument(
         filter,
-        argument: "radius",
-        reason: format!("it is {radius}, but must be from 1 to 16"),
-    })
+        "radius",
+        format!("it is {radius}, but must be from 1 to 16"),
+    ))
 }
 
 /// For clips with one plane.
@@ -113,19 +113,12 @@ pub(super) fn check_same(
         format!("{frames} frames of {width}x{height} in {sample:?}")
     };
     let reason = format!("it has {}, and the clip {}", text(found), text(expected));
-    Err(Error::InvalidArgument {
-        filter,
-        argument,
-        reason,
-    })
+    Err(Error::invalid_argument(filter, argument, reason))
 }
 
 pub(crate) fn check_layout(filter: &'static str, clip: &Clip) -> Result<()> {
     if clip.info().layout == PlaneLayout::Rgb {
-        return Err(Error::UnsupportedLayout {
-            filter,
-            found: PlaneLayout::Rgb,
-        });
+        return Err(Error::unsupported_layout(filter, PlaneLayout::Rgb));
     }
     Ok(())
 }
@@ -161,11 +154,11 @@ impl FineDehaloSettings {
         ];
         for (argument, [least, most]) in edges {
             if !(0.0 <= least && least < most && most <= 1000.0) {
-                return Err(Error::InvalidArgument {
+                return Err(Error::invalid_argument(
                     filter,
                     argument,
-                    reason: format!("{least} and {most} do not rise from 0 to at most 1000"),
-                });
+                    format!("{least} and {most} do not rise from 0 to at most 1000"),
+                ));
             }
         }
         Ok(())

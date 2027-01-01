@@ -23,11 +23,7 @@ struct Average {
 /// `weights` go from the earliest frame to the latest.
 pub(crate) fn average_frames(clip: Clip, weights: &[f32]) -> Result<Clip> {
     const NAME: &str = "average_frames";
-    let invalid = |reason: &str| Error::InvalidArgument {
-        filter: NAME,
-        argument: "weights",
-        reason: reason.to_owned(),
-    };
+    let invalid = |reason: &str| Error::invalid_argument(NAME, "weights", reason);
     let radius = weights.len() / 2;
     if weights.len().is_multiple_of(2) || radius > temporal_median::MAX_RADIUS {
         return Err(invalid("there must be an odd number of them, up to 13"));

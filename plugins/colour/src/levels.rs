@@ -70,13 +70,7 @@ impl Levels {
         let Some(most) = self.sample.max_value() else {
             return Ok(full(1.0));
         };
-        let refuse = |reason: &str| {
-            Err(Error::InvalidArgument {
-                filter,
-                argument: "clip",
-                reason: reason.to_owned(),
-            })
-        };
+        let refuse = |reason: &str| Err(Error::invalid_argument(filter, "clip", reason));
         match properties.colour.range {
             ColourRange::Full => Ok(full(most.into())),
             ColourRange::Limited if self.is_rgb => {

@@ -78,13 +78,7 @@ struct PlaneSettings {
 }
 
 pub(crate) fn guided_filter(clip: Clip, settings: &GuidedFilterSettings) -> Result<Clip> {
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
     if !(0.0..=255.0).contains(&settings.strength) {
         let reason = format!("it is {}, but must be from 0 to 255", settings.strength);
         return invalid("strength", reason);

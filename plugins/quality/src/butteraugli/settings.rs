@@ -40,10 +40,10 @@ impl ButteraugliSettings {
         if (1.0..=10_000.0).contains(&self.brightness) {
             return Ok(());
         }
-        Err(Error::InvalidArgument {
+        Err(Error::invalid_argument(
             filter,
-            argument: "brightness",
-            reason: format!("it is {}, but has to be from 1 to 10000", self.brightness),
-        })
+            "brightness",
+            format!("it is {}, but has to be from 1 to 10000", self.brightness),
+        ))
     }
 }

@@ -22,17 +22,14 @@ const ROUNDING: f32 = 1e-3;
 
 pub(crate) fn scene_starts(clip: Clip, threshold: f32) -> Result<Clip> {
     if clip.info().layout == PlaneLayout::Rgb {
-        return Err(Error::UnsupportedLayout {
-            filter: NAME,
-            found: PlaneLayout::Rgb,
-        });
+        return Err(Error::unsupported_layout(NAME, PlaneLayout::Rgb));
     }
     if !(0.0..=255.0).contains(&threshold) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "threshold",
-            reason: format!("it is {threshold}, but must be from 0 to 255"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "threshold",
+            format!("it is {threshold}, but must be from 0 to 255"),
+        ));
     }
     let info = clip.info().clone();
     let brightness = floats::of(clip.clone().plane(0)?)?;

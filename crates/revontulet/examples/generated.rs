@@ -18,11 +18,11 @@ fn main() -> Result<()> {
         None | Some("8") => SampleFormat::U8,
         Some("10") => SampleFormat::U10,
         Some(other) => {
-            return Err(Error::InvalidArgument {
-                filter: "generated",
-                argument: "bits per sample",
-                reason: format!("it is {other}, but must be 8 or 10"),
-            });
+            return Err(Error::invalid_argument(
+                "generated",
+                "bits per sample",
+                format!("it is {other}, but must be 8 or 10"),
+            ));
         }
     };
     let shape = FrameShape::new(sample, PlaneLayout::Yuv420, 1920, 1080);

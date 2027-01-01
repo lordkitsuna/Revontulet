@@ -52,13 +52,7 @@ impl Default for SootheSettings {
 
 impl SootheSettings {
     fn validate(&self) -> Result<()> {
-        let invalid = |argument, reason| {
-            Err(Error::InvalidArgument {
-                filter: NAME,
-                argument,
-                reason,
-            })
-        };
+        let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
         let scene_threshold = self.scene_threshold.unwrap_or(0.0);
         for (argument, value, most) in [
             ("over_time", self.over_time, 1.0),

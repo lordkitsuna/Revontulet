@@ -301,10 +301,10 @@ fn a_panic_ends_the_render() {
                 matches!(
                     &result,
                     Err(Error::InFilter {
-                        filter: "count",
+                        filter,
                         frame: 1,
                         ..
-                    })
+                    }) if filter == "count"
                 ),
                 "{result:?}"
             );

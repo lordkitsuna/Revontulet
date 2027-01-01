@@ -47,11 +47,11 @@ pub(crate) fn eedi2(clip: Clip, settings: &Eedi2Settings) -> Result<Clip> {
     settings.validate()?;
     let info = clip.info();
     let Some(most) = info.sample.max_value() else {
-        return Err(Error::InvalidArgument {
-            filter: Eedi2::NAME,
-            argument: "clip",
-            reason: "it has floats, but only whole numbers work: convert it first".to_owned(),
-        });
+        return Err(Error::invalid_argument(
+            Eedi2::NAME,
+            "clip",
+            "it has floats, but only whole numbers work: convert it first",
+        ));
     };
     let content = Content::of(&settings.rows);
     // Columns take the place of rows then, and those of 4:2:2 have all their samples.

@@ -31,11 +31,7 @@ pub(crate) struct Task {
 impl Plan {
     /// Fails if the clip does not fit.
     pub(crate) fn try_new(name: &'static str, input: &ClipInfo, rows: &Rows) -> Result<Self> {
-        let invalid = |argument, reason: String| Error::InvalidArgument {
-            filter: name,
-            argument,
-            reason,
-        };
+        let invalid = |argument, reason: String| Error::invalid_argument(name, argument, reason);
         input.validate()?;
         let mut output = input.clone();
         if let Rows::Doubled(_) = rows {
@@ -128,12 +124,11 @@ impl Plan {
                     found.field_order,
                     FieldOrder::TopFirst | FieldOrder::BottomFirst
                 ) {
-                    return Err(Error::InvalidArgument {
-                        filter: self.name,
-                        argument: "clip",
-                        reason: "it is interlaced, so rows of two moments would be mixed"
-                            .to_owned(),
-                    });
+                    return Err(Error::invalid_argument(
+                        self.name,
+                        "clip",
+                        "it is interlaced, so rows of two moments would be mixed",
+                    ));
                 }
                 Some(field)
             }
@@ -158,11 +153,11 @@ impl Plan {
             FieldOrder::TopFirst | FieldOrder::BottomFirst
         );
         if is_interlaced && !matches!(self.rows, Rows::Replaced { .. }) {
-            return Err(Error::InvalidArgument {
-                filter: self.name,
-                argument: "guide",
-                reason: "it is interlaced, but has to look like the result".to_owned(),
-            });
+            return Err(Error::invalid_argument(
+                self.name,
+                "guide",
+                "it is interlaced, but has to look like the result",
+            ));
         }
         Ok(())
     }
@@ -187,14 +182,14 @@ impl Plan {
             (FieldOrder::BottomFirst, Moment::First) | (FieldOrder::TopFirst, Moment::Second) => {
                 Ok(Some(Field::Bottom))
             }
-            _ => Err(Error::InvalidArgument {
-                filter: self.name,
-                argument: "rows",
-                reason: format!(
+            _ => Err(Error::invalid_argument(
+                self.name,
+                "rows",
+                format!(
                     "frame {} does not state its field_order, so set it",
                     self.origin(n)
                 ),
-            }),
+            )),
         }
     }
 }

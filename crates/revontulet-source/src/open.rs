@@ -41,9 +41,8 @@ pub fn open(file: impl AsRef<Path>) -> Result<Clip> {
 pub fn open_with(file: impl AsRef<Path>, settings: &SourceSettings) -> Result<Clip> {
     let file = file.as_ref();
     let tell = |text: &str| message::tell(settings.messages, file, text);
-    let refuse = |decoder: &str, reason: String| Error::Open {
-        file: file.to_owned(),
-        reason: format!("{decoder} cannot decode it: {reason}"),
+    let refuse = |decoder: &str, reason: String| {
+        Error::open(file, format!("{decoder} cannot decode it: {reason}"))
     };
     match settings.decoder {
         Decoder::Ffmpeg => FfmpegSource::try_new(file, settings).map(Clip::from_source),

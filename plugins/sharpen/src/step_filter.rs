@@ -144,11 +144,11 @@ impl StepFilter {
             FieldOrder::TopFirst | FieldOrder::BottomFirst
         );
         if is_interlaced {
-            return Err(Error::InvalidArgument {
-                filter: self.parts.name,
-                argument: "clip",
-                reason: "it is interlaced, so rows of two moments would be mixed".to_owned(),
-            });
+            return Err(Error::invalid_argument(
+                self.parts.name,
+                "clip",
+                "it is interlaced, so rows of two moments would be mixed",
+            ));
         }
         Ok(())
     }

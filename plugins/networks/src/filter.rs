@@ -84,24 +84,15 @@ fn filtered_with(clip: Clip, task: &Task<'_>, largest: usize) -> Result<Clip> {
         strength,
         steps,
     } = task;
-    let wrong = |argument: &'static str, reason: String| Error::InvalidArgument {
-        filter: name,
-        argument,
-        reason,
-    };
+    let wrong =
+        |argument: &'static str, reason: String| Error::invalid_argument(name, argument, reason);
     let info = clip.info().clone();
     info.validate()?;
     if info.sample != SampleFormat::F32 {
-        return Err(Error::UnsupportedSample {
-            filter: name,
-            found: info.sample,
-        });
+        return Err(Error::unsupported_sample(name, info.sample));
     }
     if !matches!(info.layout, PlaneLayout::Rgb | PlaneLayout::Grey) {
-        return Err(Error::UnsupportedLayout {
-            filter: name,
-            found: info.layout,
-        });
+        return Err(Error::unsupported_layout(name, info.layout));
     }
     if !(0.0..=MOST_STRENGTH).contains(&strength) {
         let reason = format!("it is {strength}, but must be from 0 to {MOST_STRENGTH}");
@@ -172,11 +163,7 @@ impl Filtered {
         } else {
             return Ok(());
         };
-        Err(Error::InvalidArgument {
-            filter: self.name,
-            argument: "clip",
-            reason: reason.to_owned(),
-        })
+        Err(Error::invalid_argument(self.name, "clip", reason))
     }
 }
 

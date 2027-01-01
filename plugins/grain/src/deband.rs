@@ -155,11 +155,7 @@ impl Default for DebandSettings {
 }
 
 pub(crate) fn deband(clip: Clip, settings: &DebandSettings) -> Result<Clip> {
-    let invalid = |argument, reason| Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    };
+    let invalid = |argument, reason| Error::invalid_argument(NAME, argument, reason);
     if settings.range == 0 {
         return Err(invalid("range", "it must be at least 1".to_owned()));
     }

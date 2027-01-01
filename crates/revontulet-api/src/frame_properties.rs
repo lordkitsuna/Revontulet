@@ -22,9 +22,23 @@ pub struct FrameProperties {
     pub field_order: FieldOrder,
     /// How the frame was compressed in its file.
     pub picture_type: Option<PictureType>,
-    /// The screen an HDR video was made on.
+    /// What an HDR video says about its brightness.
+    pub hdr: HdrMetadata,
+}
+
+/// What an HDR video says about its brightness, for screens and for filters
+/// that map it to other screens.
+///
+/// A filter that changes brightness or colours so much that this is no longer
+/// true, such as one that makes SDR, clears all of it with
+/// `properties.hdr = HdrMetadata::default()`. That also clears fields that
+/// later versions add.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct HdrMetadata {
+    /// The screen the video was made on.
     pub mastering_display: Option<MasteringDisplay>,
-    /// How bright an HDR video gets.
+    /// How bright the video gets.
     pub content_light: Option<ContentLight>,
 }
 

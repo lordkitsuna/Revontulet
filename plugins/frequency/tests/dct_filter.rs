@@ -195,11 +195,8 @@ fn wrong_factors_and_interlaced_frames_are_refused() {
         let made = clip.clone().dct_filter(&settings(factors));
         let error = made.expect_err("the factor is out of range");
         let is_right = matches!(
-            error,
-            Error::InvalidArgument {
-                argument: "factors",
-                ..
-            }
+            &error,
+            Error::InvalidArgument { argument, .. } if argument == "factors"
         );
         assert!(is_right, "{error}");
     }

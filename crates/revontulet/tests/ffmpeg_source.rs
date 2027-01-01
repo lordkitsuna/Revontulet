@@ -174,9 +174,12 @@ fn properties_come_from_the_file() {
     assert_eq!(properties.colour.primaries, ColourPrimaries::Bt2020);
     assert_eq!(properties.colour.transfer, TransferFunction::Pq);
     assert_eq!(properties.colour.range, ColourRange::Limited);
-    let light = properties.content_light.expect("it has light levels");
+    let light = properties.hdr.content_light.expect("it has light levels");
     assert_eq!((light.max_content, light.max_frame_average), (1000, 400));
-    let display = properties.mastering_display.expect("it names the display");
+    let display = properties
+        .hdr
+        .mastering_display
+        .expect("it names the display");
     let brightest = display.max_luminance.and_then(Rational::reduced);
     assert_eq!(brightest, Some(Rational::new(1000, 1)));
     let red = display.red.and_then(|red| red.x.reduced());
@@ -243,10 +246,7 @@ fn a_missing_program_is_named() {
     assert!(
         matches!(
             &error,
-            Error::MissingFfmpeg {
-                program: "ffprobe",
-                ..
-            }
+            Error::MissingFfmpeg { program, .. } if program == "ffprobe"
         ),
         "{error:?}"
     );

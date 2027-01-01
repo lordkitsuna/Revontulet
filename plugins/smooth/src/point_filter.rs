@@ -158,11 +158,11 @@ fn add(clips: Vec<Clip>, parts: Parts, incomplete: Incomplete) -> Result<Clip> {
     for (clip, name) in clips[1..].iter().zip(parts.others) {
         let info = clip.info();
         if info.shape() != output.shape() || info.frame_count != output.frame_count {
-            return Err(Error::InvalidArgument {
-                filter: parts.name,
-                argument: name,
-                reason: "it needs the format, size and length of the filtered clip".to_owned(),
-            });
+            return Err(Error::invalid_argument(
+                parts.name,
+                *name,
+                "it needs the format, size and length of the filtered clip",
+            ));
         }
     }
     let mut rules = Vec::with_capacity(parts.rules.len());
@@ -267,14 +267,14 @@ impl PointFilter {
     }
 
     fn invalid(&self, input: usize, reason: &str) -> Error {
-        Error::InvalidArgument {
-            filter: self.name,
-            argument: match input {
+        Error::invalid_argument(
+            self.name,
+            match input {
                 0 => "clip",
                 _ => self.others[input - 1],
             },
-            reason: reason.to_owned(),
-        }
+            reason,
+        )
     }
 
     fn make<T: Sample>(

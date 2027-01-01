@@ -25,11 +25,11 @@ struct Median {
 pub(crate) fn median(clip: Clip, radius: usize) -> Result<Clip> {
     const NAME: &str = "median";
     if !(1..=MAX_RADIUS).contains(&radius) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "radius",
-            reason: format!("it is {radius}, but must be from 1 to {MAX_RADIUS}"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "radius",
+            format!("it is {radius}, but must be from 1 to {MAX_RADIUS}"),
+        ));
     }
     let sample = clip.info().sample;
     let mut rules: Vec<Option<Box<dyn Rule>>> = Vec::new();

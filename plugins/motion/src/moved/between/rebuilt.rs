@@ -70,11 +70,11 @@ pub(crate) fn rebuild_frames(
     motion.check(&clip, NAME, "motion")?;
     let info = clip.info().clone();
     if info.layout == PlaneLayout::Rgb {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "clip",
-            reason: "it is RGB, but the search needs a plane for brightness".to_owned(),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "clip",
+            "it is RGB, but the search needs a plane for brightness",
+        ));
     }
     let runs = runs(&settings.frames, info.frame_count)?;
     let between = runs
@@ -86,10 +86,10 @@ pub(crate) fn rebuild_frames(
     if let Some(&farthest) = distances.last()
         && farthest > motion.frames()
     {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "motion",
-            reason: if farthest > MOST_FRAMES {
+        return Err(Error::invalid_argument(
+            NAME,
+            "motion",
+            if farthest > MOST_FRAMES {
                 format!(
                     "there are {} frames in a row to make, and {} are the most that motion can \
                      be known for",
@@ -103,7 +103,7 @@ pub(crate) fn rebuild_frames(
                     motion.frames()
                 )
             },
-        });
+        ));
     }
     let mut inputs = vec![clip];
     for &distance in &distances {
@@ -127,13 +127,7 @@ pub(crate) fn rebuild_frames(
 }
 
 fn runs(listed: &[usize], frame_count: usize) -> Result<Vec<Run>> {
-    let invalid = |reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "frames",
-            reason,
-        })
-    };
+    let invalid = |reason| Err(Error::invalid_argument(NAME, "frames", reason));
     let mut listed = listed.to_vec();
     listed.sort_unstable();
     listed.dedup();

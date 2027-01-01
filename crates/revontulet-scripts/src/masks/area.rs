@@ -29,11 +29,7 @@ pub(crate) fn area_mask(
     rows: &Range<usize>,
     softness: f32,
 ) -> Result<Clip> {
-    let invalid = |argument, reason| Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    };
+    let invalid = |argument, reason| Error::invalid_argument(NAME, argument, reason);
     let (width, height) = (clip.info().width, clip.info().height);
     for (argument, kept, length) in [("columns", columns, width), ("rows", rows, height)] {
         if kept.is_empty() || kept.end > length {

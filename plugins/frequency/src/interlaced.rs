@@ -15,11 +15,11 @@ pub(crate) fn is_interlaced(properties: &FrameProperties) -> bool {
 /// An error if the frame is interlaced. `filter` is the name of the filter.
 pub(crate) fn refuse(filter: &'static str, properties: &FrameProperties) -> Result<()> {
     if is_interlaced(properties) {
-        return Err(Error::InvalidArgument {
+        return Err(Error::invalid_argument(
             filter,
-            argument: "clip",
-            reason: "it is interlaced, so rows of two moments would be mixed".to_owned(),
-        });
+            "clip",
+            "it is interlaced, so rows of two moments would be mixed",
+        ));
     }
     Ok(())
 }

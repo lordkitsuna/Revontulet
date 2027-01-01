@@ -59,12 +59,12 @@ pub(crate) fn properties(track: &VideoTrack, picture: &PictureInfo) -> FrameProp
     }
     // The files with fields go to FFmpeg.
     properties.field_order = FieldOrder::Progressive;
-    properties.mastering_display = stream_display(picture).or_else(|| container_display(track));
+    properties.hdr.mastering_display = stream_display(picture).or_else(|| container_display(track));
     let stream_light = picture
         .hdr
         .content_light
         .map(|light| ContentLight::new(light.max_content.into(), light.max_frame_average.into()));
-    properties.content_light = stream_light.or_else(|| {
+    properties.hdr.content_light = stream_light.or_else(|| {
         let light = container.content_light?;
         Some(ContentLight::new(
             light.max_content,

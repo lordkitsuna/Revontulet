@@ -28,29 +28,23 @@ pub(crate) fn check_alike(name: &'static str, clip: &Clip, original: &Clip) -> R
     if (original_info.shape(), original_info.frame_count) == (info.shape(), info.frame_count) {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
-        filter: name,
-        argument: INPUTS[1],
-        reason: format!(
+    Err(Error::invalid_argument(
+        name,
+        INPUTS[1],
+        format!(
             "it has {} frames of {:?}, but the clip has {} of {:?}",
             original_info.frame_count,
             original_info.shape(),
             info.frame_count,
             info.shape()
         ),
-    })
+    ))
 }
 
 /// Fails if the filter `name` cannot compare the clips, which have to be RGB in linear light.
 pub(crate) fn check_clips(name: &'static str, clip: &Clip, original: &Clip) -> Result<()> {
     check_alike(name, clip, original)?;
-    let invalid = |argument, reason: String| {
-        Err(Error::InvalidArgument {
-            filter: name,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason: String| Err(Error::invalid_argument(name, argument, reason));
     let info = clip.info();
     if (info.sample, info.layout) != (SampleFormat::F32, PlaneLayout::Rgb) {
         return invalid(
@@ -99,11 +93,7 @@ fn refuse(
 ) -> Result<()> {
     for (properties, argument) in frames.into_iter().zip(INPUTS) {
         if let Some(reason) = reason(properties) {
-            return Err(Error::InvalidArgument {
-                filter: name,
-                argument,
-                reason,
-            });
+            return Err(Error::invalid_argument(name, argument, reason));
         }
     }
     Ok(())

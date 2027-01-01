@@ -72,11 +72,11 @@ impl BlurSettings {
             if (least..=most).contains(&value) {
                 return Ok(());
             }
-            Err(Error::InvalidArgument {
-                filter: NAME,
+            Err(Error::invalid_argument(
+                NAME,
                 argument,
-                reason: format!("it is {value}, but must be from {least} to {most}"),
-            })
+                format!("it is {value}, but must be from {least} to {most}"),
+            ))
         };
         check("shutter", self.shutter, 0.0, 2.0)?;
         check("step", self.step, 0.25, 16.0)
@@ -116,11 +116,11 @@ pub(crate) fn motion_blur(clip: Clip, motion: &Motion, settings: &BlurSettings) 
     motion.check(&clip, NAME, "motion")?;
     let info = clip.info().clone();
     if info.layout == PlaneLayout::Rgb {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "clip",
-            reason: "it is RGB, but the search needs a plane for brightness".to_owned(),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "clip",
+            "it is RGB, but the search needs a plane for brightness",
+        ));
     }
     if settings.shutter == 0.0 {
         return Ok(clip);

@@ -30,13 +30,7 @@ struct Path {
 }
 
 pub(crate) fn steady(clip: Clip, camera: &Camera, settings: &SteadySettings) -> Result<Clip> {
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
     if !(1..=60).contains(&settings.frames) {
         let reason = format!("it is {}, but must be from 1 to 60", settings.frames);
         return invalid("frames", reason);

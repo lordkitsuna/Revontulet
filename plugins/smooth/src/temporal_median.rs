@@ -25,11 +25,11 @@ pub(crate) fn check_radius(filter: &'static str, radius: usize) -> Result<()> {
     if (1..=MAX_RADIUS).contains(&radius) {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
+    Err(Error::invalid_argument(
         filter,
-        argument: "radius",
-        reason: format!("it is {radius}, but must be from 1 to {MAX_RADIUS}"),
-    })
+        "radius",
+        format!("it is {radius}, but must be from 1 to {MAX_RADIUS}"),
+    ))
 }
 
 /// The current frame, then the frames at each distance: the earlier one first.

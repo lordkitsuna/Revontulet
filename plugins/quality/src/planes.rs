@@ -86,16 +86,16 @@ pub(crate) fn measured<M: PlaneMeasure>(clip: Clip, original: Clip) -> Result<Cl
     for plane in 0..info.plane_count() {
         let size = info.plane_size(plane).expect("the plane exists");
         if size.width < M::LEAST_SIDE || size.height < M::LEAST_SIDE {
-            return Err(Error::InvalidArgument {
-                filter: M::NAME,
-                argument: "clip",
-                reason: format!(
+            return Err(Error::invalid_argument(
+                M::NAME,
+                "clip",
+                format!(
                     "its plane {plane} is {} by {}, and {least} by {least} is the least",
                     size.width,
                     size.height,
                     least = M::LEAST_SIDE
                 ),
-            });
+            ));
         }
         let reading = Reading::new(info, plane);
         planes.push(PlaneShaders {

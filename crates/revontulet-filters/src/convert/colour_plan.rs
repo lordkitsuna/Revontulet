@@ -62,10 +62,7 @@ pub(crate) fn check(
                 | PlaneLayout::Yuv444
                 | PlaneLayout::Rgb
         ) {
-            return Err(Error::UnsupportedLayout {
-                filter: NAME,
-                found: shape.layout,
-            });
+            return Err(Error::unsupported_layout(NAME, shape.layout));
         }
     }
     let to_rgb = output.layout == PlaneLayout::Rgb;
@@ -314,11 +311,7 @@ fn has_subsampling(layout: PlaneLayout) -> bool {
 }
 
 pub(crate) fn invalid(argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(NAME, argument, reason)
 }
 
 /// The error for a frame that does not state something.

@@ -241,12 +241,12 @@ impl SourceReader for VulkanReader {
             Err(ReadError::DeviceLost) => "the GPU was reset".to_owned(),
             Err(ReadError::Other(reason)) => reason,
         };
-        Err(Error::Decode {
-            file: self.video.source.file.clone(),
-            decoder: DECODER,
-            frame: n,
-            reason: format!("{reason}; Decoder::Ffmpeg uses another decoder"),
-        })
+        Err(Error::decode(
+            self.video.source.file.clone(),
+            DECODER,
+            n,
+            format!("{reason}; Decoder::Ffmpeg uses another decoder"),
+        ))
     }
 }
 

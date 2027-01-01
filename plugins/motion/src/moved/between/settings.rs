@@ -61,11 +61,11 @@ impl InterpolateSettings {
     /// How many times as many frames there are, in lowest terms.
     pub(super) fn times(&self, rate: Option<Rational>) -> Result<Rational> {
         let invalid = |argument, reason: String| {
-            Err(Error::InvalidArgument {
-                filter: super::interpolated::NAME,
+            Err(Error::invalid_argument(
+                super::interpolated::NAME,
                 argument,
                 reason,
-            })
+            ))
         };
         let found = match self.rate {
             NewRate::Times(times) => times.reduced(),

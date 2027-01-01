@@ -106,11 +106,11 @@ impl Description {
             _ if get("field_order") == "progressive" => FieldOrder::Progressive,
             _ => FieldOrder::Unspecified,
         };
-        properties.mastering_display = mastering_display(&get);
+        properties.hdr.mastering_display = mastering_display(&get);
         if let (Ok(max_content), Ok(average)) =
             (get("max_content").parse(), get("max_average").parse())
         {
-            properties.content_light = Some(ContentLight::new(max_content, average));
+            properties.hdr.content_light = Some(ContentLight::new(max_content, average));
         }
         let rates = [get("avg_frame_rate"), get("r_frame_rate")];
         Ok(Self {

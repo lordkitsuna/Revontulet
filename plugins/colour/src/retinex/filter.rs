@@ -50,13 +50,7 @@ impl Default for RetinexSettings {
 impl RetinexSettings {
     fn check(&self, filter: &'static str, info: &ClipInfo) -> Result<()> {
         info.validate()?;
-        let invalid = |argument, reason| {
-            Err(Error::InvalidArgument {
-                filter,
-                argument,
-                reason,
-            })
-        };
+        let invalid = |argument, reason| Err(Error::invalid_argument(filter, argument, reason));
         if matches!(info.layout, PlaneLayout::Yuv420 | PlaneLayout::Yuv422) {
             let reason = "its U and V have other sizes: convert it to 4:4:4 first";
             return invalid("clip", reason.to_owned());
@@ -129,13 +123,7 @@ pub(crate) fn retinex(clip: Clip, settings: &RetinexSettings) -> Result<Clip> {
 pub(crate) fn retinex_rgb(clip: Clip, settings: &RetinexSettings, restore: f32) -> Result<Clip> {
     let info = clip.info().clone();
     settings.check(NAME_RGB, &info)?;
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME_RGB,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME_RGB, argument, reason));
     if info.layout != PlaneLayout::Rgb {
         return invalid("clip", "it is not RGB: convert it first".to_owned());
     }

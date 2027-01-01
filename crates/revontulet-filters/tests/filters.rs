@@ -76,7 +76,7 @@ fn trim_keeps_the_frames_asked_for() {
     assert!(
         matches!(
             clip.trim(8..11).err(),
-            Some(Error::InvalidArgument { filter: "trim", .. })
+            Some(Error::InvalidArgument { filter, .. }) if filter == "trim"
         ),
         "there is no frame 10"
     );

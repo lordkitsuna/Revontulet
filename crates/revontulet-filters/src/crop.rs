@@ -66,14 +66,14 @@ fn check_step(kept: &Range<usize>, step: usize, size: usize, argument: &'static 
     if kept.start.is_multiple_of(step) && ends_well {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
-        filter: NAME,
+    Err(Error::invalid_argument(
+        NAME,
         argument,
-        reason: format!(
+        format!(
             "{}..{} cuts through a chroma sample: both ends must be multiples of {step}",
             kept.start, kept.end
         ),
-    })
+    ))
 }
 
 struct Crop {
@@ -96,14 +96,14 @@ impl Crop {
         match (!self.top.is_multiple_of(2), chroma_is_swapped) {
             (false, false) => Ok(order),
             (true, true) => Ok(swapped),
-            _ => Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "rows",
-                reason: format!(
+            _ => Err(Error::invalid_argument(
+                NAME,
+                "rows",
+                format!(
                     "the frame is interlaced, so the first row must be a multiple of {}",
                     step * 2
                 ),
-            }),
+            )),
         }
     }
 

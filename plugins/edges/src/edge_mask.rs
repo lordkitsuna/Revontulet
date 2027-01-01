@@ -50,11 +50,7 @@ impl Default for EdgeMaskSettings {
 }
 
 fn invalid(filter: &'static str, argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(filter, argument, reason)
 }
 
 fn check(filter: &'static str, settings: &EdgeMaskSettings) -> Result<()> {

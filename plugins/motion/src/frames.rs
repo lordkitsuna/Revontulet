@@ -25,12 +25,11 @@ pub(crate) fn can_be_mixed(other: &FrameProperties, current: &FrameProperties) -
 
 pub(crate) fn refuse_interlaced(filter: &'static str, properties: &FrameProperties) -> Result<()> {
     if is_interlaced(properties) {
-        return Err(Error::InvalidArgument {
+        return Err(Error::invalid_argument(
             filter,
-            argument: "clip",
-            reason: "it is interlaced, so its frames hold two moments: deinterlace it first"
-                .to_owned(),
-        });
+            "clip",
+            "it is interlaced, so its frames hold two moments: deinterlace it first",
+        ));
     }
     Ok(())
 }

@@ -71,11 +71,7 @@ struct FieldMoves {
 }
 
 fn invalid(filter: &'static str, argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(filter, argument, reason)
 }
 
 /// 0 if the top field comes first and 1 if not. `None` if that is not stated.

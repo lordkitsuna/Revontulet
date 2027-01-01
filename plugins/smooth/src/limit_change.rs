@@ -61,11 +61,11 @@ pub(crate) fn limit_change(
         ("softness", settings.softness, [1.0, 65_535.0]),
     ] {
         if !(least..=most).contains(&value) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
+            return Err(Error::invalid_argument(
+                NAME,
                 argument,
-                reason: format!("it is {value}, but must be from {least} to {most}"),
-            });
+                format!("it is {value}, but must be from {least} to {most}"),
+            ));
         }
     }
     // As the original has it for limited range: 4 in 10 bits, and not 1023/255.

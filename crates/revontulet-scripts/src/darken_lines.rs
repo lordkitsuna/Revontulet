@@ -70,19 +70,16 @@ pub(crate) fn darken_lines(clip: Clip, settings: &DarkenLinesSettings) -> Result
         ("thinning", settings.thinning, 10.0),
     ] {
         if !(0.0..=most).contains(&value) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
+            return Err(Error::invalid_argument(
+                NAME,
                 argument,
-                reason: format!("it is {value}, but must be from 0 to {most}"),
-            });
+                format!("it is {value}, but must be from 0 to {most}"),
+            ));
         }
     }
     let layout = clip.info().layout;
     if layout == PlaneLayout::Rgb {
-        return Err(Error::UnsupportedLayout {
-            filter: NAME,
-            found: layout,
-        });
+        return Err(Error::unsupported_layout(NAME, layout));
     }
     let brightness = clip.clone().plane(0)?;
     let [sample, around] = [0, 1].map(|clip| Formula::from(Read::clip(clip).plane(0)));

@@ -51,11 +51,7 @@ impl ResizeKernel {
             }
             _ => return Ok(()),
         };
-        Err(Error::InvalidArgument {
-            filter,
-            argument,
-            reason,
-        })
+        Err(Error::invalid_argument(filter, argument, reason))
     }
 
     /// The distance in samples from which on the weight is zero. For scaling down, `stretch` is

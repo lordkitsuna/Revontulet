@@ -54,11 +54,11 @@ pub(crate) fn texture_mask(clip: Clip, settings: &TextureMaskSettings) -> Result
     let is_rising = settings.range.is_sorted_by(|one, next| one < next);
     let [begins, full, fades, ends] = settings.range;
     if !is_rising || begins < 0.0 || ends > WHITE {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "range",
-            reason: format!("{:?} do not rise from 0 to 255", settings.range),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "range",
+            format!("{:?} do not rise from 0 to 255", settings.range),
+        ));
     }
     for strength in settings.edges {
         dehalo::check(NAME, "edges", strength, [0.0, 1530.0])?;

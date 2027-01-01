@@ -54,11 +54,7 @@ impl Default for CombMaskSettings {
 }
 
 fn invalid(argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(NAME, argument, reason)
 }
 
 impl CombMaskSettings {

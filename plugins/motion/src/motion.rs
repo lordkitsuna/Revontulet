@@ -84,13 +84,15 @@ impl Motion {
     pub(crate) fn field(&self, offset: isize, filter: &'static str) -> Result<&Field> {
         let mut fields = self.fields.iter();
         let field = fields.find(|field| field.offset == offset);
-        field.ok_or_else(|| Error::InvalidArgument {
-            filter,
-            argument: "offset",
-            reason: format!(
-                "it is {offset}, but the motion is known for up to {} frames before and after",
-                self.frames()
-            ),
+        field.ok_or_else(|| {
+            Error::invalid_argument(
+                filter,
+                "offset",
+                format!(
+                    "it is {offset}, but the motion is known for up to {} frames before and after",
+                    self.frames()
+                ),
+            )
         })
     }
 
@@ -108,10 +110,10 @@ impl Motion {
         if is_alike {
             return Ok(());
         }
-        Err(Error::InvalidArgument {
+        Err(Error::invalid_argument(
             filter,
             argument,
-            reason: format!(
+            format!(
                 "it is of {} frames of {} by {}, but the clip has {} of {} by {}",
                 self.frame_count,
                 self.width,
@@ -120,6 +122,6 @@ impl Motion {
                 info.width,
                 info.height
             ),
-        })
+        ))
     }
 }

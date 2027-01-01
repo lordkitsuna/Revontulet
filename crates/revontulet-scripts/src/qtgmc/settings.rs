@@ -259,11 +259,7 @@ impl Default for QtgmcSettings {
 const MOST_STRENGTH: f32 = 16_384.0;
 
 pub(super) fn invalid(name: &'static str, argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: name,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(name, argument, reason)
 }
 
 impl QtgmcSettings {

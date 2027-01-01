@@ -58,10 +58,7 @@ impl Output {
         let worker = thread::Builder::new()
             .name("revontulet".to_owned())
             .spawn(move || run(&scheduler))
-            .map_err(|error| Error::Io {
-                action: "starting a render thread",
-                source: std::sync::Arc::new(error),
-            })?;
+            .map_err(|error| Error::io("starting a render thread", error))?;
         self.workers.push(worker);
         Ok(())
     }

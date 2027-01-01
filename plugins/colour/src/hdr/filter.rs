@@ -95,11 +95,7 @@ impl Default for HdrToSdrSettings {
 }
 
 pub(super) fn invalid(argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(NAME, argument, reason)
 }
 
 /// The curve that an HDR video has.

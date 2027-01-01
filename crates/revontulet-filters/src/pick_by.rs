@@ -33,13 +33,7 @@ struct PickBy {
 }
 
 pub(crate) fn pick_by(mut clips: Vec<Clip>, choice: Clip) -> Result<Clip> {
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
     let output = clips[0].info().clone();
     for (number, clip) in clips.iter().enumerate() {
         let info = clip.info();
@@ -94,14 +88,14 @@ impl PickBy {
         if rounded >= 0.0 && rounded < self.choice as f32 {
             return Ok(rounded as usize);
         }
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "choice",
-            reason: format!(
+        Err(Error::invalid_argument(
+            NAME,
+            "choice",
+            format!(
                 "it is {number} in frame {n}, but the clips have the numbers 0 to {}",
                 self.choice - 1
             ),
-        })
+        ))
     }
 }
 

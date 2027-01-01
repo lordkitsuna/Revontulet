@@ -75,14 +75,14 @@ impl Default for DetailMaskSettings {
 pub(crate) fn detail_mask(clip: Clip, settings: &DetailMaskSettings) -> Result<Clip> {
     let name = "detail_mask";
     if !(1..=MAX_RADIUS).contains(&settings.radius) {
-        return Err(Error::InvalidArgument {
-            filter: name,
-            argument: "radius",
-            reason: format!(
+        return Err(Error::invalid_argument(
+            name,
+            "radius",
+            format!(
                 "it is {}, but must be from 1 to {MAX_RADIUS}",
                 settings.radius
             ),
-        });
+        ));
     }
     check(name, "range", settings.range, 255.0)?;
     check(name, "edge_strength", settings.edge_strength, f32::MAX)?;
@@ -122,19 +122,16 @@ fn check(filter: &'static str, argument: &'static str, value: f32, most: f32) ->
     if (0.0..=most).contains(&value) {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
+    Err(Error::invalid_argument(
         filter,
         argument,
-        reason: format!("it is {value}, but must be from 0 to {most}"),
-    })
+        format!("it is {value}, but must be from 0 to {most}"),
+    ))
 }
 
 fn brightness(filter: &'static str, clip: Clip) -> Result<Clip> {
     if clip.info().layout == PlaneLayout::Rgb {
-        return Err(Error::UnsupportedLayout {
-            filter,
-            found: PlaneLayout::Rgb,
-        });
+        return Err(Error::unsupported_layout(filter, PlaneLayout::Rgb));
     }
     clip.plane(0)
 }

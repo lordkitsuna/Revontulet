@@ -116,11 +116,7 @@ impl Default for ColoursOverTimeSettings {
 }
 
 fn invalid(argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(NAME, argument, reason)
 }
 
 impl Likeness {
@@ -221,10 +217,7 @@ pub(crate) fn smooth_colours_over_time(
         .plane_size(1)
         .filter(|_| info.layout != PlaneLayout::Rgb)
     else {
-        return Err(Error::UnsupportedLayout {
-            filter: NAME,
-            found: info.layout,
-        });
+        return Err(Error::unsupported_layout(NAME, info.layout));
     };
     let guide = settings.guide.clone().unwrap_or_else(|| clip.clone());
     let mut brightness = guide.clone().plane(0)?;

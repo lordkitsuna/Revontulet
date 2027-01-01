@@ -148,11 +148,11 @@ impl BlockCodec {
         };
         for (argument, value, least, most) in settings {
             if !(least..=most).contains(&value) {
-                return Err(Error::InvalidArgument {
-                    filter: NAME,
+                return Err(Error::invalid_argument(
+                    NAME,
                     argument,
-                    reason: format!("it is {value}, but must be from {least} to {most}"),
-                });
+                    format!("it is {value}, but must be from {least} to {most}"),
+                ));
             }
         }
         Ok(())
@@ -370,10 +370,7 @@ pub(crate) fn compress_blocks(clip: Clip, settings: &CompressBlocksSettings) -> 
     let output = clip.info().clone();
     output.validate()?;
     if output.layout == PlaneLayout::Rgb {
-        return Err(Error::UnsupportedLayout {
-            filter: NAME,
-            found: PlaneLayout::Rgb,
-        });
+        return Err(Error::unsupported_layout(NAME, PlaneLayout::Rgb));
     }
     let mut made = Vec::with_capacity(output.plane_count());
     for (plane, &is_wanted) in settings.planes[..output.plane_count()].iter().enumerate() {

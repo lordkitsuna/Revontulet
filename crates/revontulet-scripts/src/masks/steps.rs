@@ -39,10 +39,7 @@ pub(super) fn brightness_of(
 ) -> Result<[Clip; 2]> {
     for clip in [&clip, &other] {
         if clip.info().layout == PlaneLayout::Rgb {
-            return Err(Error::UnsupportedLayout {
-                filter,
-                found: PlaneLayout::Rgb,
-            });
+            return Err(Error::unsupported_layout(filter, PlaneLayout::Rgb));
         }
     }
     let numbers = |info: &ClipInfo| (info.sample, info.width, info.height, info.frame_count);
@@ -52,11 +49,11 @@ pub(super) fn brightness_of(
             format!("{frames} frames of {width}x{height} in {sample:?}")
         };
         let (found, expected) = (text(other.info()), text(clip.info()));
-        return Err(Error::InvalidArgument {
+        return Err(Error::invalid_argument(
             filter,
             argument,
-            reason: format!("it has {found}, and the clip {expected}"),
-        });
+            format!("it has {found}, and the clip {expected}"),
+        ));
     }
     Ok([clip.plane(0)?, other.plane(0)?])
 }

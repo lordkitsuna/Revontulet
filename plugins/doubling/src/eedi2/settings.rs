@@ -66,15 +66,15 @@ impl Eedi2Settings {
             ("noise", self.noise, 0..=256),
         ] {
             if !range.contains(&value) {
-                return Err(Error::InvalidArgument {
-                    filter: "eedi2",
+                return Err(Error::invalid_argument(
+                    "eedi2",
                     argument,
-                    reason: format!(
+                    format!(
                         "it is {value}, but must be from {} to {}",
                         range.start(),
                         range.end()
                     ),
-                });
+                ));
             }
         }
         Ok(())

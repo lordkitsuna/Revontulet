@@ -139,11 +139,11 @@ impl FineSharpSettings {
                 && !allowed.contains(&value)
             {
                 let (least, most) = allowed.into_inner();
-                return Err(Error::InvalidArgument {
-                    filter: NAME,
+                return Err(Error::invalid_argument(
+                    NAME,
                     argument,
-                    reason: format!("it is {value}, but must be from {least} to {most}"),
-                });
+                    format!("it is {value}, but must be from {least} to {most}"),
+                ));
             }
         }
         Ok(())

@@ -156,11 +156,13 @@ struct CpuReader {
 impl SourceReader for CpuReader {
     fn read(&mut self, n: usize, context: &RenderContext<'_>) -> revontulet_api::Result<Frame> {
         let video = Arc::clone(&self.video);
-        let picture = self.read_picture(n).map_err(|reason| Error::Decode {
-            file: video.source.file.clone(),
-            decoder: video.decoder(),
-            frame: n,
-            reason: format!("{reason}; Decoder::Ffmpeg uses another decoder"),
+        let picture = self.read_picture(n).map_err(|reason| {
+            Error::decode(
+                video.source.file.clone(),
+                video.decoder(),
+                n,
+                format!("{reason}; Decoder::Ffmpeg uses another decoder"),
+            )
         })?;
         let mut frame = context.new_frame();
         picture.copy_to(&mut frame)?;

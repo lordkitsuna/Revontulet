@@ -53,13 +53,7 @@ impl Default for ReplaceRepeatedSettings {
 
 pub(crate) fn replace_repeated(clip: Clip, settings: &ReplaceRepeatedSettings) -> Result<Clip> {
     const NAME: &str = "replace_repeated";
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
     if !(0.0..=255.0).contains(&settings.threshold) {
         let reason = format!("it is {}, but must be from 0 to 255", settings.threshold);
         return invalid("threshold", reason);
@@ -97,10 +91,7 @@ pub(crate) fn replace_repeated(clip: Clip, settings: &ReplaceRepeatedSettings) -
 
 pub(crate) fn refuse_rgb(name: &'static str, clip: &Clip) -> Result<()> {
     if clip.info().layout == PlaneLayout::Rgb {
-        return Err(Error::UnsupportedLayout {
-            filter: name,
-            found: PlaneLayout::Rgb,
-        });
+        return Err(Error::unsupported_layout(name, PlaneLayout::Rgb));
     }
     Ok(())
 }
@@ -162,13 +153,7 @@ fn remainder(number: Formula, by: impl Into<Formula>) -> Formula {
 
 pub(crate) fn undo_decimation(clip: Clip, cycle: usize, offset: usize) -> Result<Clip> {
     const NAME: &str = "undo_decimation";
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
     if !(2..=1000).contains(&cycle) {
         let reason = format!("it is {cycle}, but must be from 2 to 1000");
         return invalid("cycle", reason);

@@ -50,17 +50,17 @@ pub(crate) fn degrain(
     motion.check(&clip, name, "motion")?;
     let (info, around_info) = (clip.info(), around.info());
     if (info.shape(), info.frame_count) != (around_info.shape(), around_info.frame_count) {
-        return Err(Error::InvalidArgument {
-            filter: name,
-            argument: "around",
-            reason: format!(
+        return Err(Error::invalid_argument(
+            name,
+            "around",
+            format!(
                 "it has {} frames of {:?}, but the clip has {} of {:?}",
                 around_info.frame_count,
                 around_info.shape(),
                 info.frame_count,
                 info.shape()
             ),
-        });
+        ));
     }
     let weighting = Weighting::Mean {
         strength: settings.strength,

@@ -55,11 +55,7 @@ impl Default for DecimateSettings {
 }
 
 pub(crate) fn decimate(clip: Clip, settings: &DecimateSettings) -> Result<Clip> {
-    let invalid = |argument, reason: String| Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    };
+    let invalid = |argument, reason: String| Error::invalid_argument(NAME, argument, reason);
     if !(2..=cycles::LONGEST).contains(&settings.cycle) {
         let reason = format!(
             "it is {}, but must be from 2 to {}",

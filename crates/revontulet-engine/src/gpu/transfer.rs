@@ -34,9 +34,9 @@ impl From<Error> for Failure {
 
 /// The memory of a frame on the GPU.
 pub(crate) fn planes(samples: &GpuSamples) -> Result<&PlanarMemory> {
-    samples.memory::<PlanarMemory>().ok_or_else(|| Error::Gpu {
-        reason: "a source made a frame that the engine does not know".to_owned(),
-    })
+    samples
+        .memory::<PlanarMemory>()
+        .ok_or_else(|| Error::gpu("a source made a frame that the engine does not know"))
 }
 
 /// The command that copies a frame in main memory to the GPU.

@@ -69,27 +69,27 @@ impl DegrainSettings {
             check_sum(filter, "strength", strength)?;
         }
         if !(1..=6).contains(&self.frames) {
-            return Err(Error::InvalidArgument {
+            return Err(Error::invalid_argument(
                 filter,
-                argument: "frames",
-                reason: format!("it is {}, but must be from 1 to 6", self.frames),
-            });
+                "frames",
+                format!("it is {}, but must be from 1 to 6", self.frames),
+            ));
         }
         for share in self.shares {
             if !(0.0..=MOST_SHARE).contains(&share) {
-                return Err(Error::InvalidArgument {
+                return Err(Error::invalid_argument(
                     filter,
-                    argument: "shares",
-                    reason: format!("one is {share}, but they must be from 0 to {MOST_SHARE}"),
-                });
+                    "shares",
+                    format!("one is {share}, but they must be from 0 to {MOST_SHARE}"),
+                ));
             }
         }
         if !(0.0..=NO_LIMIT).contains(&self.limit) {
-            return Err(Error::InvalidArgument {
+            return Err(Error::invalid_argument(
                 filter,
-                argument: "limit",
-                reason: format!("it is {}, but must be from 0 to 255", self.limit),
-            });
+                "limit",
+                format!("it is {}, but must be from 0 to 255", self.limit),
+            ));
         }
         Ok(())
     }
@@ -106,9 +106,9 @@ fn check_sum(filter: &'static str, argument: &'static str, sum: f32) -> Result<(
     if (0.0..=16_384.0).contains(&sum) {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
+    Err(Error::invalid_argument(
         filter,
         argument,
-        reason: format!("it is {sum}, but must be from 0 to 16384"),
-    })
+        format!("it is {sum}, but must be from 0 to 16384"),
+    ))
 }

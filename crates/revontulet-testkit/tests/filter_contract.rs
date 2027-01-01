@@ -164,10 +164,11 @@ fn probe(behaviour: Behaviour) -> Result<Frame> {
 fn probe_error(behaviour: Behaviour) -> Error {
     match probe(behaviour) {
         Err(Error::InFilter {
-            filter: "test.probe",
+            filter,
             frame: 1,
             source,
-        }) => Error::clone(&source),
+            ..
+        }) if filter == "test.probe" => Error::clone(&source),
         other => panic!("expected an error in test.probe, frame 1, got {other:?}"),
     }
 }
@@ -181,7 +182,8 @@ fn a_request_past_the_end_is_an_error() {
             Error::OutOfRange {
                 input: 0,
                 frame: FRAMES,
-                frame_count: FRAMES
+                frame_count: FRAMES,
+                ..
             }
         ),
         "{error:?}"
@@ -196,7 +198,8 @@ fn a_request_to_a_missing_input_is_an_error() {
             error,
             Error::NoSuchInput {
                 input: 1,
-                input_count: 1
+                input_count: 1,
+                ..
             }
         ),
         "{error:?}"
@@ -207,7 +210,14 @@ fn a_request_to_a_missing_input_is_an_error() {
 fn reading_an_unrequested_frame_is_an_error() {
     let error = probe_error(Behaviour::ReadUnrequested);
     assert!(
-        matches!(error, Error::NotRequested { input: 0, frame: 2 }),
+        matches!(
+            error,
+            Error::NotRequested {
+                input: 0,
+                frame: 2,
+                ..
+            }
+        ),
         "{error:?}"
     );
 }
@@ -220,7 +230,7 @@ fn panics_become_errors() {
         (Behaviour::PanicInRender, "broken in render"),
     ] {
         match probe_error(behaviour) {
-            Error::Panicked { message } => assert_eq!(message, expected),
+            Error::Panicked { message, .. } => assert_eq!(message, expected),
             other => panic!("expected a caught panic, got {other:?}"),
         }
     }
@@ -277,11 +287,8 @@ fn an_impossible_clip_fails_before_rendering() {
     let error = render_frame(&clip, 0).expect_err("the graph is invalid");
     assert!(
         matches!(
-            error,
-            Error::InvalidArgument {
-                filter: "test.probe",
-                ..
-            }
+            &error,
+            Error::InvalidArgument { filter, .. } if filter == "test.probe"
         ),
         "{error:?}"
     );

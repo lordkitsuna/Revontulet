@@ -23,18 +23,18 @@ pub(crate) fn descale_mask(
 ) -> Result<Clip> {
     const NAME: &str = "descale_mask";
     if !(threshold > 0.0 && threshold <= 255.0) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "threshold",
-            reason: format!("it is {threshold}, but must be above 0 and at most 255"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "threshold",
+            format!("it is {threshold}, but must be above 0 and at most 255"),
+        ));
     }
     if size.contains(&0) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "size",
-            reason: format!("it is {size:?}"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "size",
+            format!("it is {size:?}"),
+        ));
     }
     let [clip, enlarged] = steps::brightness_of(NAME, "enlarged", clip, enlarged)?;
     let white = levels::mask_white(clip.info().sample);

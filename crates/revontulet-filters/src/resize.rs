@@ -73,11 +73,7 @@ pub(crate) fn is_interlaced(properties: &FrameProperties) -> bool {
 }
 
 fn invalid(reason: &str) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument: "clip",
-        reason: reason.to_owned(),
-    }
+    Error::invalid_argument(NAME, "clip", reason)
 }
 
 impl Resize {

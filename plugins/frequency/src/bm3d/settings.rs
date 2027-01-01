@@ -61,13 +61,7 @@ impl Default for Bm3dSettings {
 impl Bm3dSettings {
     /// `name` is that of the filter to check them for, and `least_range` the least it can have.
     pub(crate) fn check(&self, name: &'static str, clip: &Clip, least_range: usize) -> Result<()> {
-        let invalid = |argument, reason| {
-            Err(Error::InvalidArgument {
-                filter: name,
-                argument,
-                reason,
-            })
-        };
+        let invalid = |argument, reason| Err(Error::invalid_argument(name, argument, reason));
         for (argument, value, least, most) in [
             ("step", self.step, 1, SIZE),
             ("range", self.range, least_range, 16),

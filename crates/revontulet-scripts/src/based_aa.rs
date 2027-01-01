@@ -124,11 +124,11 @@ fn smoothed(brightness: Clip, settings: &BasedAaSettings) -> Result<Clip> {
         return both_ways(brightness, &settings.directions);
     }
     if settings.enlargement == 1.0 {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "clip",
-            reason: format!("it is {width}x{height}, but with an enlargement of 1 must be even"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "clip",
+            format!("it is {width}x{height}, but with an enlargement of 1 must be even"),
+        ));
     }
     let mut large = settings
         .doubler

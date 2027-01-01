@@ -61,15 +61,15 @@ fn rearranged(
     let mut output = clips[0].info().clone();
     for (number, clip) in clips.iter().enumerate() {
         if clip.info().shape() != output.shape() {
-            return Err(Error::InvalidArgument {
-                filter: name,
-                argument: "others",
-                reason: format!(
+            return Err(Error::invalid_argument(
+                name,
+                "others",
+                format!(
                     "clip {number}, counted from 0, has the format {:?}, but the first has {:?}",
                     clip.info().shape(),
                     output.shape()
                 ),
-            });
+            ));
         }
     }
     output.frame_count = frame_count;
@@ -108,11 +108,7 @@ pub(crate) fn reverse(clip: Clip) -> Result<Clip> {
 
 pub(crate) fn interleave(clips: Vec<Clip>) -> Result<Clip> {
     const NAME: &str = "interleave";
-    let invalid = |reason| Error::InvalidArgument {
-        filter: NAME,
-        argument: "others",
-        reason,
-    };
+    let invalid = |reason| Error::invalid_argument(NAME, "others", reason);
     let info = clips[0].info().clone();
     for (number, clip) in clips.iter().enumerate() {
         let count = clip.info().frame_count;
@@ -137,11 +133,7 @@ pub(crate) fn interleave(clips: Vec<Clip>) -> Result<Clip> {
 
 pub(crate) fn select_every(clip: Clip, cycle: usize, offsets: &[usize]) -> Result<Clip> {
     const NAME: &str = "select_every";
-    let invalid = |argument, reason: String| Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    };
+    let invalid = |argument, reason: String| Error::invalid_argument(NAME, argument, reason);
     if cycle == 0 {
         return Err(invalid("cycle", "it is 0".to_owned()));
     }
@@ -175,14 +167,14 @@ pub(crate) fn select_every(clip: Clip, cycle: usize, offsets: &[usize]) -> Resul
 pub(crate) fn set_frame_rate(clip: Clip, rate: Rational) -> Result<Clip> {
     const NAME: &str = "set_frame_rate";
     if rate.numerator <= 0 || rate.denominator <= 0 {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "rate",
-            reason: format!(
+        return Err(Error::invalid_argument(
+            NAME,
+            "rate",
+            format!(
                 "it is {}/{}, but has to be above 0",
                 rate.numerator, rate.denominator
             ),
-        });
+        ));
     }
     let count = clip.info().frame_count;
     let choose = |n| Pick::new(0, n);

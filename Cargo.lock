@@ -364,7 +364,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "revontulet"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-engine",
@@ -376,11 +376,11 @@ dependencies = [
 
 [[package]]
 name = "revontulet-api"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "revontulet-colour"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -388,14 +388,14 @@ dependencies = [
 
 [[package]]
 name = "revontulet-demux"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-testkit",
 ]
 
 [[package]]
 name = "revontulet-descale"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-doubling"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -411,7 +411,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-edges"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "loom",
  "revontulet-api",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-fields"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-filters"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-frequency"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-grain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -460,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-motion"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-networks"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-nl-means"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-quality"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-scripts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-colour",
@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-sharpen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-smooth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-testkit",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-source"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "heifer-av1-dec",
  "heifer-hevc-dec",
@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-testkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "revontulet-api",
  "revontulet-engine",
@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "revontulet-vulkan"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cros-codecs",
  "naga",

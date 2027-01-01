@@ -50,6 +50,7 @@ pub use frame_properties::Chromaticity;
 pub use frame_properties::ContentLight;
 pub use frame_properties::FieldOrder;
 pub use frame_properties::FrameProperties;
+pub use frame_properties::HdrMetadata;
 pub use frame_properties::MasteringDisplay;
 pub use frame_properties::PictureType;
 pub use gpu_filter::GpuFilter;

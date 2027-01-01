@@ -50,19 +50,13 @@ struct Video {
 
 impl FfmpegSource {
     pub(crate) fn try_new(file: &Path, settings: &SourceSettings) -> revontulet_api::Result<Self> {
-        let open_error = |reason: String| Error::Open {
-            file: file.to_owned(),
-            reason,
-        };
+        let open_error = |reason: String| Error::open(file, reason);
         let metadata = fs::metadata(file).map_err(|error| open_error(error.to_string()))?;
         if !metadata.is_file() {
             return Err(open_error("it is not a file".to_owned()));
         }
         let process_error = |program: &'static str, codec: &str, error: ProcessError| match error {
-            ProcessError::Missing => Error::MissingFfmpeg {
-                program,
-                codec: codec.to_owned(),
-            },
+            ProcessError::Missing => Error::missing_ffmpeg(program, codec),
             ProcessError::Failed(reason) => open_error(reason),
         };
         let description = Description::read(file, settings)
@@ -131,16 +125,12 @@ struct Running {
 impl SourceReader for FfmpegReader {
     fn read(&mut self, n: usize, context: &RenderContext<'_>) -> revontulet_api::Result<Frame> {
         let raw = self.read_raw(n).map_err(|error| match error {
-            ProcessError::Missing => Error::MissingFfmpeg {
-                program: "ffmpeg",
-                codec: self.video.description.codec.clone(),
-            },
-            ProcessError::Failed(reason) => Error::Decode {
-                file: self.video.file.clone(),
-                decoder: DECODER,
-                frame: n,
-                reason,
-            },
+            ProcessError::Missing => {
+                Error::missing_ffmpeg("ffmpeg", self.video.description.codec.as_str())
+            }
+            ProcessError::Failed(reason) => {
+                Error::decode(self.video.file.clone(), DECODER, n, reason)
+            }
         })?;
         self.video.to_frame(n, &raw.samples, context)
     }

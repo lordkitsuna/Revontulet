@@ -58,8 +58,8 @@ fn stated(transfer: TransferFunction) -> FrameProperties {
     let mut properties = FrameProperties::default();
     properties.colour.primaries = ColourPrimaries::Bt2020;
     properties.colour.transfer = transfer;
-    properties.content_light = Some(ContentLight::new(1000, 400));
-    properties.mastering_display = Some(MasteringDisplay::default());
+    properties.hdr.content_light = Some(ContentLight::new(1000, 400));
+    properties.hdr.mastering_display = Some(MasteringDisplay::default());
     properties
 }
 
@@ -209,8 +209,11 @@ fn frames_say_that_they_are_ordinary_video() {
     let properties = frame.properties();
     assert_eq!(properties.colour.transfer, TransferFunction::Bt709);
     assert_eq!(properties.colour.primaries, ColourPrimaries::Bt709);
-    assert_eq!(properties.content_light, None, "it is not true any more");
-    assert_eq!(properties.mastering_display, None, "nor is this");
+    assert_eq!(
+        properties.hdr.content_light, None,
+        "it is not true any more"
+    );
+    assert_eq!(properties.hdr.mastering_display, None, "nor is this");
 }
 
 /// Black stays black, and more light never becomes less.

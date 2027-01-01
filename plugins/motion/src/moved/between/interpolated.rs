@@ -52,19 +52,19 @@ pub(crate) fn interpolate(
     motion.check(&clip, NAME, "motion")?;
     let mut info = clip.info().clone();
     if info.layout == PlaneLayout::Rgb {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "clip",
-            reason: "it is RGB, but the search needs a plane for brightness".to_owned(),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "clip",
+            "it is RGB, but the search needs a plane for brightness",
+        ));
     }
     let timing = Timing::new(settings.times(info.frame_rate)?);
     let (frame_count, frame_rate) = (info.frame_count, info.frame_rate);
-    info.frame_count = timing.count(frame_count).ok_or(Error::InvalidArgument {
-        filter: NAME,
-        argument: "rate",
-        reason: "it gives more frames than can be counted".to_owned(),
-    })?;
+    info.frame_count = timing.count(frame_count).ok_or(Error::invalid_argument(
+        NAME,
+        "rate",
+        "it gives more frames than can be counted",
+    ))?;
     info.frame_rate = info.frame_rate.and_then(|rate| timing.rate(rate));
     let [forward, back] = [1, -1].map(|offset| motion.field(offset, NAME));
     let inputs = vec![clip, forward?.vectors.clone(), back?.vectors.clone()];

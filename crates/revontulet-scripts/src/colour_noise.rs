@@ -122,11 +122,7 @@ impl Default for ColourNoiseSettings {
 }
 
 fn invalid(argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(NAME, argument, reason)
 }
 
 impl ColourNoiseSettings {
@@ -165,10 +161,7 @@ pub(crate) fn remove_colour_noise(clip: Clip, settings: &ColourNoiseSettings) ->
     let info = clip.info().clone();
     settings.validate(&info)?;
     let Some(size) = info.plane_size(1) else {
-        return Err(Error::UnsupportedLayout {
-            filter: NAME,
-            found: info.layout,
-        });
+        return Err(Error::unsupported_layout(NAME, info.layout));
     };
     let scale = (size.height as f32 / USUAL_ROWS).max(1.0);
     let scale = settings.scale.unwrap_or(scale);

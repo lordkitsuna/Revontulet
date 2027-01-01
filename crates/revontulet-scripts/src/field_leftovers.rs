@@ -58,11 +58,7 @@ impl Default for FieldLeftoversSettings {
 
 impl FieldLeftoversSettings {
     fn check(&self) -> Result<()> {
-        let invalid = |argument, reason| Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        };
+        let invalid = |argument, reason| Error::invalid_argument(NAME, argument, reason);
         if !matches!(self.order, FieldOrder::TopFirst | FieldOrder::BottomFirst) {
             let reason = "it has to be the top or the bottom field".to_owned();
             return Err(invalid("order", reason));
@@ -102,11 +98,11 @@ fn check_heights(clip: &Clip) -> Result<()> {
     let sizes = (0..info.plane_count()).filter_map(|plane| info.plane_size(plane));
     for size in sizes {
         if !size.height.is_multiple_of(2) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "clip",
-                reason: format!("a plane has {} rows, which is odd", size.height),
-            });
+            return Err(Error::invalid_argument(
+                NAME,
+                "clip",
+                format!("a plane has {} rows, which is odd", size.height),
+            ));
         }
     }
     Ok(())

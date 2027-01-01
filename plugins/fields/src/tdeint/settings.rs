@@ -141,11 +141,7 @@ impl Default for TdeintSettings {
 }
 
 pub(crate) fn tdeint(clip: Clip, settings: &TdeintSettings) -> Result<Clip> {
-    let invalid = |argument, reason| Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    };
+    let invalid = |argument, reason| Error::invalid_argument(NAME, argument, reason);
     for (argument, value) in [
         ("noise", settings.noise),
         ("min_threshold", settings.min_threshold),

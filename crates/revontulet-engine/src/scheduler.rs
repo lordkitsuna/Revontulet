@@ -194,11 +194,7 @@ impl Scheduler {
         let frame_count = clip.info().frame_count;
         if let Some(&frame) = order.iter().find(|&&frame| frame >= frame_count) {
             // The caller stands where a filter would, with `clip` as input 0.
-            return Err(Error::OutOfRange {
-                input: 0,
-                frame,
-                frame_count,
-            });
+            return Err(Error::out_of_range(0, frame, frame_count));
         }
         let mut wanted = HashMap::new();
         let mut sources = Vec::new();

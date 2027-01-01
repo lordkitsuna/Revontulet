@@ -24,11 +24,11 @@ struct ContrastAdaptive {
 pub(crate) fn contrast_adaptive_sharpen(clip: Clip, sharpness: f32) -> Result<Clip> {
     const NAME: &str = "contrast_adaptive_sharpen";
     if !(0.0..=1.0).contains(&sharpness) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "sharpness",
-            reason: format!("it is {sharpness}, but must be from 0 to 1"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "sharpness",
+            format!("it is {sharpness}, but must be from 0 to 1"),
+        ));
     }
     let info = clip.info();
     let limit = match info.sample.max_value() {

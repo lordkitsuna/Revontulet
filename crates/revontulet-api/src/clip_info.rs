@@ -79,7 +79,7 @@ impl ClipInfo {
         } else {
             return Ok(());
         };
-        Err(Error::InvalidClip { reason })
+        Err(Error::invalid_clip(reason))
     }
 
     /// The format and size of each frame.

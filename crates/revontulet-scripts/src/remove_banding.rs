@@ -136,11 +136,11 @@ pub(crate) fn remove_banding(clip: Clip, settings: &RemoveBandingSettings) -> Re
         ("method", deviation, [0.0, 64.0]),
     ] {
         if !(least..=most).contains(&value) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
+            return Err(Error::invalid_argument(
+                NAME,
                 argument,
-                reason: format!("it is {value}, but must be from {least} to {most}"),
-            });
+                format!("it is {value}, but must be from {least} to {most}"),
+            ));
         }
     }
     let mut limit = settings.limit();

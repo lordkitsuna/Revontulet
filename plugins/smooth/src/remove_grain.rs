@@ -34,11 +34,7 @@ pub(crate) fn plane_modes(
     modes: &[u8],
     most: u8,
 ) -> Result<Vec<u8>> {
-    let invalid = |reason| Error::InvalidArgument {
-        filter,
-        argument: "modes",
-        reason,
-    };
+    let invalid = |reason| Error::invalid_argument(filter, "modes", reason);
     let planes = clip.info().plane_count();
     let Some(&last) = modes.last() else {
         return Err(invalid("there are none".to_owned()));

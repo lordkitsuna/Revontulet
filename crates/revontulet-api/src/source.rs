@@ -12,7 +12,7 @@ use crate::Result;
 /// opens a [`SourceReader`] of its own and uses it on one thread only.
 pub trait Source: Send + Sync + 'static {
     /// Shown in errors, logs and profiles. Read once, when the clip is made.
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
 
     /// The format, size and length. Read once, when the clip is made.
     fn output(&self) -> &ClipInfo;

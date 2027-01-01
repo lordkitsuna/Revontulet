@@ -74,14 +74,14 @@ impl Default for DeblockSettings {
 pub(crate) fn deblock(clip: Clip, settings: &DeblockSettings) -> Result<Clip> {
     const NAME: &str = "deblock";
     if usize::from(settings.strength) > MAX_STRENGTH {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "strength",
-            reason: format!(
+        return Err(Error::invalid_argument(
+            NAME,
+            "strength",
+            format!(
                 "it is {}, but must be at most {MAX_STRENGTH}",
                 settings.strength
             ),
-        });
+        ));
     }
     let info = clip.info().clone();
     let index = |offset: i8| {

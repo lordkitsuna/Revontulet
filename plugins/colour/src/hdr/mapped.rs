@@ -14,6 +14,7 @@ use revontulet_api::GpuInputs;
 use revontulet_api::GpuPass;
 use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
+use revontulet_api::HdrMetadata;
 use revontulet_api::Inputs;
 use revontulet_api::RenderContext;
 use revontulet_api::Requests;
@@ -80,8 +81,7 @@ fn stated(properties: &FrameProperties) -> FrameProperties {
     properties.colour.transfer = TransferFunction::Bt709;
     properties.colour.primaries = ColourPrimaries::Bt709;
     // What they say about the brightness is not true any more.
-    properties.mastering_display = None;
-    properties.content_light = None;
+    properties.hdr = HdrMetadata::default();
     properties
 }
 

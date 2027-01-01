@@ -28,11 +28,11 @@ pub(crate) fn resolve(
         Bound::Unbounded => count,
     };
     if start >= end || end > count {
-        return Err(Error::InvalidArgument {
+        return Err(Error::invalid_argument(
             filter,
             argument,
-            reason: format!("{start}..{end} is empty or not within 0..{count}"),
-        });
+            format!("{start}..{end} is empty or not within 0..{count}"),
+        ));
     }
     Ok(start..end)
 }

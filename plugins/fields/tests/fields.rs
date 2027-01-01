@@ -436,9 +436,9 @@ fn fields_of_different_colours_are_not_mixed() {
     assert!(error.to_string().contains("different colours"), "{error}");
 }
 
-fn wrong_argument(result: Result<Clip, Error>) -> &'static str {
+fn wrong_argument(result: Result<Clip, Error>) -> String {
     match result {
-        Err(Error::InvalidArgument { argument, .. }) => argument,
+        Err(Error::InvalidArgument { argument, .. }) => argument.into_owned(),
         other => panic!("expected an invalid argument, not {other:?}"),
     }
 }

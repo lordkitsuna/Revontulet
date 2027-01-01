@@ -28,11 +28,11 @@ fn check_growth(filter: &'static str, growth: usize) -> Result<()> {
     if growth <= MOST_GROWTH {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
+    Err(Error::invalid_argument(
         filter,
-        argument: "growth",
-        reason: format!("it is {growth}, but must be at most {MOST_GROWTH}"),
-    })
+        "growth",
+        format!("it is {growth}, but must be at most {MOST_GROWTH}"),
+    ))
 }
 
 pub(crate) fn subtitle_mask(clip: Clip, clean: Clip, growth: Option<usize>) -> Result<Clip> {
@@ -73,11 +73,11 @@ pub(crate) fn fading_subtitle_mask(
     const NAME: &str = "fading_subtitle_mask";
     check_growth(NAME, growth)?;
     if !(least > 0.0 && least <= 255.0) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "least",
-            reason: format!("it is {least}, but must be above 0 and at most 255"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "least",
+            format!("it is {least}, but must be above 0 and at most 255"),
+        ));
     }
     let [clip, clean] = steps::brightness_of(NAME, "clean", clip, clean)?;
     let white = levels::mask_white(clip.info().sample);

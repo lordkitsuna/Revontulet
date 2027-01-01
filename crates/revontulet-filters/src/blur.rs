@@ -50,13 +50,7 @@ pub enum Blur {
 impl Blur {
     /// The weights from the sample itself outwards.
     fn weights(self, argument: &'static str) -> Result<Vec<f64>> {
-        let invalid = |reason| {
-            Err(Error::InvalidArgument {
-                filter: NAME,
-                argument,
-                reason,
-            })
-        };
+        let invalid = |reason| Err(Error::invalid_argument(NAME, argument, reason));
         match self {
             Self::Gaussian(deviation) if !(0.0..=64.0).contains(&deviation) => {
                 invalid(format!("it is {deviation}, and has to be from 0 to 64"))
@@ -117,11 +111,11 @@ pub(crate) fn blur(clip: Clip, across: Blur, down: Blur) -> Result<Clip> {
 impl Blurred {
     fn refuse_interlaced(&self, properties: &FrameProperties) -> Result<()> {
         if self.mixes_rows && resize::is_interlaced(properties) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "clip",
-                reason: "it is interlaced, so rows of two moments would be mixed".to_owned(),
-            });
+            return Err(Error::invalid_argument(
+                NAME,
+                "clip",
+                "it is interlaced, so rows of two moments would be mixed",
+            ));
         }
         Ok(())
     }

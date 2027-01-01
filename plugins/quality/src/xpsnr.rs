@@ -31,11 +31,7 @@ pub(crate) fn xpsnr(clip: Clip, original: Clip) -> Result<Clip> {
         None
     };
     if let Some(reason) = reason {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "clip",
-            reason: reason.to_owned(),
-        });
+        return Err(Error::invalid_argument(NAME, "clip", reason));
     }
     let layout = Layout::new(info, original.info().frame_rate);
     let blocks = blocks::blocks(clip, original, layout.clone());

@@ -10,22 +10,22 @@ use revontulet_filters::PlaneFormulas;
 pub(crate) fn crossfade(clip: Clip, next: Clip, frames: usize) -> Result<Clip> {
     let (count, next_count) = (clip.info().frame_count, next.info().frame_count);
     if frames > count.min(next_count) {
-        return Err(Error::InvalidArgument {
-            filter: "crossfade",
-            argument: "frames",
-            reason: format!("it is {frames}, but the clips have {count} and {next_count}"),
-        });
+        return Err(Error::invalid_argument(
+            "crossfade",
+            "frames",
+            format!("it is {frames}, but the clips have {count} and {next_count}"),
+        ));
     }
     if clip.info().shape() != next.info().shape() {
-        return Err(Error::InvalidArgument {
-            filter: "crossfade",
-            argument: "next",
-            reason: format!(
+        return Err(Error::invalid_argument(
+            "crossfade",
+            "next",
+            format!(
                 "it has {:?}, but the clip {:?}",
                 next.info().shape(),
                 clip.info().shape()
             ),
-        });
+        ));
     }
     if frames == 0 {
         return clip.splice([next]);

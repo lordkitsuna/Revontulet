@@ -74,11 +74,11 @@ fn check(argument: &'static str, value: f32, most: f32) -> Result<()> {
     if (0.0..=most).contains(&value) {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
-        filter: NAME,
+    Err(Error::invalid_argument(
+        NAME,
         argument,
-        reason: format!("it is {value}, but must be from 0 to {most}"),
-    })
+        format!("it is {value}, but must be from 0 to {most}"),
+    ))
 }
 
 pub(crate) fn check_luma_scaling(
@@ -93,11 +93,7 @@ pub(crate) fn check_luma_scaling(
     } else {
         return Ok(());
     };
-    Err(Error::InvalidArgument {
-        filter,
-        argument: "luma_scaling",
-        reason,
-    })
+    Err(Error::invalid_argument(filter, "luma_scaling", reason))
 }
 
 pub(crate) fn add_grain(clip: Clip, settings: &GrainSettings) -> Result<Clip> {

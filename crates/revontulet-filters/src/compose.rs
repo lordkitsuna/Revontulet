@@ -43,11 +43,7 @@ pub struct Borders {
 /// There is at least one clip.
 pub(crate) fn stack(clips: Vec<Clip>, direction: Direction) -> Result<Clip> {
     const NAME: &str = "stack";
-    let invalid = |reason| Error::InvalidArgument {
-        filter: NAME,
-        argument: "others",
-        reason,
-    };
+    let invalid = |reason| Error::invalid_argument(NAME, "others", reason);
     if clips.len() > MAX_CLIPS {
         return Err(invalid(format!(
             "there are {} clips in all, and {MAX_CLIPS} are the most",
@@ -138,11 +134,7 @@ pub(crate) fn stack(clips: Vec<Clip>, direction: Direction) -> Result<Clip> {
 /// `colour` has a number from 0 to 255 for each plane.
 pub(crate) fn add_borders(clip: Clip, borders: Borders, colour: [f32; 3]) -> Result<Clip> {
     const NAME: &str = "add_borders";
-    let invalid = |reason: String| Error::InvalidArgument {
-        filter: NAME,
-        argument: "borders",
-        reason,
-    };
+    let invalid = |reason: String| Error::invalid_argument(NAME, "borders", reason);
     let inner = clip.info().clone();
     let step = chroma_grid::subsampling(inner.layout);
     for (added, step, name) in [
@@ -170,11 +162,11 @@ pub(crate) fn add_borders(clip: Clip, borders: Borders, colour: [f32; 3]) -> Res
         sum.ok_or_else(|| invalid("the picture would be too large".to_owned()))
     };
     if colour.iter().any(|number| !number.is_finite()) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "colour",
-            reason: format!("it is {colour:?}, which has to be finite"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "colour",
+            format!("it is {colour:?}, which has to be finite"),
+        ));
     }
     let mut output = inner.clone();
     output.width = sum([borders.left, inner.width, borders.right])?;

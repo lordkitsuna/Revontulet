@@ -69,11 +69,11 @@ struct Sangnom {
 pub(crate) fn sangnom(clip: Clip, settings: &SangnomSettings) -> Result<Clip> {
     let is_wrong = |strength: &&f32| !(0.0..=128.0).contains(*strength);
     if let Some(strength) = settings.strength.iter().find(is_wrong) {
-        return Err(Error::InvalidArgument {
-            filter: Sangnom::NAME,
-            argument: "strength",
-            reason: format!("one is {strength}, but they must be from 0 to 128"),
-        });
+        return Err(Error::invalid_argument(
+            Sangnom::NAME,
+            "strength",
+            format!("one is {strength}, but they must be from 0 to 128"),
+        ));
     }
     let content = Content::of(&settings.rows);
     let strength = settings.strength;

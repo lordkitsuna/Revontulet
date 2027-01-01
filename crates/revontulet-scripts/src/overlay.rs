@@ -45,11 +45,7 @@ impl Default for OverlaySettings {
 const NAME: &str = "overlay";
 
 fn invalid(argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(NAME, argument, reason)
 }
 
 /// Where the overlay goes along one side.

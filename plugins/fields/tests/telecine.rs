@@ -6,12 +6,20 @@ mod ffmpeg;
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::ColourPrimaries;
+use revontulet_api::ContentLight;
 use revontulet_api::Error;
 use revontulet_api::FieldOrder;
+use revontulet_api::Filter;
+use revontulet_api::Frame;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
+use revontulet_api::Inputs;
+use revontulet_api::MasteringDisplay;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
+use revontulet_api::RenderContext;
+use revontulet_api::Requests;
+use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_fields::CombCheck;
 use revontulet_fields::DecimateSettings;
@@ -401,6 +409,51 @@ fn decimated_frames_share_the_time() {
     assert_eq!(first_samples(&short), [0, 10, 10, 30]);
 }
 
+/// States one screen for all frames, and another greatest brightness from frame 3 on.
+struct Brighter(ClipInfo);
+
+impl Filter for Brighter {
+    fn name(&self) -> &str {
+        "brighter"
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.0
+    }
+
+    fn request(&self, n: usize, requests: &mut Requests) {
+        requests.frame(0, n);
+    }
+
+    fn render(&self, n: usize, inputs: &Inputs, _: &RenderContext<'_>) -> Result<Frame> {
+        let frame = inputs.get(0, n)?;
+        let mut properties = frame.properties().clone();
+        let brightest = if n < 3 { 1000 } else { 4000 };
+        properties.hdr.content_light = Some(ContentLight::new(brightest, 400));
+        let mut display = MasteringDisplay::default();
+        display.max_luminance = Some(Rational::new(4000, 1));
+        properties.hdr.mastering_display = Some(display);
+        Ok(frame.with_properties(properties))
+    }
+}
+
+#[test]
+fn hdr_data_stays_where_both_frames_agree() {
+    let clip = numbered(5, &[4]);
+    let clip = Clip::from_filter(vec![clip.clone()], Brighter(clip.info().clone()));
+    let made = clip.decimate(&DecimateSettings::default()).expect("valid");
+    // Frame 2 of the result is frame 2 or 3 of the clip, as far as the filter knows.
+    for (n, brightest) in [(0, Some(1000)), (1, Some(1000)), (2, None), (3, Some(4000))] {
+        let hdr = common::rendered(&made, n).properties().hdr.clone();
+        assert_eq!(
+            hdr.content_light.map(|light| light.max_content),
+            brightest,
+            "{n}"
+        );
+        assert!(hdr.mastering_display.is_some(), "{n}: all name one screen");
+    }
+}
+
 #[test]
 fn another_clip_can_give_the_result() {
     let shape = FrameShape::new(SampleFormat::U16, PlaneLayout::Rgb, 6, 4);
@@ -677,9 +730,9 @@ fn wrong_settings_are_refused() {
     );
 }
 
-fn wrong_argument(result: Result<Clip, Error>) -> &'static str {
+fn wrong_argument(result: Result<Clip>) -> String {
     match result {
-        Err(Error::InvalidArgument { argument, .. }) => argument,
+        Err(Error::InvalidArgument { argument, .. }) => argument.into_owned(),
         other => panic!("expected an invalid argument, not {other:?}"),
     }
 }

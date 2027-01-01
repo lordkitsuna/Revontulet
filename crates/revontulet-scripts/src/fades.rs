@@ -31,11 +31,11 @@ pub enum FadeStrength {
 
 pub(crate) fn even_out_fades(clip: Clip, colour: [f32; 3], strength: FadeStrength) -> Result<Clip> {
     if let Some(wrong) = colour.iter().find(|part| !(0.0..=255.0).contains(*part)) {
-        return Err(Error::InvalidArgument {
-            filter: "even_out_fades",
-            argument: "colour",
-            reason: format!("one part is {wrong}, but they must be from 0 to 255"),
-        });
+        return Err(Error::invalid_argument(
+            "even_out_fades",
+            "colour",
+            format!("one part is {wrong}, but they must be from 0 to 255"),
+        ));
     }
     let format = floats::format_of(clip.clone())?;
     let average_distance = |rows: Rows| -> Result<Clip> {

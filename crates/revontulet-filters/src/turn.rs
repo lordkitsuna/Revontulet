@@ -84,12 +84,11 @@ pub(crate) fn turn(clip: Clip, turn: Turn) -> Result<Clip> {
     let moves = turn.moves();
     if moves.swaps {
         if output.layout == PlaneLayout::Yuv422 {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "clip",
-                reason: "it is 4:2:2, which cannot be turned by a quarter: convert it to 4:4:4"
-                    .to_owned(),
-            });
+            return Err(Error::invalid_argument(
+                NAME,
+                "clip",
+                "it is 4:2:2, which cannot be turned by a quarter: convert it to 4:4:4",
+            ));
         }
         (output.width, output.height) = (output.height, output.width);
     }
@@ -126,24 +125,24 @@ impl Turned {
     fn properties(&self, source: &FrameProperties) -> Result<FrameProperties> {
         let moves_rows = self.moves.swaps || self.moves.from_bottom;
         if moves_rows && resize::is_interlaced(source) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "clip",
-                reason: "it is interlaced, so its rows cannot change places".to_owned(),
-            });
+            return Err(Error::invalid_argument(
+                NAME,
+                "clip",
+                "it is interlaced, so its rows cannot change places",
+            ));
         }
         let mut properties = source.clone();
         let location = source.colour.chroma_location;
-        properties.colour.chroma_location =
-            self.location(location)
-                .ok_or_else(|| Error::InvalidArgument {
-                    filter: NAME,
-                    argument: "clip",
-                    reason: format!(
-                        "its colours lie at {location:?}, and would come to lie where there is no \
+        properties.colour.chroma_location = self.location(location).ok_or_else(|| {
+            Error::invalid_argument(
+                NAME,
+                "clip",
+                format!(
+                    "its colours lie at {location:?}, and would come to lie where there is no \
                          name for: convert it to 4:4:4 first"
-                    ),
-                })?;
+                ),
+            )
+        })?;
         Ok(properties)
     }
 

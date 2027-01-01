@@ -102,11 +102,11 @@ fn search(
     let info = clip.info().clone();
     info.validate()?;
     if info.layout == PlaneLayout::Rgb {
-        return Err(Error::InvalidArgument {
-            filter: name,
-            argument: "clip",
-            reason: "it is RGB, but the search needs a plane for brightness".to_owned(),
-        });
+        return Err(Error::invalid_argument(
+            name,
+            "clip",
+            "it is RGB, but the search needs a plane for brightness",
+        ));
     }
     let blocks = Blocks::new(
         settings.block_size,

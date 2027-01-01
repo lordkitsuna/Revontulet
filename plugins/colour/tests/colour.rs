@@ -175,7 +175,7 @@ fn tone_map_reads_pq() {
     let samples = [0.0, 0.580689, 0.751827, f32::INFINITY];
     let mut properties = FrameProperties::default();
     properties.colour.transfer = TransferFunction::Pq;
-    properties.content_light = Some(ContentLight::new(1000, 400));
+    properties.hdr.content_light = Some(ContentLight::new(1000, 400));
     let clip = painted(RGB_FLOATS, (4, 1), properties, move |at| samples[at.x]);
     let mapped = clip
         .tone_map(&ToneCurve::reinhard(1000.0 / 203.0, 0.5), 1.0)
@@ -183,7 +183,7 @@ fn tone_map_reads_pq() {
     revontulet_testkit::check_gpu(&mapped, 1e-3);
     let frame = rendered(&mapped);
     assert_eq!(frame.properties().colour.transfer, TransferFunction::Linear);
-    assert_eq!(frame.properties().content_light, None);
+    assert_eq!(frame.properties().hdr.content_light, None);
     let row = frame.rows::<f32>(0).expect("floats").next().expect("a row");
     // Light of 1 becomes 1 / 2 * (1 + 203 / 1000).
     for (sample, expected) in row.iter().zip([0.0, 0.6015, 1.0, 1.0]) {
@@ -463,9 +463,9 @@ fn a_nearly_empty_picture_stays() {
     assert_eq!(row[49..52], [0, 200, 0]);
 }
 
-fn wrong_argument(result: revontulet_api::Result<Clip>) -> &'static str {
+fn wrong_argument(result: revontulet_api::Result<Clip>) -> String {
     match result.map(|_| ()) {
-        Err(Error::InvalidArgument { argument, .. }) => argument,
+        Err(Error::InvalidArgument { argument, .. }) => argument.into_owned(),
         other => panic!("{other:?} is not about an argument"),
     }
 }

@@ -83,11 +83,11 @@ impl Enlarger {
 pub(crate) fn enlarge(mut clip: Clip, settings: &EnlargeSettings) -> Result<Clip> {
     let times = settings.times;
     if ![2, 4, 8].contains(&times) {
-        return Err(Error::InvalidArgument {
-            filter: "enlarge",
-            argument: "times",
-            reason: format!("it is {times}, but must be 2, 4 or 8"),
-        });
+        return Err(Error::invalid_argument(
+            "enlarge",
+            "times",
+            format!("it is {times}, but must be 2, 4 or 8"),
+        ));
     }
     let mut method = settings.method.clone();
     let ways: &[fn(Field) -> Rows] = match settings.sides {

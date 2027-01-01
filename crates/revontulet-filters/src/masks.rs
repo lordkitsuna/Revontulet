@@ -53,11 +53,11 @@ pub(crate) fn extreme(
         Extreme::Smallest => "shrink",
     };
     if radius > MAX_RADIUS {
-        return Err(Error::InvalidArgument {
-            filter: name,
-            argument: "radius",
-            reason: format!("it is {radius}, and {MAX_RADIUS} is the most"),
-        });
+        return Err(Error::invalid_argument(
+            name,
+            "radius",
+            format!("it is {radius}, and {MAX_RADIUS} is the most"),
+        ));
     }
     for step in 0..radius {
         let has_corners = match shape {
@@ -92,27 +92,27 @@ pub(crate) fn merge(clip: Clip, other: Clip, mask: Clip) -> Result<Clip> {
     let output = clip.info().clone();
     let own = other.info();
     if (own.shape(), own.frame_count) != (output.shape(), output.frame_count) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "other",
-            reason: format!(
+        return Err(Error::invalid_argument(
+            NAME,
+            "other",
+            format!(
                 "it has {} frames of {:?}, but the clip has {} of {:?}",
                 own.frame_count,
                 own.shape(),
                 output.frame_count,
                 output.shape()
             ),
-        });
+        ));
     }
     let info = mask.info().clone();
     let is_grey = info.layout == PlaneLayout::Grey;
     let needed = (output.width, output.height, output.frame_count);
     let fits = (info.width, info.height, info.frame_count) == needed;
     if !fits || !(is_grey || info.layout == output.layout) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "mask",
-            reason: format!(
+        return Err(Error::invalid_argument(
+            NAME,
+            "mask",
+            format!(
                 "it is {:?} with {} frames of {} by {}, but has to be grey or {:?} with {} of {} by \
                  {}",
                 info.layout,
@@ -124,7 +124,7 @@ pub(crate) fn merge(clip: Clip, other: Clip, mask: Clip) -> Result<Clip> {
                 output.width,
                 output.height
             ),
-        });
+        ));
     }
     let mut clips = vec![clip, other, mask.clone()];
     let mut masks = vec![Read::clip(2); output.plane_count()];

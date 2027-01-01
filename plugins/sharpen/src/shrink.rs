@@ -84,11 +84,11 @@ fn pixel(at: vec2<i32>) -> f32 {{
             ChromaLocation::BottomLeft => (ON_FIRST, ON_SECOND),
             ChromaLocation::Bottom => (BETWEEN, ON_SECOND),
             _ => {
-                return Err(Error::InvalidArgument {
-                    filter: self.filter,
-                    argument: "clip",
-                    reason: "its chroma location is unknown: state it with set_colour".to_owned(),
-                });
+                return Err(Error::invalid_argument(
+                    self.filter,
+                    "clip",
+                    "its chroma location is unknown: state it with set_colour",
+                ));
             }
         };
         let down = if self.rows == 1 { SAME } else { down };

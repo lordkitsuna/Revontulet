@@ -19,13 +19,7 @@ pub(crate) fn filter_along_motion(
     frames: usize,
     filter: impl FnOnce(Clip) -> Result<Clip>,
 ) -> Result<Clip> {
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
     if !(1..=motion.frames()).contains(&frames) {
         let reason = format!(
             "it is {frames}, but must be from 1 to {}, as the motion is known for",

@@ -72,17 +72,17 @@ pub(crate) fn filled<M: Method>(
     if let Some(guide) = &guide {
         let (found, needed) = (guide.info(), &plan.output);
         if (found.shape(), found.frame_count) != (needed.shape(), needed.frame_count) {
-            return Err(Error::InvalidArgument {
-                filter: M::NAME,
-                argument: "guide",
-                reason: format!(
+            return Err(Error::invalid_argument(
+                M::NAME,
+                "guide",
+                format!(
                     "it has {} frames of {:?}, but the result has {} of {:?}",
                     found.frame_count,
                     found.shape(),
                     needed.frame_count,
                     needed.shape()
                 ),
-            });
+            ));
         }
     }
     let filter = Filled {

@@ -106,9 +106,9 @@ pub(crate) fn render_on_gpu(
         let Maker::Filter(filter) = internals::maker(clip) else {
             unreachable!("a source does not work on the GPU");
         };
-        let filter = filter.gpu().ok_or_else(|| Error::Gpu {
-            reason: "the filter no longer offers to work there".to_owned(),
-        })?;
+        let filter = filter
+            .gpu()
+            .ok_or_else(|| Error::gpu("the filter no longer offers to work there"))?;
         let work = filter.plan(n, &internals::new_gpu_inputs(inputs))?;
         check_shape(clip, run(clip.info().shape(), work)?)
     })
@@ -143,18 +143,14 @@ fn check_shape(clip: &Clip, frame: Frame) -> Result<Frame> {
     let expected = clip.info().shape();
     let found = frame.shape();
     if found != expected {
-        return Err(Error::WrongOutput { expected, found });
+        return Err(Error::wrong_output(expected, found));
     }
     Ok(frame)
 }
 
 /// Adds the filter and frame to an error.
 pub(crate) fn in_filter(clip: &Clip, n: usize, error: Error) -> Error {
-    Error::InFilter {
-        filter: internals::name(clip),
-        frame: n,
-        source: Arc::new(error),
-    }
+    Error::in_filter(internals::name(clip).to_owned(), n, error)
 }
 
 /// Runs `call` and adds the filter and frame to any error. A panic becomes an
@@ -168,9 +164,7 @@ fn guarded<T>(clip: &Clip, n: usize, call: impl FnOnce() -> Result<T>) -> Result
     match panic::catch_unwind(AssertUnwindSafe(call)) {
         Ok(result) => result.map_err(in_filter),
         Err(payload) => {
-            let error = in_filter(Error::Panicked {
-                message: panic_message(payload.as_ref()),
-            });
+            let error = in_filter(Error::panicked(panic_message(payload.as_ref())));
             internals::record_panic(clip, error.clone());
             Err(error)
         }

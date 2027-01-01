@@ -11,10 +11,6 @@ use revontulet::source;
 fn main() -> Result<()> {
     let file = std::env::args_os()
         .nth(1)
-        .ok_or_else(|| Error::InvalidArgument {
-            filter: "decode",
-            argument: "file",
-            reason: "it is missing".to_owned(),
-        })?;
+        .ok_or_else(|| Error::invalid_argument("decode", "file", "it is missing"))?;
     source::open(file)?.write_y4m(std::io::stdout())
 }

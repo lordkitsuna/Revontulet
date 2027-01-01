@@ -54,9 +54,5 @@ fn main() -> Result<()> {
 }
 
 fn invalid(argument: &'static str, reason: &str) -> Error {
-    Error::InvalidArgument {
-        filter: "benchmark",
-        argument,
-        reason: reason.to_owned(),
-    }
+    Error::invalid_argument("benchmark", argument, reason)
 }

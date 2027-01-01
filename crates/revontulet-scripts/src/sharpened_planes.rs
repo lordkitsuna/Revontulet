@@ -29,11 +29,11 @@ pub(crate) fn check_format(filter: &'static str, clip: &Clip, original: &Clip) -
     if described(clip) == described(original) {
         return Ok(());
     }
-    Err(Error::InvalidArgument {
+    Err(Error::invalid_argument(
         filter,
-        argument: "original",
-        reason: "it needs the format, size and length of the clip".to_owned(),
-    })
+        "original",
+        "it needs the format, size and length of the clip",
+    ))
 }
 
 /// Puts the changed planes back, in the format of `clip`.

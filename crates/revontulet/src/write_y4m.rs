@@ -1,7 +1,6 @@
 //! Writes clips as Y4M, raw video that encoders read.
 
 use std::io::Write;
-use std::sync::Arc;
 
 use revontulet_api::ChromaLocation;
 use revontulet_api::Clip;
@@ -93,20 +92,14 @@ impl Format {
             SampleFormat::U12 => 12,
             SampleFormat::U16 => 16,
             found => {
-                return Err(Error::UnsupportedSample {
-                    filter: NAME,
-                    found,
-                });
+                return Err(Error::unsupported_sample(NAME, found));
             }
         };
         match info.layout {
             PlaneLayout::Grey | PlaneLayout::Yuv420 | PlaneLayout::Yuv422 | PlaneLayout::Yuv444 => {
             }
             found => {
-                return Err(Error::UnsupportedLayout {
-                    filter: NAME,
-                    found,
-                });
+                return Err(Error::unsupported_layout(NAME, found));
             }
         }
         let rate = info
@@ -191,16 +184,9 @@ fn append_samples(buffer: &mut Vec<u8>, frame: &Frame) -> Result<()> {
 }
 
 fn unsupported(reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument: "clip",
-        reason,
-    }
+    Error::invalid_argument(NAME, "clip", reason)
 }
 
 fn write_error(error: std::io::Error) -> Error {
-    Error::Io {
-        action: "writing the video",
-        source: Arc::new(error),
-    }
+    Error::io("writing the video", error)
 }

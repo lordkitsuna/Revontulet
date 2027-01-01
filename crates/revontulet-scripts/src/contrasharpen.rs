@@ -60,11 +60,11 @@ const SORTING_PAIRS: [[usize; 2]; 25] = [
 
 pub(crate) fn contrasharpen(clip: Clip, original: Clip, radius: usize) -> Result<Clip> {
     if !(1..=3).contains(&radius) {
-        return Err(Error::InvalidArgument {
-            filter: "contrasharpen",
-            argument: "radius",
-            reason: format!("it is {radius}, but must be from 1 to 3"),
-        });
+        return Err(Error::invalid_argument(
+            "contrasharpen",
+            "radius",
+            format!("it is {radius}, but must be from 1 to 3"),
+        ));
     }
     sharpened_planes::check_format("contrasharpen", &clip, &original)?;
     let blur = Blur::Binomial(radius);
@@ -102,11 +102,11 @@ pub(crate) fn contrasharpen(clip: Clip, original: Clip, radius: usize) -> Result
 
 pub(crate) fn contrasharpen_dehaloed(clip: Clip, original: Clip, level: f32) -> Result<Clip> {
     if !(0.0..=10.0).contains(&level) {
-        return Err(Error::InvalidArgument {
-            filter: "contrasharpen_dehaloed",
-            argument: "level",
-            reason: format!("it is {level}, but must be from 0 to 10"),
-        });
+        return Err(Error::invalid_argument(
+            "contrasharpen_dehaloed",
+            "level",
+            format!("it is {level}, but must be from 0 to 10"),
+        ));
     }
     sharpened_planes::check_format("contrasharpen_dehaloed", &clip, &original)?;
     let blur = Blur::Binomial(1);

@@ -45,11 +45,11 @@ pub(crate) fn joint_bilateral(
 fn apply(name: &'static str, clips: Vec<Clip>, spatial: f32, range: f32) -> Result<Clip> {
     for (argument, value, most) in [("spatial", spatial, MAX_SPATIAL), ("range", range, 255.0)] {
         if !(0.1..=most).contains(&value) {
-            return Err(Error::InvalidArgument {
-                filter: name,
+            return Err(Error::invalid_argument(
+                name,
                 argument,
-                reason: format!("it is {value}, but must be from 0.1 to {most}"),
-            });
+                format!("it is {value}, but must be from 0.1 to {most}"),
+            ));
         }
     }
     let radius = (2.0 * spatial).ceil() as usize;

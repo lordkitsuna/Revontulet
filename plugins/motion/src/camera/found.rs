@@ -53,18 +53,15 @@ pub(crate) fn find_camera(
     settings: &CameraSettings,
 ) -> Result<Camera> {
     if !(0.0..=1.0).contains(&settings.share) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "share",
-            reason: format!("it is {}, but must be from 0 to 1", settings.share),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "share",
+            format!("it is {}, but must be from 0 to 1", settings.share),
+        ));
     }
     motion.check(clip, NAME, "motion")?;
     if clip.info().layout == PlaneLayout::Rgb {
-        return Err(Error::UnsupportedLayout {
-            filter: NAME,
-            found: PlaneLayout::Rgb,
-        });
+        return Err(Error::unsupported_layout(NAME, PlaneLayout::Rgb));
     }
     let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Grey, NUMBERS, 1);
     let info = ClipInfo::try_new(shape, motion.frame_count)?;

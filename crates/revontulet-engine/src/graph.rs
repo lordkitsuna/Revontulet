@@ -168,11 +168,11 @@ impl Node {
             return Err(error.clone());
         }
         if let Err(error) = clip.info().validate() {
-            return Err(Error::InvalidArgument {
-                filter: internals::name(clip),
-                argument: "output",
-                reason: error.to_string(),
-            });
+            return Err(Error::invalid_argument(
+                internals::name(clip).to_owned(),
+                "output",
+                error.to_string(),
+            ));
         }
         Ok(Self {
             clip: clip.clone(),

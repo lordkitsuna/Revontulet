@@ -236,11 +236,8 @@ fn wrong_strengths_are_refused() {
         settings.strength[2] = wrong;
         let error = clip.clone().sangnom(&settings).expect_err("out of range");
         let is_right = matches!(
-            error,
-            Error::InvalidArgument {
-                argument: "strength",
-                ..
-            }
+            &error,
+            Error::InvalidArgument { argument, .. } if argument == "strength"
         );
         assert!(is_right, "{error}");
     }

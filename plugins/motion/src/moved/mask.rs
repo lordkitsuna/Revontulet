@@ -80,11 +80,7 @@ impl MaskSettings {
             if is_valid {
                 return Ok(());
             }
-            Err(Error::InvalidArgument {
-                filter: NAME,
-                argument,
-                reason: reason.to_owned(),
-            })
+            Err(Error::invalid_argument(NAME, argument, reason))
         };
         let is_valid = match self.kind {
             MaskKind::Length(white) | MaskKind::Difference(white) | MaskKind::Covered(white) => {

@@ -178,11 +178,11 @@ impl Centred {
             ChromaLocation::BottomLeft => (FIRST, SECOND),
             ChromaLocation::Bottom => (MIDDLE, SECOND),
             _ => {
-                return Err(Error::InvalidArgument {
-                    filter: NAME,
-                    argument: "clip",
-                    reason: "its chroma location is not known: state it with set_colour".to_owned(),
-                });
+                return Err(Error::invalid_argument(
+                    NAME,
+                    "clip",
+                    "its chroma location is not known: state it with set_colour",
+                ));
             }
         };
         let down = if layout == PlaneLayout::Yuv420 {

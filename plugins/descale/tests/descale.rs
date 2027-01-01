@@ -185,7 +185,7 @@ fn what_makes_no_sense_is_refused() {
         let small = clip(layout).descale(width, height, settings);
         let error = small.map(|_| ()).expect_err(wrong);
         let is_right =
-            matches!(error, Error::InvalidArgument { argument, .. } if argument == wrong);
+            matches!(&error, Error::InvalidArgument { argument, .. } if argument == wrong);
         assert!(is_right, "{error} should be about {wrong}");
     };
     let usual = DescaleSettings::default();

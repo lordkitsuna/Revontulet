@@ -29,11 +29,11 @@ pub(crate) fn smart_median(clip: Clip, radius: usize, threshold: f32) -> Result<
     const NAME: &str = "smart_median";
     ranks::check_radius(NAME, radius)?;
     if !(0.0..=255.0).contains(&threshold) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "threshold",
-            reason: format!("it is {threshold}, but must be from 0 to 255"),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "threshold",
+            format!("it is {threshold}, but must be from 0 to 255"),
+        ));
     }
     let sample = clip.info().sample;
     let threshold = threshold * point_filter::step(sample);

@@ -117,13 +117,7 @@ struct AddCoarse {
 }
 
 pub(crate) fn remove_mosquito_noise(clip: Clip, settings: &MosquitoNoiseSettings) -> Result<Clip> {
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
     for (argument, value) in [
         ("strength", settings.strength),
         ("restore", settings.restore),

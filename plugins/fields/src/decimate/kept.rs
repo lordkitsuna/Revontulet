@@ -12,6 +12,7 @@ use revontulet_api::GpuInputs;
 use revontulet_api::GpuPass;
 use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
+use revontulet_api::HdrMetadata;
 use revontulet_api::Inputs;
 use revontulet_api::RenderContext;
 use revontulet_api::Requests;
@@ -87,11 +88,11 @@ impl Kept {
     fn properties(&self, place: usize, cycle: &[&FrameProperties]) -> Result<FrameProperties> {
         let (one, next) = (cycle[place], cycle[place + 1]);
         if one.colour != next.colour {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "clip",
-                reason: "two frames of a cycle state different colours".to_owned(),
-            });
+            return Err(Error::invalid_argument(
+                NAME,
+                "clip",
+                "two frames of a cycle state different colours",
+            ));
         }
         let mut properties = one.clone();
         // On the GPU nothing here knows which of the two it is.
@@ -99,11 +100,15 @@ impl Kept {
         if one.field_order != next.field_order {
             properties.field_order = FieldOrder::Unspecified;
         }
-        if one.mastering_display != next.mastering_display {
-            properties.mastering_display = None;
-        }
-        if one.content_light != next.content_light {
-            properties.content_light = None;
+        if one.hdr != next.hdr {
+            // Only what is known to be true of both.
+            properties.hdr = HdrMetadata::default();
+            if one.hdr.mastering_display == next.hdr.mastering_display {
+                properties.hdr.mastering_display = one.hdr.mastering_display;
+            }
+            if one.hdr.content_light == next.hdr.content_light {
+                properties.hdr.content_light = one.hdr.content_light;
+            }
         }
         let whole = cycle
             .iter()

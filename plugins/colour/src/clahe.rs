@@ -132,13 +132,7 @@ struct Curved {
 }
 
 pub(crate) fn clahe(clip: Clip, settings: &ClaheSettings) -> Result<Clip> {
-    let invalid = |argument, reason| {
-        Err(Error::InvalidArgument {
-            filter: NAME,
-            argument,
-            reason,
-        })
-    };
+    let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
     if !(1.0..=MAX_LIMIT).contains(&settings.limit) {
         let reason = format!(
             "it is {}, but must be from 1 to {MAX_LIMIT}",

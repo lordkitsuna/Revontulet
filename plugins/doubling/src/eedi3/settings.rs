@@ -93,13 +93,7 @@ impl Default for DirectionCheck {
 
 impl Eedi3Settings {
     pub(super) fn check(&self) -> Result<()> {
-        let invalid = |argument, reason| {
-            Err(Error::InvalidArgument {
-                filter: "eedi3",
-                argument,
-                reason,
-            })
-        };
+        let invalid = |argument, reason| Err(Error::invalid_argument("eedi3", argument, reason));
         let ranges = [
             ("connects", self.connects, 1.0),
             ("steepens", self.steepens, 1.0),

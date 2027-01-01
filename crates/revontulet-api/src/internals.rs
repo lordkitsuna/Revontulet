@@ -52,7 +52,7 @@ pub struct FrameRequest {
 
 /// The name of the filter or source that makes `clip`.
 #[must_use]
-pub fn name(clip: &Clip) -> &'static str {
+pub fn name(clip: &Clip) -> &str {
     clip.name()
 }
 

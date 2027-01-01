@@ -95,11 +95,11 @@ impl Sigmoid {
         ];
         for (argument, number, [least, most]) in numbers {
             if !(least..=most).contains(&number) {
-                return Err(Error::InvalidArgument {
+                return Err(Error::invalid_argument(
                     filter,
                     argument,
-                    reason: format!("it is {number}, but must be from {least} to {most}"),
-                });
+                    format!("it is {number}, but must be from {least} to {most}"),
+                ));
             }
         }
         Ok(())
@@ -158,10 +158,7 @@ fn filtered(
         PlaneLayout::Rgb | PlaneLayout::Yuv444 => PlaneLayout::Rgb,
         _ => {
             // The colours would be scaled twice.
-            return Err(Error::UnsupportedLayout {
-                filter: name,
-                found: layout,
-            });
+            return Err(Error::unsupported_layout(name, layout));
         }
     };
     check_colour(name, sample, layout, colour)?;
@@ -202,11 +199,11 @@ fn check_colour(
     } else {
         return Ok(());
     };
-    Err(Error::InvalidArgument {
+    Err(Error::invalid_argument(
         filter,
-        argument: "colour",
-        reason: format!("it has to state {missing}"),
-    })
+        "colour",
+        format!("it has to state {missing}"),
+    ))
 }
 
 pub(crate) fn good_resize(
@@ -276,12 +273,11 @@ fn enlarged(
         // It always doubles both.
         Doubler::ArtCnn(_) => {
             if *transfer == TransferFunction::Linear {
-                return Err(Error::InvalidArgument {
-                    filter: "good_resize",
-                    argument: "transfer",
-                    reason: "it is linear, but ArtCNN was trained with the curves of video"
-                        .to_owned(),
-                });
+                return Err(Error::invalid_argument(
+                    "good_resize",
+                    "transfer",
+                    "it is linear, but ArtCNN was trained with the curves of video",
+                ));
             }
             doubler.enlarged(clip, times(wider.max(higher)))
         }

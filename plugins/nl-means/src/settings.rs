@@ -55,11 +55,7 @@ impl Default for NlMeansSettings {
 impl NlMeansSettings {
     /// Fails if a setting makes no sense.
     pub(crate) fn check(&self, filter: &'static str) -> Result<()> {
-        let invalid = |argument, reason| Error::InvalidArgument {
-            filter,
-            argument,
-            reason,
-        };
+        let invalid = |argument, reason| Error::invalid_argument(filter, argument, reason);
         for (argument, strength) in [
             ("strength", self.strength),
             ("chroma_strength", self.chroma_strength),

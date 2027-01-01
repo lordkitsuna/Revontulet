@@ -37,11 +37,11 @@ pub(crate) fn flux_smooth(clip: Clip, temporal: f32, spatial: Option<f32>) -> Re
     for (argument, threshold) in [("temporal", Some(temporal)), ("spatial", spatial)] {
         let threshold = threshold.unwrap_or(0.0);
         if !(0.0..=255.0).contains(&threshold) {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
+            return Err(Error::invalid_argument(
+                NAME,
                 argument,
-                reason: format!("it is {threshold}, but must be from 0 to 255"),
-            });
+                format!("it is {threshold}, but must be from 0 to 255"),
+            ));
         }
     }
     let step = point_filter::step(clip.info().sample);

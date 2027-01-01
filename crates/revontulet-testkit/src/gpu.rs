@@ -70,7 +70,7 @@ fn start(clip: &Clip, order: Vec<usize>) -> Option<Output> {
     let mut settings = RenderSettings::default();
     settings.gpu = GpuUse::Required;
     match Output::start(clip, order, &settings) {
-        Err(Error::Gpu { reason }) => {
+        Err(Error::Gpu { reason, .. }) => {
             assert!(
                 std::env::var_os("REVONTULET_REQUIRE_GPU").is_none(),
                 "REVONTULET_REQUIRE_GPU is set, but: {reason}"

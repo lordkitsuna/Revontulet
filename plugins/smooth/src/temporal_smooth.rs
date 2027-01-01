@@ -84,14 +84,14 @@ pub(crate) fn temporal_smooth_guided(
 ) -> Result<Clip> {
     const NAME: &str = "temporal_smooth_guided";
     if !(1..=MAX_GUIDED_RADIUS).contains(&settings.radius) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "radius",
-            reason: format!(
+        return Err(Error::invalid_argument(
+            NAME,
+            "radius",
+            format!(
                 "it is {}, but must be from 1 to {MAX_GUIDED_RADIUS}",
                 settings.radius
             ),
-        });
+        ));
     }
     smooth(NAME, clip, Some(guide), settings)
 }
@@ -103,11 +103,11 @@ fn smooth(
     settings: &TemporalSmoothSettings,
 ) -> Result<Clip> {
     if !(1..=8).contains(&settings.strength) {
-        return Err(Error::InvalidArgument {
-            filter: name,
-            argument: "strength",
-            reason: format!("it is {}, but must be from 1 to 8", settings.strength),
-        });
+        return Err(Error::invalid_argument(
+            name,
+            "strength",
+            format!("it is {}, but must be from 1 to 8", settings.strength),
+        ));
     }
     let info = clip.info();
     // For integers as in the original: 255 steps in 8 bits are 1020 in 10, not

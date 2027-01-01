@@ -1,5 +1,6 @@
 //! The error type of the whole project.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,34 +17,39 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[non_exhaustive]
 pub enum Error {
     /// A filter does not support this sample format.
+    #[non_exhaustive]
     UnsupportedSample {
         /// The filter's name.
-        filter: &'static str,
+        filter: Cow<'static, str>,
         /// The format it was given.
         found: SampleFormat,
     },
     /// A filter does not support this plane layout.
+    #[non_exhaustive]
     UnsupportedLayout {
         /// The filter's name.
-        filter: &'static str,
+        filter: Cow<'static, str>,
         /// The layout it was given.
         found: PlaneLayout,
     },
     /// An argument of a filter makes no sense.
+    #[non_exhaustive]
     InvalidArgument {
         /// The filter's name.
-        filter: &'static str,
+        filter: Cow<'static, str>,
         /// The argument's name.
-        argument: &'static str,
+        argument: Cow<'static, str>,
         /// What is wrong with it.
         reason: String,
     },
     /// A clip's size or length is impossible.
+    #[non_exhaustive]
     InvalidClip {
         /// What is wrong with it.
         reason: String,
     },
     /// Samples were accessed as a type they are not stored as.
+    #[non_exhaustive]
     WrongSampleType {
         /// The type asked for.
         requested: &'static str,
@@ -51,6 +57,7 @@ pub enum Error {
         found: SampleFormat,
     },
     /// A frame has no plane with this number.
+    #[non_exhaustive]
     NoSuchPlane {
         /// The number asked for.
         plane: usize,
@@ -58,6 +65,7 @@ pub enum Error {
         plane_count: usize,
     },
     /// A filter has no input with this number.
+    #[non_exhaustive]
     NoSuchInput {
         /// The number asked for.
         input: usize,
@@ -65,6 +73,7 @@ pub enum Error {
         input_count: usize,
     },
     /// A filter read a frame that it had not requested.
+    #[non_exhaustive]
     NotRequested {
         /// The input's number.
         input: usize,
@@ -72,6 +81,7 @@ pub enum Error {
         frame: usize,
     },
     /// A frame past the end of an input was asked for.
+    #[non_exhaustive]
     OutOfRange {
         /// The input's number.
         input: usize,
@@ -81,6 +91,7 @@ pub enum Error {
         frame_count: usize,
     },
     /// A filter made a frame that does not match its own output info.
+    #[non_exhaustive]
     WrongOutput {
         /// What the output info promises.
         expected: FrameShape,
@@ -88,13 +99,15 @@ pub enum Error {
         found: FrameShape,
     },
     /// This file needs FFmpeg, which is not installed.
+    #[non_exhaustive]
     MissingFfmpeg {
         /// The missing program.
-        program: &'static str,
+        program: Cow<'static, str>,
         /// The codec that needs it.
         codec: String,
     },
     /// A video file cannot be opened.
+    #[non_exhaustive]
     Open {
         /// The file.
         file: PathBuf,
@@ -102,25 +115,28 @@ pub enum Error {
         reason: String,
     },
     /// A frame of a video file cannot be decoded.
+    #[non_exhaustive]
     Decode {
         /// The file.
         file: PathBuf,
         /// The decoder in use.
-        decoder: &'static str,
+        decoder: Cow<'static, str>,
         /// The frame's number.
         frame: usize,
         /// What went wrong.
         reason: String,
     },
     /// The operating system refused something.
+    #[non_exhaustive]
     Io {
         /// What was being done, such as "writing the video".
-        action: &'static str,
+        action: Cow<'static, str>,
         /// The system's reason.
         source: Arc<std::io::Error>,
     },
     /// A filter's work for the GPU makes no sense, its shader is wrong, or the
     /// GPU cannot do it.
+    #[non_exhaustive]
     Gpu {
         /// What went wrong.
         reason: String,
@@ -138,14 +154,16 @@ pub enum Error {
     Plugin(Arc<dyn std::error::Error + Send + Sync>),
     /// A filter panicked. Clips made with it cannot be rendered again, because
     /// its internal state may be damaged.
+    #[non_exhaustive]
     Panicked {
         /// The panic's message.
         message: String,
     },
     /// Added by the engine: which filter failed, on which frame.
+    #[non_exhaustive]
     InFilter {
         /// The filter's name.
-        filter: &'static str,
+        filter: Cow<'static, str>,
         /// The output frame it was making.
         frame: usize,
         /// What went wrong.
@@ -153,8 +171,140 @@ pub enum Error {
     },
 }
 
+/// Other crates make errors with these, because variants may get more fields.
+/// Those without a function here, such as [`Error::NotRequested`], only come
+/// from this crate.
 impl Error {
+    /// A filter does not support this sample format.
+    #[must_use]
+    pub fn unsupported_sample(filter: impl Into<Cow<'static, str>>, found: SampleFormat) -> Self {
+        Self::UnsupportedSample {
+            filter: filter.into(),
+            found,
+        }
+    }
+
+    /// A filter does not support this plane layout.
+    #[must_use]
+    pub fn unsupported_layout(filter: impl Into<Cow<'static, str>>, found: PlaneLayout) -> Self {
+        Self::UnsupportedLayout {
+            filter: filter.into(),
+            found,
+        }
+    }
+
+    /// An argument of a filter makes no sense, for this reason.
+    #[must_use]
+    pub fn invalid_argument(
+        filter: impl Into<Cow<'static, str>>,
+        argument: impl Into<Cow<'static, str>>,
+        reason: impl Into<String>,
+    ) -> Self {
+        Self::InvalidArgument {
+            filter: filter.into(),
+            argument: argument.into(),
+            reason: reason.into(),
+        }
+    }
+
+    /// A clip's size or length is impossible, for this reason.
+    #[must_use]
+    pub fn invalid_clip(reason: impl Into<String>) -> Self {
+        Self::InvalidClip {
+            reason: reason.into(),
+        }
+    }
+
+    /// A video file cannot be opened, for this reason.
+    #[must_use]
+    pub fn open(file: impl Into<PathBuf>, reason: impl Into<String>) -> Self {
+        Self::Open {
+            file: file.into(),
+            reason: reason.into(),
+        }
+    }
+
+    /// A decoder cannot decode a frame of a video file, for this reason.
+    #[must_use]
+    pub fn decode(
+        file: impl Into<PathBuf>,
+        decoder: impl Into<Cow<'static, str>>,
+        frame: usize,
+        reason: impl Into<String>,
+    ) -> Self {
+        Self::Decode {
+            file: file.into(),
+            decoder: decoder.into(),
+            frame,
+            reason: reason.into(),
+        }
+    }
+
+    /// The operating system refused something, such as "writing the video".
+    #[must_use]
+    pub fn io(
+        action: impl Into<Cow<'static, str>>,
+        source: impl Into<Arc<std::io::Error>>,
+    ) -> Self {
+        Self::Io {
+            action: action.into(),
+            source: source.into(),
+        }
+    }
+
+    /// A frame past the end of an input was asked for.
+    #[must_use]
+    pub fn out_of_range(input: usize, frame: usize, frame_count: usize) -> Self {
+        Self::OutOfRange {
+            input,
+            frame,
+            frame_count,
+        }
+    }
+
+    /// A filter made a frame that does not match its own output info.
+    #[must_use]
+    pub fn wrong_output(expected: FrameShape, found: FrameShape) -> Self {
+        Self::WrongOutput { expected, found }
+    }
+
+    /// This program of FFmpeg is not installed, and this codec needs it.
+    #[must_use]
+    pub fn missing_ffmpeg(program: impl Into<Cow<'static, str>>, codec: impl Into<String>) -> Self {
+        Self::MissingFfmpeg {
+            program: program.into(),
+            codec: codec.into(),
+        }
+    }
+
+    /// A filter panicked with this message.
+    #[must_use]
+    pub fn panicked(message: impl Into<String>) -> Self {
+        Self::Panicked {
+            message: message.into(),
+        }
+    }
+
+    /// Adds to an error which filter failed, on which frame.
+    #[must_use]
+    pub fn in_filter(filter: impl Into<Cow<'static, str>>, frame: usize, source: Self) -> Self {
+        Self::InFilter {
+            filter: filter.into(),
+            frame,
+            source: Arc::new(source),
+        }
+    }
+
+    /// The GPU cannot do some work, for this reason.
+    #[must_use]
+    pub fn gpu(reason: impl Into<String>) -> Self {
+        Self::Gpu {
+            reason: reason.into(),
+        }
+    }
+
     /// Wraps a plugin's own error.
+    #[must_use]
     pub fn from_plugin(error: impl std::error::Error + Send + Sync + 'static) -> Self {
         Self::Plugin(Arc::new(error))
     }
@@ -244,6 +394,71 @@ impl std::error::Error for Error {
             Self::Io { source, .. } => source.source(),
             Self::InFilter { source, .. } => source.source(),
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::*;
+
+    #[test]
+    fn errors_print_what_they_were_made_of() {
+        let size = |width| FrameShape {
+            sample: SampleFormat::U8,
+            layout: PlaneLayout::Grey,
+            width,
+            height: 2,
+        };
+        // A name that is only known when the program runs.
+        let name = format!("plugin{}", 7);
+        let refused = io::Error::from(io::ErrorKind::BrokenPipe);
+        let inner = Error::invalid_argument("blur", "radius", "it is 0");
+        for (error, parts) in [
+            (
+                Error::unsupported_sample(name.clone(), SampleFormat::F32),
+                ["plugin7 does not", "F32 samples"],
+            ),
+            (
+                Error::unsupported_layout(name, PlaneLayout::Rgb),
+                ["plugin7 does not", "Rgb layout"],
+            ),
+            (inner.clone(), ["blur: invalid radius", ": it is 0"]),
+            (
+                Error::invalid_clip("too wide"),
+                ["invalid clip", "too wide"],
+            ),
+            (Error::open("a.mkv", "empty"), ["open a.mkv", ": empty"]),
+            (
+                Error::decode("a.mkv", "FFmpeg", 5, "damaged"),
+                ["FFmpeg cannot decode frame 5", "a.mkv: damaged"],
+            ),
+            (Error::io("writing", refused), ["writing failed", "pipe"]),
+            (Error::gpu("no memory"), ["GPU", "no memory"]),
+            (
+                Error::out_of_range(1, 9, 8),
+                ["frame 9 in input 1", "has 8"],
+            ),
+            (
+                Error::wrong_output(size(4), size(6)),
+                ["width: 4, height: 2 } but made", "width: 6"],
+            ),
+            (
+                Error::missing_ffmpeg("ffprobe", "vc1"),
+                ["decoding vc1", "needs ffprobe"],
+            ),
+            (Error::panicked("oh no"), ["panicked", "oh no"]),
+            (
+                Error::in_filter("blur", 3, inner),
+                ["blur, frame 3: ", "invalid radius"],
+            ),
+        ] {
+            let text = error.to_string();
+            for part in parts {
+                assert!(text.contains(part), "{text:?} should have {part:?}");
+            }
         }
     }
 }

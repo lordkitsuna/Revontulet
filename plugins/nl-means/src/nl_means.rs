@@ -71,11 +71,11 @@ impl NlMeansExt for Clip {
             && (own.width, own.height) == (other.width, other.height)
             && own.frame_count == other.frame_count;
         if !is_same {
-            return Err(Error::InvalidArgument {
-                filter: NAME,
-                argument: "guide",
-                reason: "it has another format, size or length than the clip".to_owned(),
-            });
+            return Err(Error::invalid_argument(
+                NAME,
+                "guide",
+                "it has another format, size or length than the clip",
+            ));
         }
         denoised(NAME, vec![self, guide], settings)
     }
@@ -196,11 +196,11 @@ fn refuse_interlaced(
     current: &FrameProperties,
 ) -> Result<()> {
     if is_interlaced(current) {
-        return Err(Error::InvalidArgument {
+        return Err(Error::invalid_argument(
             filter,
             argument,
-            reason: "it is interlaced, so rows of two moments would be mixed".to_owned(),
-        });
+            "it is interlaced, so rows of two moments would be mixed",
+        ));
     }
     Ok(())
 }

@@ -508,10 +508,10 @@ fn wrong_settings_are_refused() {
         let error = clip.clone().wnnm(&settings).expect_err(name);
         let Error::InvalidArgument {
             filter, argument, ..
-        } = error
+        } = &error
         else {
             panic!("{name}: {error}");
         };
-        assert_eq!((filter, argument), ("wnnm", name), "the right names");
+        assert_eq!((&**filter, &**argument), ("wnnm", name), "the right names");
     }
 }

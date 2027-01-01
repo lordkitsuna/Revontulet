@@ -56,11 +56,7 @@ impl Default for CombedFramesSettings {
 }
 
 fn invalid(argument: &'static str, reason: String) -> Error {
-    Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    }
+    Error::invalid_argument(NAME, argument, reason)
 }
 
 impl CombedFramesSettings {
@@ -95,10 +91,7 @@ pub(crate) fn combed_frames(clip: Clip, settings: &CombedFramesSettings) -> Resu
     settings.validate()?;
     let info = clip.info().clone();
     if info.layout == PlaneLayout::Rgb {
-        return Err(Error::UnsupportedLayout {
-            filter: NAME,
-            found: PlaneLayout::Rgb,
-        });
+        return Err(Error::unsupported_layout(NAME, PlaneLayout::Rgb));
     }
     // Here rows of two moments are compared on purpose, so no step may refuse the frames.
     let brightness = clip.clone().plane(0)?;

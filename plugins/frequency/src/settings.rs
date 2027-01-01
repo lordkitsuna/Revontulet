@@ -134,13 +134,7 @@ const MAX_POINTS: usize = 1000;
 
 impl DfttestSettings {
     pub(crate) fn check(&self) -> Result<()> {
-        let invalid = |argument, reason| {
-            Err(Error::InvalidArgument {
-                filter: NAME,
-                argument,
-                reason,
-            })
-        };
+        let invalid = |argument, reason| Err(Error::invalid_argument(NAME, argument, reason));
         if !(2..=64).contains(&self.block_size) {
             let reason = format!("it is {}, but must be from 2 to 64", self.block_size);
             return invalid("block_size", reason);

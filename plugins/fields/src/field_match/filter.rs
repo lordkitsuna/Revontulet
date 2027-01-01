@@ -215,11 +215,7 @@ fn is_better(other: usize, chosen: usize, limit: usize) -> bool {
 }
 
 pub(crate) fn match_fields(clip: Clip, settings: &FieldMatchSettings) -> Result<Clip> {
-    let invalid = |argument, reason: String| Error::InvalidArgument {
-        filter: NAME,
-        argument,
-        reason,
-    };
+    let invalid = |argument, reason: String| Error::invalid_argument(NAME, argument, reason);
     let input = clip.info().clone();
     input.validate()?;
     let has_chroma = match input.layout {
@@ -451,11 +447,11 @@ impl FieldMatch {
             FieldOrder::TopFirst => 1,
             FieldOrder::BottomFirst => 0,
             _ => {
-                return Err(Error::InvalidArgument {
-                    filter: NAME,
-                    argument: "order",
-                    reason: format!("frame {n} does not state its field_order, so set it"),
-                });
+                return Err(Error::invalid_argument(
+                    NAME,
+                    "order",
+                    format!("frame {n} does not state its field_order, so set it"),
+                ));
             }
         };
         Ok(Some(if self.matches_first_field {
@@ -614,11 +610,11 @@ fn around<F: Clone>(
 /// Fails if the frame of `fallback` has other colours than the result.
 fn check_fallback(fallback: Option<&FrameProperties>, result: &FrameProperties) -> Result<()> {
     if fallback.is_some_and(|fallback| fallback.colour != result.colour) {
-        return Err(Error::InvalidArgument {
-            filter: NAME,
-            argument: "fallback",
-            reason: "it states different colours than the result".to_owned(),
-        });
+        return Err(Error::invalid_argument(
+            NAME,
+            "fallback",
+            "it states different colours than the result",
+        ));
     }
     Ok(())
 }
