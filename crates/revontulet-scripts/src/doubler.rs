@@ -5,8 +5,8 @@ use revontulet_api::Result;
 use revontulet_doubling::DoublingExt;
 use revontulet_doubling::EnlargeSettings;
 use revontulet_doubling::Enlarger;
+use revontulet_networks::NetworkWeights;
 use revontulet_networks::NetworksExt;
-use revontulet_networks::Weights;
 
 /// What doubles the size of a picture inside another filter.
 #[derive(Clone, Debug)]
@@ -17,7 +17,7 @@ pub enum Doubler {
     /// The neural network [`artcnn`](NetworksExt::artcnn), with weights that you download. It comes
     /// closer to the original, but works on the brightness alone, not on RGB. Other filters than
     /// [`good_resize`](crate::ScriptsExt::good_resize) then need clips in floats.
-    ArtCnn(Weights),
+    ArtCnn(NetworkWeights),
 }
 
 impl Doubler {
@@ -27,7 +27,7 @@ impl Doubler {
             Self::AlongEdges(method) => {
                 let mut settings = EnlargeSettings::default();
                 settings.times = times;
-                settings.method = method.clone();
+                settings.doubler = method.clone();
                 clip.enlarge(&settings)
             }
             Self::ArtCnn(weights) => {
@@ -60,7 +60,7 @@ mod tests {
         let clip = revontulet_testkit::painted_clip(info, stated, |at| {
             (40 + at.x * 5 + at.y * 3 + at.x * at.y % 7) as f32 / 255.0
         });
-        let weights = Weights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
+        let weights = NetworkWeights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
         let doubler = Doubler::ArtCnn(weights.clone());
         let once = clip.clone().artcnn(&weights)?;
         let twice = once.clone().artcnn(&weights)?;

@@ -1,5 +1,6 @@
 //! How to denoise.
 
+use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Result;
 
@@ -7,7 +8,7 @@ use revontulet_api::Result;
 /// they are equal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Weights {
+pub enum NlMeansWeighting {
     /// Less and less up to the strength, and from there on not at all.
     #[default]
     Compact,
@@ -18,7 +19,7 @@ pub enum Weights {
 }
 
 /// How to denoise. The time taken grows with the number of samples compared:
-/// `(2 * frames + 1) * (2 * search + 1)²`.
+/// `(2 * frames + 1) * (2 * search_radius + 1)²`.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct NlMeansSettings {
@@ -30,13 +31,18 @@ pub struct NlMeansSettings {
     /// The same for U and V.
     pub chroma_strength: f32,
     /// Frames to look at before and after each frame, up to 8.
-    pub frames: u8,
+    pub frames: usize,
     /// Samples to look at on each side, up to 16.
-    pub search: u8,
+    pub search_radius: usize,
     /// Size of a patch on each side of its middle, up to 8.
-    pub patch: u8,
+    pub patch_radius: usize,
     /// How much patches count that are not quite alike.
-    pub weights: Weights,
+    pub weights: NlMeansWeighting,
+    /// Patches are compared in this clip, if there is one. That can be a cleaner version of the clip,
+    /// in which it is easier to see what is alike, or the picture that belongs to a clip of
+    /// differences. The strength is then about what is left of the noise in the guide. None by
+    /// default.
+    pub guide: Option<Clip>,
 }
 
 impl Default for NlMeansSettings {
@@ -45,9 +51,10 @@ impl Default for NlMeansSettings {
             strength: 4.0,
             chroma_strength: 4.0,
             frames: 1,
-            search: 2,
-            patch: 3,
-            weights: Weights::Compact,
+            search_radius: 2,
+            patch_radius: 3,
+            weights: NlMeansWeighting::Compact,
+            guide: None,
         }
     }
 }
@@ -67,8 +74,8 @@ impl NlMeansSettings {
         }
         for (argument, value, most) in [
             ("frames", self.frames, 8),
-            ("search", self.search, 16),
-            ("patch", self.patch, 8),
+            ("search_radius", self.search_radius, 16),
+            ("patch_radius", self.patch_radius, 8),
         ] {
             if value > most {
                 let reason = format!("it is {value}, but must be at most {most}");

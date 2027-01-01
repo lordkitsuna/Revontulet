@@ -31,9 +31,9 @@ use checked::Limits;
 use costs::Costs;
 use value::Value;
 
-pub use settings::DirectionCheck;
+pub use settings::Eedi3DirectionCheck;
 pub use settings::Eedi3Settings;
-pub use settings::Strictness;
+pub use settings::Eedi3Strictness;
 
 /// The original checks a row with the one above it after that one's own check, so one after the
 /// other from the top. Here each round checks all rows with those of the round before. On most
@@ -63,7 +63,7 @@ struct Shaders {
 pub(crate) fn eedi3(clip: Clip, settings: &Eedi3Settings) -> Result<Clip> {
     settings.check()?;
     let content = Content::of(&settings.rows);
-    let guide = settings.check.as_ref().and(settings.guide.clone());
+    let guide = settings.check.as_ref().and(settings.fallback.clone());
     let has_guide = guide.is_some();
     filled::filled(clip, guide, &settings.rows, |output| {
         let most = output.sample.max_value();
@@ -78,7 +78,7 @@ pub(crate) fn eedi3(clip: Clip, settings: &Eedi3Settings) -> Result<Clip> {
             directions: shaders::directions(),
             made: shaders::made(content, most),
             checked: limits.as_ref().map(|limits| {
-                shaders::checked(content, limits, settings.distance, has_guide, most)
+                shaders::checked(content, limits, settings.most_reach, has_guide, most)
             }),
             finish: shaders::finish(content),
         };

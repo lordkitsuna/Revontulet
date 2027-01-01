@@ -159,7 +159,7 @@ Differences from the originals, on purpose:
   also hold brightness to 0 to 1, which these two do not.
 - Limits and thresholds of these four are in steps of 8-bit video, of which 255 make the largest
   number. The original takes 256 for `smart_median`. Settings for single planes are missing, but for
-  `chroma_limit`.
+  `chroma_most_change`.
 - `same_row = false` is `norow` of DegrainMedian.
 - `remove_dot_crawl` takes all formats, not only 8 bits. `threshold`, `fade` and `still_threshold`
   are `thr`, `tmax` and `tthr2`. For a frame two away that does not exist, it takes the current one,
@@ -167,8 +167,8 @@ Differences from the originals, on purpose:
 - Mode 2 of `vertical_cleaner` also works on the two rows at the top and bottom.
 - In floats, TTempSmooth's thresholds are 1/256 for each step, here 1/255.
 - They look at most 6 frames to each side, because a shader reads 14 pictures.
-- `temporal_smooth_guided` takes TTempSmooth's guide clip (`pfclip`). It looks at most 3 frames to
-  each side, as it reads two pictures for each.
+- `guide` of `temporal_smooth` is TTempSmooth's `pfclip`. With it, at most 3 frames to each side
+  count, as two pictures are read for each.
 - TTempSmooth's scene detection (`scthresh`) and `fp=False` are missing. At another scene, samples
   that differ by `threshold` or more stop the mean, as with anything that changes. The others
   look nearly the same, but with a high threshold some of the other scene can show. With a guide,
@@ -177,7 +177,7 @@ Differences from the originals, on purpose:
   compared. The original does the same.
 
 `limit_change` follows `LimitFilter` of vszip. `dark_thr`, `bright_thr`, `elast` and `ref` are
-`darker`, `brighter`, `softness` and `measured_against`. Tests on 2026-12-30 hold it to results of the
+`darker`, `brighter`, `softness` and `guide`. Tests on 2026-12-30 hold it to results of the
 original on ramps: equal in 8 and 10 bits, and in floats but for rounding. Differences on purpose:
 
 - With more than 8 bits, the original rounds thresholds to whole steps of the format. So 1.1 counts as
@@ -519,7 +519,7 @@ and the GPU always choose the same one from the same picture. Differences on pur
   width is no multiple of 32, and always in the chroma of 4:2:0 and 4:2:2.
 - A point between samples that would be below 0 is 0. The original makes it the largest
   number. Between pure black and white that is most of the samples.
-- `strength` is the original's `aa`, which can be any number here. For floats it is in
+- `threshold` is the original's `aa`, which can be any number here. For floats it is in
   steps of 1/255, and not 1/256.
 
 `nnedi3` follows vapoursynth-nnedi3 (GPL-2.0-or-later), with the weights that all versions
@@ -539,7 +539,7 @@ on purpose:
 
 `eedi2` follows VapourSynth-EEDI2 (GPL-2.0-or-later). Its `mthresh`, `lthresh`, `vthresh`,
 `estr`, `dstr`, `maxd` and `nt` are `steepness`, `line_contrast`, `variance`, `erode_below`,
-`dilate_from`, `reach` and `noise`, and `pp` is `checks_directions` and `checks_corners`.
+`dilate_from`, `most_reach` and `tolerance`, and `pp` is `checks_directions` and `checks_corners`.
 All of it is whole numbers, so the CPU and the GPU give the same. Tests hold it to sums of
 the original's own C++ code for 21 mixes of settings and pictures. For those the code got the
 first four of these differences, and then all are equal. Differences on purpose:
@@ -559,10 +559,10 @@ first four of these differences, and then all are equal. Differences on purpose:
 - `map`, which shows the steps, is missing. Floats are refused, as in the original.
 
 `eedi3` follows EEDI3 in vszip (MIT). Its `alpha`, `beta`, `gamma`, `nrad` and `mdis` are
-`connects`, `steepens`, `straightens`, `radius` and `distance`. `vcheck` and `vthresh0` to
-`vthresh2` are `strictness`, `difference`, `change` and `reach` of `check`, and `sclip` is `guide`.
+`connects`, `steepens`, `straightens`, `radius` and `most_reach`. `vcheck` and `vthresh0` to
+`vthresh2` are `strictness`, `difference`, `change` and `reach` of `check`, and `sclip` is `fallback`.
 Tests hold it to results of the original for six mixes of settings: 0.1 to 0.5 % of the samples
-made differ by more than one step with the default ones, and up to 1.8 % with a guide or with
+made differ by more than one step with the default ones, and up to 1.8 % with a `fallback` or
 others. Most of those are in rows that are nearly flat, where many paths cost nearly the same. With the
 guide a third come from the eight rounds below. Differences on purpose:
 
@@ -601,7 +601,7 @@ For all:
   doubled one by one.
 
 `sangnom` uses 64 bytes of the GPU's memory for each sample that it makes, and `eedi2` 40, or
-72 with `checks_corners`. `eedi3` uses about 210 by default, and more the larger `distance` is. With a window
+72 with `checks_corners`. `eedi3` uses about 210 by default, and more the larger `most_reach` is. With a window
 of 48 by 6, `nnedi3` takes 3 to 4 times as long on the Radeon as with 32 by 6: such a
 window no longer fits the registers. With both networks, 256 neurons and no prescreener
 that is 2.3 s per 1080p frame. A much slower GPU could then need so long for one plane that
@@ -616,7 +616,7 @@ QTGMC, adds its own time: 27 and 106 ms in all.
 `plugins/motion` does what `Analyse`, `Degrain1` to `Degrain6`, `Compensate` and more of MVTools do.
 Its search is its own (decision 0020), and the filters after it follow vapoursynth-mvtools
 (GPL-2.0-or-later). `find_motion` gives the motion to and from up to six frames around each one,
-`degrain` removes noise with it, `degrain_with` does so with the frames around from another clip,
+`degrain` removes noise with it, `degrain_from` does so with the frames around from another clip,
 and `compensate` shows another frame with each block moved to its place. `Super` has no counterpart,
 as everything needed is made on the way.
 
@@ -674,7 +674,7 @@ are searched again. The original does that only for those that differ by more th
 
 It gained next to nothing by itself. For the clips above, `degrain` with one frame gave these
 means of SSIMULACRA2. The strong noise had 12 steps in the brightness and 7 in the colours, with a
-`strength` of 1200 and a `scene_difference` of 2000:
+`most_difference` of 1200 and a `scene_difference` of 2000:
 
 | Blocks | Noise as above | Strong noise |
 |---|---|---|
@@ -788,7 +788,7 @@ Differences from the original:
 `motion_mask` shows the motion as a grey picture in the format of the clip. In between the
 middles of blocks it changes evenly. It does what `Mask` and `SCDetection` do:
 
-| `MaskKind` | Original | What gives white by default there |
+| `MotionMaskKind` | Original | What gives white by default there |
 |---|---|---|
 | `Length` | `kind=0` | 100 samples |
 | `Difference` | `kind=1` | 1600 over 64 samples, so 16 times `ml`, without colours |
@@ -833,7 +833,7 @@ their code. `find_camera` works in two steps:
   `scene_difference`, or set `scene_share` to 1.
 - Both fits run on the CPU, as they work with vectors and sums, and not with samples.
 
-`steady` takes away the shaking of the camera. It stands in for `Stab` of soifunc and
+`steady_camera` takes away the shaking of the camera. It stands in for `Stab` of soifunc and
 `DepanStabilise` of MVTools, in an own way. It adds up the movements that `find_camera` found from
 frame to frame, over `frames` of them before and after each frame, and lays a straight line through
 the positions. Each frame is moved to where the line has it.
@@ -843,12 +843,12 @@ the positions. Each frame is moved to where the line has it.
   per frame by up to 17 samples at 1080p.
 - Each frame is moved once and never mixed with others. Moving by parts of a sample softens it a
   little.
-- A place is moved by at most `most` samples. Beyond that a part of the shaking stays, so that no
+- A place is moved by at most `most_shift` samples. Beyond that a part of the shaking stays, so that no
   frame is left behind.
-- A movement that suddenly differs from the others by more than 16 samples, and more than `most`,
+- A movement that suddenly differs from the others by more than 16 samples, and more than `most_shift`,
   ends the path as another scene does. That is so if a fast pan starts or if a large thing passes.
-  If something slower fills most of the picture, `steady` follows it. Then raise the `share` of
-  `find_camera`, or lower `most`.
+  If something slower fills most of the picture, `steady_camera` follows it. Then raise the `share` of
+  `find_camera`, or lower `most_shift`.
 - Scenes of two frames are not steadied, and at the ends of longer ones more of the shaking stays.
 - Frames count and not their times, so clips should have an even frame rate.
 - The picture is not enlarged to hide its edges, and they are not filled from other frames.
@@ -860,7 +860,7 @@ the positions. Each frame is moved to where the line has it.
 A single frame of real 1080p clips was shaken by up to 4 whole samples to each side. This is how
 much each frame then differs from the next on average, in steps of 8-bit video:
 
-| Clip | Shaken | `steady` |
+| Clip | Shaken | `steady_camera` |
 |---|---|---|
 | `park_joy` | 24.7 | 2.6 |
 | `old_town_cross` | 13.1 | 1.2 |
@@ -912,8 +912,8 @@ searched with blocks of 16, and refined with blocks of 8:
 |---|---|---|---|---|
 | `dfttest`, twice the noise's power, 2 frames, along motion | 76.0 | 1.05 | 43.2 | 42.4 |
 | the same without motion | 74.2 | 1.12 | 42.6 | 41.9 |
-| `bm3d`, `frames` 1, `basic` from `degrain` | 75.0 | 1.16 | 41.6 | 41.4 |
-| the same with `basic` from `bm3d` | 71.5 | 1.30 | 40.9 | 40.6 |
+| `bm3d`, `frames` 1, `guide` from `degrain` | 75.0 | 1.16 | 41.6 | 41.4 |
+| the same with `guide` from `bm3d` | 71.5 | 1.30 | 40.9 | 40.6 |
 | `dfttest`, along motion | 74.9 | 1.12 | 42.3 | 42.1 |
 | the same without motion | 72.4 | 1.29 | 40.5 | 40.5 |
 | `nl_means`, along motion | 72.2 | 1.20 | 42.5 | 41.7 |
@@ -926,11 +926,11 @@ searched with blocks of 16, and refined with blocks of 8:
 For all but `dfttest` with 1 frame and `bm3d`, the motion was searched in a clip that `dfttest` had
 cleaned. For `degrain` itself that was worse than searching in the noisy clip.
 
-`bm3d` needs no `filter_along_motion`: `basic` takes a clip that `degrain` made, as `hqbm3d` of
+`bm3d` needs no `filter_along_motion`: `guide` takes a clip that `degrain` made, as `hqbm3d` of
 soifunc does. `mc_dfttest` of soifunc is `degrain` with motion from a clip that `dfttest` cleaned.
 Its `magic_denoise` is missing.
 
-`degrain_with` takes the frames around from another clip, as `Degrain` does with a `Super` of
+`degrain_from` takes the frames around from another clip, as `Degrain` does with a `Super` of
 another clip. That allows what is known as MCDegrainSharp, an idea of Didée: sharpen the frames
 around and blur the frame itself a little, so that things get sharper where they can be followed,
 and softer where not. On the clips above that gained nothing over `degrain`, so there is no filter
@@ -940,8 +940,8 @@ for it:
 |---|---|---|---|---|
 | `degrain` | 74.0 | 1.24 | 41.2 | 41.1 |
 | `degrain`, and sharpened by 0.2 after it | 73.6 | 1.28 | 40.9 | 40.6 |
-| `degrain_with`, itself blurred by 0.3, and those around sharpened by 0.3 | 73.6 | 1.24 | 41.2 | 41.1 |
-| `degrain_with`, itself blurred by 0.3, and those around sharpened by 0.6 | 73.2 | 1.29 | 41.0 | 40.8 |
+| `degrain_from`, itself blurred by 0.3, and those around sharpened by 0.3 | 73.6 | 1.24 | 41.2 | 41.1 |
+| `degrain_from`, itself blurred by 0.3, and those around sharpened by 0.6 | 73.2 | 1.29 | 41.0 | 40.8 |
 
 Here sharpening by 0.3 adds 0.3 times the difference to a `Blur::Binomial(1)`, and blurring takes it
 away. These measures compare with the clip before the noise, so they do not favour a picture that is
@@ -972,11 +972,11 @@ are animated:
 |---|---|---|---|---|
 | `dfttest`, twice the noise's power, 2 frames, along motion | 74.9 | 1.11 | 42.9 | 41.3 |
 | then `contrasharpen` | 74.6 | 1.20 | 42.6 | 40.8 |
-| `degrain`, 3 frames, `strength` 400 | 72.8 | 1.30 | 41.9 | 40.4 |
+| `degrain`, 3 frames, `most_difference` 400 | 72.8 | 1.30 | 41.9 | 40.4 |
 | then `contrasharpen` | 72.1 | 1.38 | 41.4 | 39.8 |
 | `flux_smooth`, along motion | 68.2 | 1.54 | 39.8 | 38.2 |
 | then `contrasharpen` | 66.0 | 1.68 | 39.3 | 37.5 |
-| `degrain`, 3 frames, `strength` 800, which is too much | 66.7 | 1.85 | 41.5 | 39.8 |
+| `degrain`, 3 frames, `most_difference` 800, which is too much | 66.7 | 1.85 | 41.5 | 39.8 |
 | then `contrasharpen` | 67.5 | 1.88 | 41.3 | 39.6 |
 
 So it suits clips that were cleaned too much. By the first two measures, `radius` 2 was worse than 1.
@@ -1017,19 +1017,19 @@ blocks with the largest overlaps and six frames take minutes per frame on the CP
 | `dfttest`, `overlap` 8 | 16.1 | 4.2 |
 | `dct_filter` | 3.0 | 2.8 |
 | `bm3d` | 21 | 8.3 |
-| `bm3d`, `step` 4 | 74 | 27 |
+| `bm3d`, `block_step` 4 | 74 | 27 |
 | `bm3d`, `frames` 1 | 44 | 19 |
-| `bm3d` twice, the second time with `basic` | 44 | 16 |
+| `bm3d` twice, the second time with `guide` | 44 | 16 |
 
 `bm3d` is after BM3DCPU of VapourSynth-BM3DCUDA (GPL-2.0-or-later). Tests hold it to
 numbers of the original's own C++ code, on the CPU and on the GPU, for nine sets of
-settings, each with and without `basic`. In that code one thing was changed: it divides
+settings, each with and without `guide`. In that code one thing was changed: it divides
 exactly, where the processor's fast division is off by up to 1/2700. The original's names
-for `basic`, `step`, `range`, `frames`, `followed`, `followed_range` and `shares_places`
-are `ref`, `block_step`, `bm_range`, `radius`, `ps_num`, `ps_range` and `chroma`.
+for `guide`, `radius`, `frames`, `followed`, `followed_radius` and `shares_places` are `ref`,
+`bm_range`, `radius`, `ps_num`, `ps_range` and `chroma`.
 Differences on purpose:
 
-- `radius` needed a second filter, `VAggregate`. Here one call does all.
+- Several frames needed a second filter, `VAggregate`. Here one call does all.
 - It takes whole numbers as well as floats, and `sigma` is always in steps of 8-bit video.
   The original left the conversion to others, so limited range became full range first. For
   the same result there, multiply `sigma` by 219/255 for luma and 224/255 for chroma.
@@ -1038,13 +1038,13 @@ Differences on purpose:
   pick one of two equally good ones.
 - `shares_places` works for RGB too. Noise is best removed in YUV or another format with
   one plane for brightness, as the places come from the first plane.
-- `range` is 16 at most, `radius` 4 and `ps_range` 8. All settings but `sigma` are the same
+- `radius` is 16 at most, `frames` 4 and `followed_radius` 8. All settings but `sigma` are the same
   for all planes.
 - Frames around the current one that are interlaced or state other colours are left out.
 - `frames` 4 works up to 3640 rows. 8K video can have 3.
 - Planes smaller than 8x8 and interlaced frames are refused.
 
-Without `basic`, a frequency right at the limit can be kept on the CPU and removed on the
+Without `guide`, a frequency right at the limit can be kept on the CPU and removed on the
 GPU. That is rare, and changes samples of that group by a quarter of `sigma` at most. A float sample that is no number or
 infinite spoils all blocks of its groups.
 
@@ -1054,13 +1054,13 @@ numbers of that port for 14 sets of settings, on the CPU and on the GPU.
 
 - `sigma` does little if it is the strength of the noise, as in the original. About twice that
   cleans best: see the table of noise filters. From 2.2 times on, details suffer more.
-- `basic` only helps to find alike blocks, so running it twice gains little. `step` 4 gains more.
-- `keeps_mean` is `residual`, `weighs_groups` is `adaptive_aggregation`, and `basic` is `rclip`. The
+- `guide` only helps to find alike blocks, so running it twice gains little. `block_step` 4 gains more.
+- `keeps_mean` is `residual`, `weighs_groups` is `adaptive_aggregation`, and `guide` is `rclip`. The
   other names are those of `bm3d`. Blocks always have 8x8 samples and groups 8 blocks, the
   defaults of the original.
 - The original takes floats only. In whole numbers U and V have 128 steps added. Those are taken
   off first, so colours come out as in floats.
-- `range` 1 is refused. A group at the edge would not find 8 blocks, and then the original takes
+- `radius` 1 is refused. A group at the edge would not find 8 blocks, and then the original takes
   fewer. In planes of less than 10 rows or columns that can still be so. There the block itself
   fills the group, so the result differs from the original's.
 - As in the original, up to 8 blocks of each frame can get into a group, and none twice. In
@@ -1073,7 +1073,7 @@ numbers of that port for 14 sets of settings, on the CPU and on the GPU.
 | `bm3d` | 7.7 | 14.2 |
 | `wnnm` | 7.4 | 15.2 |
 | `wnnm`, `frames` 1 | 14.0 | 22.8 |
-| `wnnm`, `step` 4 | 21.2 | 30.9 |
+| `wnnm`, `block_step` 4 | 21.2 | 30.9 |
 
 These clips were made and not decoded, so the numbers are lower than those above.
 
@@ -1085,13 +1085,13 @@ are not filtered count too:
 | in all | 140 | 310 | 530 | 1140 |
 | in one piece, for each sample of the largest plane | 24 | 48 | 80 | 144 |
 
-With `basic` it is 64 more in all. A `range` of 16 takes 74 in one piece, and large
-`followed` and `followed_range` up to 170. Some GPUs allow only 128 MiB in one piece, which
+With `guide` it is 64 more in all. A `radius` of 16 takes 74 in one piece, and large
+`followed` and `followed_radius` up to 170. Some GPUs allow only 128 MiB in one piece, which
 is too little for 4K. Such a frame is an error. On both the GPU and the CPU, 648 of the
 1140 bytes for 4 frames are results that several frames share, so 4K with that setting needs
 8 GB for these alone.
 
-The best settings, `step` 1 with the largest others, take most of a minute for each 1080p
+The best settings, `block_step` 1 with the largest others, take most of a minute for each 1080p
 plane on the CPU.
 
 `dct_filter` is after VapourSynth-DCTFilter (MIT). It multiplies the frequencies of
@@ -1117,21 +1117,21 @@ together with version 3. `dfttest` does the same kind of work.
 
 ## Non-local means
 
-`plugins/nl-means` has `nl_means`, and `nl_means_guided`, which compares patches in another clip.
+`plugins/nl-means` has `nl_means`, which can also compare patches in another clip, its `guide`.
 It was written from the paper. Tests hold it to vszip's `NLMeans`, which is after KNLMeansCL, in
 floats to a thousandth of a step of 8-bit video. Their settings in ours:
 
 | `NLMeans` | Here |
 |---|---|
 | `h` | `strength`, and `chroma_strength` for U and V |
-| `d`, `a`, `s` | `frames`, `search`, `patch` |
-| `rclip` | the guide |
-| `wmode` 0, their default | `Weights::Gaussian` |
-| `wmode` 2 | `Weights::Compact`, our default |
+| `d`, `a`, `s` | `frames`, `search_radius`, `patch_radius` |
+| `rclip` | `guide` |
+| `wmode` 0, their default | `NlMeansWeighting::Gaussian` |
+| `wmode` 2 | `NlMeansWeighting::Compact`, our default |
 
 Differences on purpose:
 
-- `wmode` 1 and 3 and `wref` are missing. `frames` goes up to 8 and `search` up to 16.
+- `wmode` 1 and 3 and `wref` are missing. `frames` goes up to 8 and `search_radius` up to 16.
 - Each plane is compared on its own. `channels` can also compare several together.
 - At the edges of the picture the last samples repeat. The original has black there.
 
@@ -1204,7 +1204,7 @@ Differences from the originals:
 - The programs of the first two read files and take pictures without a stated colour space as sRGB. Here the clip
   has to state its colours. Video in the curve of BT.709 is not sRGB, so its scores differ a little
   from those of frames that were saved as pictures first.
-- `brightness` is `intensity_target` of Butteraugli, and 80 as in its program.
+- `white_brightness` is `intensity_target` of Butteraugli, and 80 as in its program.
 - Transparency is not looked at.
 - Interlaced frames are refused. The first two refuse pictures with less than 8 rows or columns, and
   `ssim` planes with less than 11.
@@ -1225,16 +1225,16 @@ them at <https://github.com/cszn/KAIR/releases/tag/v1.0>. That project is under 
 |---|---|---|---|---|
 | `ffdnet` | FFDNet, vs-ffdnet (MIT) | `ffdnet_color.pth` | `ffdnet_gray.pth` | 3.4 and 1.9 MB |
 | `dpir` | DPIR, vs-dpir (MIT) | `drunet_color.pth` | `drunet_gray.pth` | 131 MB |
-| `dpir` with `Removes::Blocks` | the same | `drunet_deblocking_color.pth` | `drunet_deblocking_grayscale.pth` | 131 MB |
+| `dpir` with `DpirTask::Blocks` | the same | `drunet_deblocking_color.pth` | `drunet_deblocking_grayscale.pth` | 131 MB |
 
-`Weights::open` runs nothing that is in such a file. One that asks for more than tables of 32-bit
+`NetworkWeights::open` runs nothing that is in such a file. One that asks for more than tables of 32-bit
 floats and plain values is an error.
 
 Both take floats in the curve that video has, not linear light. For video, `convert` to RGB in
 floats first and back afterwards.
 
 Three real 1080p frames, cut to 960x544, with even noise added, and the mean of what is left.
-`bm3d` ran twice, with `basic`, `step` 4 and the right `sigma`:
+`bm3d` ran twice, with `guide`, `block_step` 4 and the right `sigma`:
 
 | Noise | Measure | Noisy | `bm3d` | `ffdnet` | `dpir` |
 |---|---|---|---|---|---|
@@ -1280,7 +1280,7 @@ SCUNet, which is newer, is not ported. It has other kinds of layers.
 ### Doubling the size with ArtCNN
 
 `artcnn` doubles the width and height of a grey clip in floats, after ArtCNN (MIT). Its author offers
-the weights at <https://github.com/Artoriuz/ArtCNN>, as files that end in `.onnx`. `Weights::open`
+the weights at <https://github.com/Artoriuz/ArtCNN>, as files that end in `.onnx`. `NetworkWeights::open`
 takes only tables of 32-bit floats from them.
 
 It is made for the brightness of video. This enlarges U and V of a YUV clip with a plain curve, and
@@ -1365,7 +1365,7 @@ was measured on. They were made interlaced, and four frames of each compared wit
 The original had 1000 for `thscd1`, as with its own 180 it did nothing on at least three of them.
 These are the means:
 
-| Measure | `bwdif` | `nnedi3` | Original | `qtgmc` | Original, matched twice | `SourceMatch::Twice` | Original, lossless | `Lossless::AtTheEnd` |
+| Measure | `bwdif` | `nnedi3` | Original | `qtgmc` | Original, matched twice | `QtgmcSourceMatch::Twice` | Original, lossless | `QtgmcLossless::AtTheEnd` |
 |---|---|---|---|---|---|---|---|---|
 | SSIMULACRA2 (more is better) | 68.7 | 67.0 | 67.5 | 68.5 | 72.0 | 71.7 | 73.3 | 72.9 |
 | Butteraugli, 3-norm (less is better) | 1.93 | 2.18 | 2.30 | 2.10 | 1.71 | 1.70 | 1.75 | 1.74 |
@@ -1412,7 +1412,7 @@ above, these numbers do not show how much less a clip shimmers.
 
 Differences from the original, on purpose:
 
-- `smooth_strength` and `final_strength` are half of the original's numbers by default. That
+- `smooth_difference` and `final_difference` are half of the original's numbers by default. That
   counts how much blocks differ in another way, with about twice the result.
 - Blocks count as changed from a difference of 400 on, which is about 800 in the original. That
   has 180. On clips with grain it then takes every frame for another scene, and gives back what
@@ -1428,7 +1428,7 @@ Differences from the original, on purpose:
 - Only `dfttest` can look for noise (`func`), and `func_comp_args` and `stabilize_comp_args` are
   missing. New noise depends on two rows above and two below. In the original it is one row on one
   side. `noise` gives a part back by default, and is refused if it gives none back and does not
-  clean the source either. With `Lossless::AtTheEnd`, the source's rows get no noise on top of
+  clean the source either. With `QtgmcLossless::AtTheEnd`, the source's rows get no noise on top of
   their own, unless `cleans_source` took it away. In the original they do.
 - Only nnedi3 can fill in rows, with the same settings for `source_match`.
 - `smooth_frames`, `final_frames` and `limit_radius` go up to 3.
@@ -1504,8 +1504,7 @@ purpose:
 Where edges are hard steps without anything between, `cleans_halos` takes back nearly all, as in the
 original. Switch it off for such pictures.
 
-`joint_bilateral` of the smoothing plugin was made for this. It is `bilateral`, but another clip says
-which samples are alike.
+The `guide` of `bilateral` in the smoothing plugin was made for this. It says which samples are alike.
 
 On a real 1080p clip it takes 121 ms per frame on a Radeon RX 6800 XT and 484 ms on an Arc A750, as
 `eedi3` runs four times at twice the size. With an `enlargement` of 1.5 it takes 68 and 302 ms, and
@@ -1516,7 +1515,7 @@ with 1 it takes 34 and 147 ms.
 `guided_filter` follows the function of that name in vs-jetpack (MIT). For each sample it finds the
 line that best turns the guide into the picture around it, and takes the sample from that. So edges of
 the guide stay, and gradients stay smooth. `guidance`, `thr` and `mode` are `guide`, `strength` and
-`edges`, whose `Contrast`, `Weighted` and `Gradient` are the original, weighted and gradient mode.
+`edge_method`, whose `Contrast`, `Weighted` and `Gradient` are the original, weighted and gradient mode.
 
 Tests hold it to results of the original for five mixes of settings: no sample is off by more than
 0.02 steps of 8-bit video (2026-12-31). The original had `std.BoxBlur` for that. Differences on
@@ -1612,7 +1611,7 @@ video, the others to one.
 | `combed_frames` | `IsCombed` of TDeintMod | marks frames that need deinterlacing |
 | `comb_mask` | `CombMask` and `CombMaskMT` of vszip | shows where a frame needs deinterlacing |
 | `detail_mask` | vs-jetpack | finds texture and edges |
-| `multi_detail_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
+| `line_mask` | vs-jetpack | finds lines and what is next to them, but not faint texture |
 | `ringing_mask` | vs-jetpack | finds the places next to edges where ringing is |
 | `texture_mask` | vs-jetpack | finds faint texture away from edges |
 | `bright_text_mask` | `luma_credit_mask` of vs-jetpack | finds bright text, such as credits |
@@ -1659,7 +1658,7 @@ This keeps what a filter made between the darkest and the brightest that the sou
 place of a thing, in this frame and the two around it, as `mc_clamp` of vs-jetpack does:
 
 ```rust
-let motion = source.clone().find_motion(&SearchSettings::default())?;
+let motion = source.clone().find_motion(&MotionSearchSettings::default())?;
 let moved = |offset| {
     let mut settings = CompensateSettings::default();
     settings.offset = offset;
@@ -1681,7 +1680,7 @@ of 24, and the clip has to state its colour range:
 
 ```rust
 let mut settings = DebandSettings::default();
-settings.luma_threshold = 1.5;
+settings.threshold = 1.5;
 settings.chroma_threshold = 1.5;
 let is_edge = Formula::clip(0).is_above(31.0).choose(255.0, 0.0);
 let edges = clip.clone().dark_edge_mask(1.0)?;
@@ -1697,11 +1696,11 @@ to 0.028 with all three (2026-12-31):
 
 ```rust
 let mut smooth = clip;
-for pass in 1..=3 {
+for pass in 1..=3_u8 {
     let mut settings = DebandSettings::default();
-    settings.range = 16 * pass;
-    settings.luma_threshold = 0.77 / f32::from(pass);
-    settings.chroma_threshold = settings.luma_threshold;
+    settings.radius = 16 * usize::from(pass);
+    settings.threshold = 0.77 / f32::from(pass);
+    settings.chroma_threshold = settings.threshold;
     settings.seed = u32::from(pass);
     smooth = smooth.deband(&settings)?;
 }
@@ -1752,7 +1751,7 @@ for cut in [0.000_125, 0.002_5, 0.005_5] {
     masks.push(found.calculate([], &PlaneFormulas::all(thin.clone()))?);
 }
 for threshold in [0.011, 0.013] {
-    masks.push(brightness.clone().multi_detail_mask(255.0 * threshold)?);
+    masks.push(brightness.clone().line_mask(255.0 * threshold)?);
 }
 edges.blur = 0.0;
 edges.operator = EdgeOperator::Kirsch;
@@ -1832,8 +1831,8 @@ Differences on purpose:
 - `smooth_colours_over_time` is `Cnr4` of zsmooth 0.20.1 in its default mode, `tmode=0`. Away
   from the ends of the clip it differs by about half a step of 8-bit video at most in 16 bits, where
   the original cuts differences to whole steps, and by about one in 8 bits, where it rounds twice
-  (2026-12-31). `radius` is `frames`, `sense` is `limit`, `str` is 256 times
-  `strength`, the letters of `mode` are `Falloff::Late` for `o` and `Falloff::Even` for `x`,
+  (2026-12-31). `radius` is `frames`, `sense` is `most_difference`, `str` is 256 times
+  `strength`, the letters of `mode` are `ColourFalloff::Late` for `o` and `ColourFalloff::Even` for `x`,
   `wmode` is `distance`, and `ref` is `guide`. Differences:
   - What differs by more than the limit never counts. In the original the weight rises again beyond
     it: with default settings a U that jumps by 95 steps is mixed in at 75 %. It
@@ -1849,28 +1848,28 @@ Differences on purpose:
     this filter and `frames` set to 1. On a still picture with much noise that left an error of 8.5
     steps, with `frames` set to 3, where the original left 9.0 to 9.7 with those modes, and both
     left 10 without (2026-12-31).
-- `detail_mask` without `blur`, and `multi_detail_mask`, equal the originals from 4 samples inside the
+- `detail_mask` without `blur`, and `line_mask`, equal the originals from 4 samples inside the
   picture on (2026-12-31). With `blur` that is a few samples further, and in floats some spots differ
   where a sample is right at a threshold.
 - Their thresholds are in steps of 8-bit video: 0.025 is 6.375 here, which the original rounds to 6 in
   8 bits. In whole numbers it also takes strengths above 255 for 255. Only the operators of Kirsch and
   Prewitt can be chosen, and U and V have no mask.
 - The defaults of `detail_mask` find the steps of 8-bit banding too, as in the original. To keep
-  detail from debanding, use `Prewitt` or an `edge_strength` above 15, or `multi_detail_mask`.
+  detail from debanding, use `Prewitt` or an `edge_strength` above 15, or `line_mask`.
 - `threshold` of `descale_mask` is in steps of 8-bit video: 0.05 is 13 here. It gives the mask alone. `merge` puts it to
   use.
 - `ringing_mask` equals the original in 16 bits, given 8-bit video times 257, to a tenth of a step of
   8-bit video. In 8 bits that rounds more often. In floats it does not end its steps at black and
   white, which makes a very different mask. The five thresholds are three numbers here, for the
-  same results: `strong_edges` is 255 times `thmi` and `thmi + thlima - thlimi`, and `kept_edges` 255
+  same results: `strong_edges` is from 255 times `thmi` to `thmi + thlima - thlimi`, and `kept_edges` 255
   times `thlimi + brz * (thma - thmi)`. Other operators for edges are missing.
 - `bright_text_mask` equals `luma_credit_mask`. `draft` and other operators for edges are missing.
 - `texture_mask` equals the original in 16 bits and limited range to a quarter of a step of 8-bit
-  video, with `edges` times 257/256 and but for its white. That is 235 there and 255 here. In
+  video, with both edge strengths times 257/256 and but for its white. That is 235 there and 255 here. In
   8 bits the original rounds 1.75 and 2.5 to the same number, so it does not find the faintest
   texture. In full range and floats it is black everywhere with usual `points`, as it takes them
-  for limited range. `points` always has four numbers here, and of `stages` only the strengths can
-  be set, as `edges`. `radc` and `thr`, which does next to nothing by default, are missing.
+  for limited range. `points` is `faintest` and `strongest` here, and of `stages` only the
+  strengths can be set, as `far_edge_strength` and `near_edge_strength`. `radc` and `thr`, which does next to nothing by default, are missing.
 - `flat_mask` of vs-jetpack is not ported. It is white where a sample is some steps darker than
   those around it, which `blur` and a formula can do, and not where it is flat.
 - At the edges of the picture the last samples repeat, where the originals mirror them.
@@ -2010,7 +2009,7 @@ in 16 bits after a curve.
 A `convert` that changes colours needs 16 bytes per pixel in one piece. Vulkan lets
 a GPU limit that to 128 MiB, which 4096x2160 exceeds: rendering fails there, and
 `GpuUse::Off` helps. The same holds for the quality plugin,
-for `eedi3` with a `distance` from 28 on in 4K, and for any `eedi3` in 8K. `find_motion` stays below that up to 7680x4320, but not with blocks
+for `eedi3` with a `most_reach` from 28 on in 4K, and for any `eedi3` in 8K. `find_motion` stays below that up to 7680x4320, but not with blocks
 of 16 or 32 there. Desktop GPUs allow much more.
 
 Tests skip this without a GPU. `REVONTULET_REQUIRE_GPU=1` makes them fail instead,
@@ -2088,7 +2087,7 @@ And with the edges plugin, default settings:
 | no filter | 3.0 | 3.0 |
 | `deblock` | 30 | 3.1 |
 | `edge_mask` | 24 | 3.2 |
-| `canny`, from 8 to 1 | 39 | 4.5 |
+| `canny`, 8 and 1 | 39 | 4.5 |
 
 And with the descale plugin, on the luma alone, over 480 frames, the best of three:
 

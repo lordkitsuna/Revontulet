@@ -17,12 +17,12 @@ pub struct WnnmSettings {
     pub sigma: [f32; 3],
     /// A clip with less noise. Alike blocks are then found there, but it does not tell how much
     /// is noise, as it does for `bm3d`. `None` by default.
-    pub basic: Option<Clip>,
+    pub guide: Option<Clip>,
     /// How many rows and columns the blocks are apart for which others are looked for, from
     /// 1 to 8. Fewer are better and slower. 8 by default.
-    pub step: usize,
+    pub block_step: usize,
     /// How many rows and columns away to look for blocks, from 2 to 16. 7 by default.
-    pub range: usize,
+    pub radius: usize,
     /// How many frames before and after to look at, up to 4, or fewer above 3640 rows. 0 by
     /// default.
     pub frames: usize,
@@ -31,7 +31,7 @@ pub struct WnnmSettings {
     pub followed: usize,
     /// How far these can move from frame to frame, from 1 to 8 rows and columns. 4 by
     /// default.
-    pub followed_range: usize,
+    pub followed_radius: usize,
     /// Whether blocks that look alike in the first plane are taken for alike in all planes.
     /// It is faster and keeps colours together, and needs three planes of the same size. Off
     /// by default.
@@ -48,12 +48,12 @@ impl Default for WnnmSettings {
     fn default() -> Self {
         Self {
             sigma: [3.0; 3],
-            basic: None,
-            step: 8,
-            range: 7,
+            guide: None,
+            block_step: 8,
+            radius: 7,
             frames: 0,
             followed: 2,
-            followed_range: 4,
+            followed_radius: 4,
             shares_places: false,
             keeps_mean: false,
             weighs_groups: true,
@@ -66,12 +66,12 @@ pub(crate) fn wnnm(clip: Clip, settings: &WnnmSettings) -> Result<Clip> {
         name: "wnnm",
         settings: Bm3dSettings {
             sigma: settings.sigma,
-            basic: settings.basic.clone(),
-            step: settings.step,
-            range: settings.range,
+            guide: settings.guide.clone(),
+            block_step: settings.block_step,
+            radius: settings.radius,
             frames: settings.frames,
             followed: settings.followed,
-            followed_range: settings.followed_range,
+            followed_radius: settings.followed_radius,
             shares_places: settings.shares_places,
         },
         removal: Removal::LowRank(LowRank {

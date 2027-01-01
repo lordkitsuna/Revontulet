@@ -294,7 +294,7 @@ impl Shaders {
                 }
             }
         };
-        let see = format!("const BRIGHTNESS = {:?};\n{SEE}", settings.brightness);
+        let see = format!("const BRIGHTNESS = {:?};\n{SEE}", settings.white_brightness);
         let coarse = "
 fn original_value(at: vec2<i32>) -> vec4<f32> {
     return vec4(original_bands(at).xy, middle(original_middle(at)).xy);

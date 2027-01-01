@@ -49,12 +49,12 @@ const CASES: [Change; 8] = [
     |settings| settings.mode = 5,
     |settings| {
         settings.mode = 0;
-        settings.limit = 255.0;
+        settings.most_change = 255.0;
         settings.same_row = false;
     },
     |settings| {
         settings.mode = 2;
-        settings.interlaced = true;
+        settings.is_interlaced = true;
     },
 ];
 
@@ -146,7 +146,7 @@ fn degrain_median_equals_the_original() {
         assert_eq!(expected.len(), CASES.len() * SIZE, "all cases");
         for (number, expected) in expected.as_chunks::<SIZE>().0.iter().enumerate() {
             let mut settings = DegrainMedianSettings::default();
-            settings.limit = 12.0;
+            settings.most_change = 12.0;
             CASES[number](&mut settings);
             let made = clip(SOURCE, sample).degrain_median(&settings);
             let name = format!("{sample:?} case {number}");
@@ -193,7 +193,7 @@ fn colours_are_the_same_on_the_gpu() {
         for mode in 0..=5 {
             let mut settings = DegrainMedianSettings::default();
             settings.mode = mode;
-            settings.chroma_limit = 20.0;
+            settings.chroma_most_change = 20.0;
             let made = paint(0).degrain_median(&settings).expect("valid settings");
             revontulet_testkit::check_gpu(&made, 1e-6);
         }
@@ -242,7 +242,7 @@ fn limits_are_exact_in_every_format() {
             });
         for limit in 1..=255u8 {
             let mut settings = DegrainMedianSettings::default();
-            settings.limit = f32::from(limit);
+            settings.most_change = f32::from(limit);
             let made = source
                 .clone()
                 .degrain_median(&settings)
@@ -273,7 +273,7 @@ fn differences_that_do_not_count_may_be_infinite() {
         }
     });
     let mut settings = DegrainMedianSettings::default();
-    (settings.mode, settings.limit) = (5, 255.0);
+    (settings.mode, settings.most_change) = (5, 255.0);
     let made = source.degrain_median(&settings).expect("valid settings");
     assert_eq!(samples(&made, 1)[4], 0.5, "between 0.3 and infinity");
     revontulet_testkit::check_gpu(&made, 0.0);
@@ -287,7 +287,7 @@ fn a_limit_of_0_leaves_a_plane_alone() {
         ((at.x * 31 + at.y * 17 + at.frame * 41) % 97) as f32
     });
     let mut settings = DegrainMedianSettings::default();
-    settings.chroma_limit = 0.0;
+    settings.chroma_most_change = 0.0;
     let made = source
         .clone()
         .degrain_median(&settings)
@@ -312,11 +312,17 @@ fn a_limit_of_0_leaves_a_plane_alone() {
 fn what_cannot_be_done_is_refused() {
     let changes: [(Change, &str); 4] = [
         (|settings| settings.mode = 6, "invalid mode"),
-        (|settings| settings.limit = -1.0, "invalid limit"),
-        (|settings| settings.limit = f32::NAN, "invalid limit"),
         (
-            |settings| settings.chroma_limit = 256.0,
-            "invalid chroma_limit",
+            |settings| settings.most_change = -1.0,
+            "invalid most_change",
+        ),
+        (
+            |settings| settings.most_change = f32::NAN,
+            "invalid most_change",
+        ),
+        (
+            |settings| settings.chroma_most_change = 256.0,
+            "invalid chroma_most_change",
         ),
     ];
     for (change, part) in changes {
@@ -329,7 +335,7 @@ fn what_cannot_be_done_is_refused() {
     let other = clip(REFERENCE, SampleFormat::U10);
     let made = clip(SOURCE, SampleFormat::U8).temporal_repair(other, TemporalRepairMode::Range);
     let error = made.expect_err("another format").to_string();
-    assert!(error.contains("invalid reference"), "{error}");
+    assert!(error.contains("invalid original"), "{error}");
 }
 
 #[test]
@@ -340,7 +346,7 @@ fn interlaced_frames_are_refused_where_rows_would_mix() {
     };
     for interlaced in [false, true] {
         let mut settings = DegrainMedianSettings::default();
-        settings.interlaced = interlaced;
+        settings.is_interlaced = interlaced;
         let made = source(SOURCE).degrain_median(&settings);
         assert_eq!(is_refused(made), !interlaced, "interlaced: {interlaced}");
     }

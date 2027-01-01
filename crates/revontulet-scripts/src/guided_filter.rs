@@ -42,7 +42,7 @@ pub struct GuidedFilterSettings {
     /// How much is smoothed, from 0 to 255: `thr`. A third by default.
     pub strength: f32,
     /// How edges are told from the rest: `mode`.
-    pub edges: GuidedEdges,
+    pub edge_method: GuidedEdges,
 }
 
 /// How [`guided_filter`](crate::ScriptsExt::guided_filter) tells edges from the rest.
@@ -63,7 +63,7 @@ impl Default for GuidedFilterSettings {
             guide: None,
             radius: None,
             strength: 1.0 / 3.0,
-            edges: GuidedEdges::Gradient,
+            edge_method: GuidedEdges::Gradient,
         }
     }
 }
@@ -108,7 +108,7 @@ pub(crate) fn guided_filter(clip: Clip, settings: &GuidedFilterSettings) -> Resu
         let own = PlaneSettings {
             radius: settings.radius.unwrap_or_else(|| usual_radius(size)),
             strength: settings.strength / 256.0,
-            edges: settings.edges,
+            edges: settings.edge_method,
         };
         let source = floats::of(clip.clone().plane(plane)?)?;
         let guide = match &settings.guide {

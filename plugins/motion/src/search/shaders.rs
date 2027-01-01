@@ -8,7 +8,7 @@ use super::finder;
 use super::finder::FARTHEST;
 use super::levels::MOST;
 use super::levels::REACH;
-use super::settings::SearchSettings;
+use super::settings::MotionSearchSettings;
 use crate::blocks;
 use crate::blocks::Blocks;
 use crate::motion::NOTHING_THERE;
@@ -149,7 +149,7 @@ fn pixel(at: vec2<i32>) -> f32 {
 impl Shaders {
     /// `blocks` are those of the full size, and `growth` is that of the plan.
     pub(super) fn new(
-        settings: &SearchSettings,
+        settings: &MotionSearchSettings,
         sample: SampleFormat,
         layout: PlaneLayout,
         blocks: &Blocks,
@@ -315,7 +315,7 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
 
 /// WGSL that searches for one block. Its functions match those of `finder::Block`.
 fn block(
-    settings: &SearchSettings,
+    settings: &MotionSearchSettings,
     blocks: &Blocks,
     unit: Unit,
     kind: LevelKind,
@@ -520,7 +520,7 @@ pub(crate) fn packed_size(blocks: &Blocks, width: usize, height: usize) -> [usiz
     [(width + border).div_ceil(4), height + border]
 }
 
-fn finish(settings: &SearchSettings, blocks: &Blocks, samples: usize) -> GpuShader {
+fn finish(settings: &MotionSearchSettings, blocks: &Blocks, samples: usize) -> GpuShader {
     let scale = finder::scale(samples);
     let most = settings.scene_share * (blocks.across * blocks.down) as f32;
     let text = format!(

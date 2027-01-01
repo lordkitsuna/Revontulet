@@ -226,7 +226,7 @@ impl Shaders {
             Removal::Frequencies => None,
             Removal::LowRank(low_rank) => Some(low_rank),
         };
-        let step = settings.step;
+        let step = settings.block_step;
         let frames = 2 * settings.frames + 1;
         let has_basic = grouping.weakens_by_basic();
         Self {
@@ -244,8 +244,8 @@ fn pixel(at: vec2<i32>) -> f32 {{
             ))
             .source("plane")
             .number("scale"),
-            near: Window::new(step, 1, settings.range, Kind::Near),
-            followed: Window::new(step, settings.followed, settings.followed_range, followed),
+            near: Window::new(step, 1, settings.radius, Kind::Near),
+            followed: Window::new(step, settings.followed, settings.followed_radius, followed),
             merge: merge(frames, search.joining),
             rows: rows(step, frames, low_rank.is_none()),
             columns: lines("y", false),
@@ -883,10 +883,10 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
     return sum;
 }}
 ",
-        begin(settings.step),
-        settings.range,
+        begin(settings.block_step),
+        settings.radius,
         settings.frames,
-        settings.followed_range,
+        settings.followed_radius,
         2 * SIZE,
     );
     let mut shader = GpuShader::new(text)

@@ -39,55 +39,37 @@ const BAND_ROWS: usize = 64;
 pub trait NlMeansExt: Sealed + Sized {
     /// Removes noise by averaging samples whose surroundings look alike. Frames
     /// around the current one are left out if they are interlaced or state other
-    /// colours.
+    /// colours, or if those of a guide are or do.
     ///
     /// # Errors
-    /// If a setting makes no sense. Also, when rendering, if a frame is
+    /// If a setting makes no sense, or the guide has another format, size or length. Also, when rendering, if a frame is
     /// interlaced, as its rows belong to two moments.
     fn nl_means(self, settings: &NlMeansSettings) -> Result<Clip>;
-
-    /// The same, but patches are compared in `guide`. That can be a cleaner version of the clip, in
-    /// which it is easier to see what is alike, or the picture that belongs to a clip of
-    /// differences. The strength is then about what is left of the noise in the guide.
-    ///
-    /// Frames around the current one are also left out if those of the guide are interlaced or
-    /// state other colours than its current one.
-    ///
-    /// # Errors
-    /// As for [`nl_means`](Self::nl_means), and if the guide has another format, size or number of
-    /// frames than the clip.
-    fn nl_means_guided(self, guide: Clip, settings: &NlMeansSettings) -> Result<Clip>;
 }
 
 impl NlMeansExt for Clip {
     fn nl_means(self, settings: &NlMeansSettings) -> Result<Clip> {
-        denoised(NAME, vec![self], settings)
+        denoised(self, settings)
     }
+}
 
-    fn nl_means_guided(self, guide: Clip, settings: &NlMeansSettings) -> Result<Clip> {
-        const NAME: &str = "nl_means_guided";
-        let (own, other) = (self.info(), guide.info());
-        let is_same = own.sample == other.sample
-            && own.layout == other.layout
-            && (own.width, own.height) == (other.width, other.height)
-            && own.frame_count == other.frame_count;
-        if !is_same {
+fn denoised(clip: Clip, settings: &NlMeansSettings) -> Result<Clip> {
+    settings.check(NAME)?;
+    let output = clip.info().clone();
+    let mut inputs = vec![clip];
+    if let Some(guide) = &settings.guide {
+        let other = guide.info();
+        if other.shape() != output.shape() || other.frame_count != output.frame_count {
             return Err(Error::invalid_argument(
                 NAME,
                 "guide",
                 "it has another format, size or length than the clip",
             ));
         }
-        denoised(NAME, vec![self, guide], settings)
+        inputs.push(guide.clone());
     }
-}
-
-/// `inputs` are the clip and its guide, if there is one.
-fn denoised(name: &'static str, inputs: Vec<Clip>, settings: &NlMeansSettings) -> Result<Clip> {
-    settings.check(name)?;
     let filter = NlMeans {
-        name,
-        output: inputs[0].info().clone(),
+        output,
         settings: settings.clone(),
         shaders: Shaders::new(settings),
         input_count: inputs.len(),
@@ -96,7 +78,6 @@ fn denoised(name: &'static str, inputs: Vec<Clip>, settings: &NlMeansSettings) -
 }
 
 struct NlMeans {
-    name: &'static str,
     output: ClipInfo,
     settings: NlMeansSettings,
     shaders: Shaders,
@@ -108,7 +89,7 @@ impl NlMeans {
     /// The frames to look at for frame `n`: itself and those around it. Fewer at
     /// the ends, because a frame taken twice would be compared with itself.
     fn nearby(&self, n: usize) -> RangeInclusive<usize> {
-        let frames = usize::from(self.settings.frames);
+        let frames = self.settings.frames;
         n.saturating_sub(frames)..=(n + frames).min(self.output.frame_count - 1)
     }
 
@@ -208,7 +189,7 @@ fn refuse_interlaced(
 
 impl Filter for NlMeans {
     fn name(&self) -> &'static str {
-        self.name
+        NAME
     }
 
     fn output(&self) -> &ClipInfo {
@@ -226,8 +207,8 @@ impl Filter for NlMeans {
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         let current = inputs.get(0, n)?;
         let current_guide = inputs.get(self.input_count - 1, n)?;
-        refuse_interlaced(self.name, "clip", current.properties())?;
-        refuse_interlaced(self.name, "guide", current_guide.properties())?;
+        refuse_interlaced(NAME, "clip", current.properties())?;
+        refuse_interlaced(NAME, "guide", current_guide.properties())?;
         let mut output = context.new_frame_like(current);
         // An average never leaves the range of its samples, so rounding is all
         // that integers need.
@@ -251,8 +232,8 @@ impl GpuFilter for NlMeans {
         let current = inputs.get(0, n)?;
         let guide = self.input_count - 1;
         let current_guide = inputs.get(guide, n)?;
-        refuse_interlaced(self.name, "clip", current.properties())?;
-        refuse_interlaced(self.name, "guide", current_guide.properties())?;
+        refuse_interlaced(NAME, "clip", current.properties())?;
+        refuse_interlaced(NAME, "guide", current_guide.properties())?;
         let mut others = Vec::new();
         for number in self.nearby(n) {
             let (frame, guide_frame) = (inputs.get(0, number)?, inputs.get(guide, number)?);

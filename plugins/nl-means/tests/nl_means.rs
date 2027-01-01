@@ -156,7 +156,7 @@ fn the_result_is_what_the_formula_says() {
         FrameProperties::default(),
     );
     let mut settings = settings(9.0);
-    settings.patch = 1;
+    settings.patch_radius = 1;
     let clean = clip.clone().nl_means(&settings).expect("valid settings");
     let frames: Vec<Vec<Vec<f32>>> = (0..3).map(|n| read::<f32>(&render(&clip, n), 0)).collect();
     for n in [0, 1] {
@@ -235,7 +235,7 @@ fn wrong_settings_and_interlaced_frames_are_refused() {
         );
     }
     let mut too_wide = settings(1.0);
-    too_wide.search = 17;
+    too_wide.search_radius = 17;
     assert!(clip.nl_means(&too_wide).is_err(), "too many samples");
 
     let mut properties = FrameProperties::default();

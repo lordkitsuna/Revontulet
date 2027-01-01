@@ -76,7 +76,7 @@ pub(crate) fn rebuild_frames(
             "it is RGB, but the search needs a plane for brightness",
         ));
     }
-    let runs = runs(&settings.frames, info.frame_count)?;
+    let runs = runs(&settings.numbers, info.frame_count)?;
     let between = runs
         .iter()
         .filter(|run| run.first > 0 && run.end < info.frame_count);
@@ -127,7 +127,7 @@ pub(crate) fn rebuild_frames(
 }
 
 fn runs(listed: &[usize], frame_count: usize) -> Result<Vec<Run>> {
-    let invalid = |reason| Err(Error::invalid_argument(NAME, "frames", reason));
+    let invalid = |reason| Err(Error::invalid_argument(NAME, "numbers", reason));
     let mut listed = listed.to_vec();
     listed.sort_unstable();
     listed.dedup();
@@ -375,7 +375,7 @@ mod tests {
 
     use super::*;
     use crate::MotionExt;
-    use crate::SearchSettings;
+    use crate::MotionSearchSettings;
     use crate::joined;
 
     /// Its input, but some frames cannot be read.
@@ -430,13 +430,19 @@ mod tests {
     }
 
     fn made(clip: Clip, frames: &[usize], reach: usize, reason: RebuildReason) -> Result<Clip> {
-        let search = SearchSettings {
+        let search = MotionSearchSettings {
             frames: reach,
-            ..SearchSettings::default()
+            ..MotionSearchSettings::default()
         };
         let motion = clip.clone().find_motion(&search)?;
         let frames = frames.to_vec();
-        clip.rebuild_frames(&motion, &RebuildSettings { frames, reason })
+        clip.rebuild_frames(
+            &motion,
+            &RebuildSettings {
+                numbers: frames,
+                reason,
+            },
+        )
     }
 
     fn rendered(clip: &Clip, n: usize) -> Frame {
@@ -568,7 +574,7 @@ mod tests {
     #[test]
     fn a_made_frame_is_shown_between_those_around_it() {
         let clip = moving(info(PlaneLayout::Grey, 6), 99, 99, |_| {});
-        let motion = clip.find_motion(&SearchSettings::default());
+        let motion = clip.find_motion(&MotionSearchSettings::default());
         let info = info(PlaneLayout::Grey, 6);
         let filter = Rebuilt {
             mixer: Mixer::new(&info, &motion.expect("valid").blocks, BetweenScenes::Nearer),
@@ -679,14 +685,14 @@ mod tests {
             stated.field_order = FieldOrder::TopFirst;
         });
         // The motion can be of another clip, so the search has not refused it yet.
-        let search = SearchSettings {
+        let search = MotionSearchSettings {
             frames: 2,
-            ..SearchSettings::default()
+            ..MotionSearchSettings::default()
         };
         let plain = moving(info(PlaneLayout::Grey, 8), 99, 99, |_| {});
         let motion = plain.find_motion(&search).expect("valid");
         let settings = RebuildSettings {
-            frames: vec![2, 4],
+            numbers: vec![2, 4],
             ..RebuildSettings::default()
         };
         let made = clip.rebuild_frames(&motion, &settings);
@@ -721,7 +727,9 @@ mod tests {
         assert!(rebuilt(clip.clone(), &[0, 1, 3], 1).is_ok());
         let made = rebuilt(clip.clone(), &[], 1).expect("valid");
         revontulet_testkit::check_gpu(&made, 0.0);
-        let motion = clip.find_motion(&SearchSettings::default()).expect("valid");
+        let motion = clip
+            .find_motion(&MotionSearchSettings::default())
+            .expect("valid");
         let other = |layout, frame_count| {
             let clip = revontulet_testkit::generated_clip(info(layout, frame_count));
             let error = clip.rebuild_frames(&motion, &RebuildSettings::default());

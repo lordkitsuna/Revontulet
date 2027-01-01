@@ -25,7 +25,7 @@ struct Repair {
     mode: u8,
 }
 
-pub(crate) fn repair(clip: Clip, reference: Clip, modes: &[u8]) -> Result<Clip> {
+pub(crate) fn repair(clip: Clip, original: Clip, modes: &[u8]) -> Result<Clip> {
     const NAME: &str = "repair";
     let mut rules: Vec<Option<Box<dyn Rule>>> = Vec::new();
     for mode in remove_grain::plane_modes(NAME, &clip, modes, MODES)? {
@@ -36,7 +36,7 @@ pub(crate) fn repair(clip: Clip, reference: Clip, modes: &[u8]) -> Result<Clip> 
     }
     let parts = Parts {
         name: NAME,
-        others: &["reference"],
+        others: &["original"],
         sources: vec![
             SourceFrame::CURRENT,
             SourceFrame {
@@ -51,7 +51,7 @@ pub(crate) fn repair(clip: Clip, reference: Clip, modes: &[u8]) -> Result<Clip> 
         rows: Rows::Mixed,
         rules,
     };
-    point_filter::apply(vec![clip, reference], parts)
+    point_filter::apply(vec![clip, original], parts)
 }
 
 /// The range of the sample with this rank among nine to the one with the same

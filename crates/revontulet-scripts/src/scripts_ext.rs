@@ -90,7 +90,7 @@ pub trait ScriptsExt: Sealed + Sized {
     /// as they are. It works on the brightness only. Known as HQDering.
     ///
     /// # Errors
-    /// The same as for [`dehalo_alpha`](Self::dehalo_alpha), and if `smooth` has another size,
+    /// The same as for [`dehalo_alpha`](Self::dehalo_alpha), and if `smoothed` has another size,
     /// length or format.
     fn dering(self, settings: &DeringSettings) -> Result<Clip>;
 
@@ -204,13 +204,19 @@ pub trait ScriptsExt: Sealed + Sized {
 
     /// White on what was not enlarged with the rest of the picture, such as credits. `enlarged`
     /// is this clip after `descale`, enlarged again the same way. The mask has the size of the
-    /// descaled clip, `[width, height]`. `threshold` says from which difference on, in steps of
+    /// descaled clip, `width` and `height`. `threshold` says from which difference on, in steps of
     /// 8-bit video, where 13 is usual.
     ///
     /// # Errors
     /// If a clip is RGB, both differ in size, length or sample format, or a number is out of
     /// range. When rendering, if a frame is interlaced and its height would change.
-    fn descale_mask(self, enlarged: Clip, size: [usize; 2], threshold: f32) -> Result<Clip>;
+    fn descale_mask(
+        self,
+        enlarged: Clip,
+        width: usize,
+        height: usize,
+        threshold: f32,
+    ) -> Result<Clip>;
 
     /// Edges, found in dark scenes too, as those are made brighter with `retinex` first. `blur`
     /// is that of [`EdgeMaskSettings`](revontulet_edges::EdgeMaskSettings), and 1 is usual.
@@ -262,7 +268,7 @@ pub trait ScriptsExt: Sealed + Sized {
     ///
     /// The defaults also find the steps of banding in 8-bit video, and would bring them back. Before
     /// [`remove_banding`](Self::remove_banding), use [`DetailEdges::Prewitt`](crate::DetailEdges::Prewitt) or an `edge_strength`
-    /// above 15, or [`multi_detail_mask`](Self::multi_detail_mask).
+    /// above 15, or [`line_mask`](Self::line_mask).
     ///
     /// # Errors
     /// If the clip is RGB or a setting is out of range. When rendering, if a frame is interlaced.
@@ -274,7 +280,7 @@ pub trait ScriptsExt: Sealed + Sized {
     ///
     /// # Errors
     /// The same as for [`detail_mask`](Self::detail_mask).
-    fn multi_detail_mask(self, threshold: f32) -> Result<Clip>;
+    fn line_mask(self, threshold: f32) -> Result<Clip>;
 
     /// White next to strong edges, where ringing and halos are, and black between edges that are
     /// close together, in grey. The edges themselves are grey by default, and darker the larger the
@@ -310,7 +316,7 @@ pub trait ScriptsExt: Sealed + Sized {
     /// 255. 25.5 is usual. The first frame is black.
     ///
     /// Flashes and fast movement can count too.
-    /// [`MaskKind::OtherScene`](revontulet_motion::MaskKind::OtherScene) follows what moves.
+    /// [`MotionMaskKind::OtherScene`](revontulet_motion::MotionMaskKind::OtherScene) follows what moves.
     ///
     /// # Errors
     /// If the clip is RGB or the threshold is out of range.
@@ -433,12 +439,12 @@ pub trait ScriptsExt: Sealed + Sized {
     /// use revontulet_api::Clip;
     /// use revontulet_api::Result;
     /// use revontulet_motion::MotionExt;
-    /// use revontulet_motion::SearchSettings;
+    /// use revontulet_motion::MotionSearchSettings;
     /// use revontulet_scripts::ScriptsExt;
     /// use revontulet_smooth::SmoothExt;
     ///
     /// fn cleaned(clip: Clip) -> Result<Clip> {
-    ///     let motion = clip.clone().find_motion(&SearchSettings::default())?;
+    ///     let motion = clip.clone().find_motion(&MotionSearchSettings::default())?;
     ///     clip.filter_along_motion(&motion, 1, |row| row.flux_smooth(7.0, Some(7.0)))
     /// }
     /// ```
@@ -477,12 +483,12 @@ pub trait ScriptsExt: Sealed + Sized {
     fn contrasharpen(self, original: Clip, radius: usize) -> Result<Clip>;
 
     /// The same for a clip that lost its halos, with the clip before that as `original`. Samples
-    /// stay between both clips. `level` is the strength, from 0 to 10. 1.4 is usual.
+    /// stay between both clips. `sharpness` is from 0 to 10, and 1.4 is usual.
     ///
     /// # Errors
-    /// If `level` is something else, or the clips differ in format, size or length.
+    /// If `sharpness` is something else, or the clips differ in format, size or length.
     /// When rendering, if a frame of this clip is interlaced.
-    fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip>;
+    fn contrasharpen_dehaloed(self, original: Clip, sharpness: f32) -> Result<Clip>;
 
     /// Takes blended frames apart, for video in which 2 of 5 frames stay blends of two pictures after
     /// matching its fields, as in some conversions between TV standards. Use it on the clip with
@@ -745,8 +751,14 @@ impl ScriptsExt for Clip {
         masks::fading_subtitle_mask(self, clean, least, growth)
     }
 
-    fn descale_mask(self, enlarged: Clip, size: [usize; 2], threshold: f32) -> Result<Clip> {
-        masks::descale_mask(self, enlarged, size, threshold)
+    fn descale_mask(
+        self,
+        enlarged: Clip,
+        width: usize,
+        height: usize,
+        threshold: f32,
+    ) -> Result<Clip> {
+        masks::descale_mask(self, enlarged, width, height, threshold)
     }
 
     fn dark_edge_mask(self, blur: f32) -> Result<Clip> {
@@ -769,8 +781,8 @@ impl ScriptsExt for Clip {
         masks::detail_mask(self, settings)
     }
 
-    fn multi_detail_mask(self, threshold: f32) -> Result<Clip> {
-        masks::multi_detail_mask(self, threshold)
+    fn line_mask(self, threshold: f32) -> Result<Clip> {
+        masks::line_mask(self, threshold)
     }
 
     fn ringing_mask(self, settings: &RingingMaskSettings) -> Result<Clip> {
@@ -826,8 +838,8 @@ impl ScriptsExt for Clip {
         contrasharpen::contrasharpen(self, original, radius)
     }
 
-    fn contrasharpen_dehaloed(self, original: Clip, level: f32) -> Result<Clip> {
-        contrasharpen::contrasharpen_dehaloed(self, original, level)
+    fn contrasharpen_dehaloed(self, original: Clip, sharpness: f32) -> Result<Clip> {
+        contrasharpen::contrasharpen_dehaloed(self, original, sharpness)
     }
 
     fn deblend(

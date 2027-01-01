@@ -22,8 +22,8 @@ use revontulet_motion::MotionExt;
 
 use super::own_rows;
 use super::search;
-use super::settings::NoiseRows;
 use super::settings::QtgmcNoise;
+use super::settings::QtgmcNoiseRows;
 use crate::along_motion;
 
 /// The standard deviation of new noise, as a part of the way between two limits. The limits are 3
@@ -58,13 +58,13 @@ pub(super) fn difference(draft: Clip, cleaned: Clip) -> Result<Clip> {
 /// The noise of all rows of each frame, from that of its own ones.
 pub(super) fn in_all_rows(own: Clip, order: FieldOrder, settings: &QtgmcNoise) -> Result<Clip> {
     match settings.rows {
-        NoiseRows::Generated => generated(own, order),
-        NoiseRows::FromNextField => {
+        QtgmcNoiseRows::Generated => generated(own, order),
+        QtgmcNoiseRows::FromNextField => {
             let next = Formula::from(Read::clip(0).later(1));
             let woven = own_rows::is_own(order).choose(Formula::clip(0), next);
             own.calculate([], &PlaneFormulas::all(woven))
         }
-        NoiseRows::Interpolated => search::draft(&own, order),
+        QtgmcNoiseRows::Interpolated => search::draft(&own, order),
     }
 }
 
@@ -84,7 +84,7 @@ fn generated(own: Clip, order: FieldOrder) -> Result<Clip> {
     let largest = along(|a, b| a.max(b))?;
 
     let mut grain = GrainSettings::default();
-    grain.luma_strength = 255.0 * SPREAD;
+    grain.strength = 255.0 * SPREAD;
     grain.chroma_strength = 255.0 * SPREAD;
     let flat = PlaneFormulas::all(Formula::from(128.0));
     let grain = own.clone().calculate([], &flat)?.add_grain(&grain)?;
@@ -144,7 +144,7 @@ mod tests {
         }
     }
 
-    fn noise_of(order: FieldOrder, rows: NoiseRows) -> Result<Clip> {
+    fn noise_of(order: FieldOrder, rows: QtgmcNoiseRows) -> Result<Clip> {
         let settings = QtgmcNoise {
             rows,
             ..QtgmcNoise::default()
@@ -163,9 +163,9 @@ mod tests {
     fn own_rows_keep_their_noise() -> Result<()> {
         for (order, first) in [(FieldOrder::TopFirst, 0), (FieldOrder::BottomFirst, 1)] {
             for rows in [
-                NoiseRows::Generated,
-                NoiseRows::FromNextField,
-                NoiseRows::Interpolated,
+                QtgmcNoiseRows::Generated,
+                QtgmcNoiseRows::FromNextField,
+                QtgmcNoiseRows::Interpolated,
             ] {
                 let noise = noise_of(order, rows)?;
                 for n in 0..2 {
@@ -183,14 +183,14 @@ mod tests {
 
     #[test]
     fn missing_rows_come_from_the_next_field() -> Result<()> {
-        let noise = noise_of(FieldOrder::TopFirst, NoiseRows::FromNextField)?;
+        let noise = noise_of(FieldOrder::TopFirst, QtgmcNoiseRows::FromNextField)?;
         painted::check_column(&noise, 0, |y| uneven(y % 2, y));
         Ok(())
     }
 
     #[test]
     fn missing_rows_lie_between_those_around() -> Result<()> {
-        let noise = noise_of(FieldOrder::TopFirst, NoiseRows::Interpolated)?;
+        let noise = noise_of(FieldOrder::TopFirst, QtgmcNoiseRows::Interpolated)?;
         let column = painted::column(&noise, 0);
         for (y, found) in column.iter().enumerate().take(28).skip(4) {
             assert!((found - uneven(0, y)).abs() < 0.02, "{y}: {found}");
@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn new_noise_stays_within_that_around() -> Result<()> {
-        let noise = noise_of(FieldOrder::TopFirst, NoiseRows::Generated)?;
+        let noise = noise_of(FieldOrder::TopFirst, QtgmcNoiseRows::Generated)?;
         let frame = revontulet_testkit::render_frame(&noise, 0)?;
         let mut rests = Vec::new();
         for (y, row) in frame.rows::<f32>(0)?.enumerate() {
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn steady_noise_leans_to_the_stronger() -> Result<()> {
         let still = painted::rows(3, |_, _| 100.0);
-        let motion = still.find_motion(&revontulet_motion::SearchSettings::default())?;
+        let motion = still.find_motion(&revontulet_motion::MotionSearchSettings::default())?;
         for [own, next] in [[120.0, 132.0], [126.0, 140.0]] {
             let noise = painted::rows(3, move |n, _| if n == 0 { own } else { next });
             let steady = steadied(noise, Some(&motion), &QtgmcNoise::default())?;

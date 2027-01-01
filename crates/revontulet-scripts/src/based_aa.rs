@@ -4,12 +4,12 @@ use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
-use revontulet_doubling::DirectionCheck;
 use revontulet_doubling::DoublingExt;
+use revontulet_doubling::Eedi3DirectionCheck;
 use revontulet_doubling::Eedi3Settings;
 use revontulet_doubling::EnlargeSettings;
-use revontulet_doubling::Field;
-use revontulet_doubling::Rows;
+use revontulet_doubling::FilledRows;
+use revontulet_doubling::KeptField;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
@@ -17,6 +17,7 @@ use revontulet_filters::PlaneFormulas;
 use revontulet_filters::ResizeKernel;
 use revontulet_filters::Shape;
 use revontulet_filters::Turn;
+use revontulet_smooth::BilateralSettings;
 use revontulet_smooth::SmoothExt;
 
 use crate::dehalo;
@@ -34,7 +35,7 @@ pub struct BasedAaSettings {
     /// What enlarges the picture. By default `nnedi3` with its default settings. The original takes
     /// [`Doubler::ArtCnn`] with the weights `R8F64`, for which the clip has to be in floats.
     pub doubler: Doubler,
-    /// How `eedi3` finds edges. Its `rows` and `guide` are ignored. The defaults are those of the
+    /// How `eedi3` finds edges. Its `rows` and `fallback` are ignored. The defaults are those of the
     /// original.
     pub directions: Eedi3Settings,
     /// From which strength on edges are smoothed, from 0 to 255: `mask_thr`. 60 by default.
@@ -52,13 +53,13 @@ impl Default for BasedAaSettings {
         let mut directions = Eedi3Settings::default();
         directions.connects = 0.125;
         directions.straightens = 40.0;
-        let mut check = DirectionCheck::default();
+        let mut check = Eedi3DirectionCheck::default();
         check.difference = 12.0;
         check.change = 24.0;
         directions.check = Some(check);
         Self {
             enlargement: 2.0,
-            doubler: Doubler::AlongEdges(EnlargeSettings::default().method),
+            doubler: Doubler::AlongEdges(EnlargeSettings::default().doubler),
             directions,
             edge_strength: Some(60.0),
             scaling: 0.0,
@@ -98,7 +99,11 @@ pub(crate) fn based_aa(clip: Clip, settings: &BasedAaSettings) -> Result<Clip> {
     let mut made = smoothed(brightness.clone(), settings)?;
     if settings.cleans_halos {
         // Smooths where the clip itself is flat, and takes that if it is between the other two.
-        let soft = made.clone().joint_bilateral(brightness.clone(), 2.0, 1.0)?;
+        let mut softening = BilateralSettings::default();
+        softening.spatial = 2.0;
+        softening.contrast = 1.0;
+        softening.guide = Some(brightness.clone());
+        let soft = made.clone().bilateral(&softening)?;
         let [made_sample, own, soft_sample] = [0, 1, 2].map(Formula::clip);
         let (least, most) = (made_sample.clone().min(&own), made_sample.max(&own));
         let median = soft_sample.clamp(least, most);
@@ -162,12 +167,12 @@ fn both_ways(clip: Clip, settings: &Eedi3Settings) -> Result<Clip> {
 /// Makes each field from the other one, and takes the mean of both pictures.
 fn of_both_fields(clip: Clip, guide: Clip, settings: &Eedi3Settings) -> Result<Clip> {
     let mut settings = settings.clone();
-    settings.guide = Some(guide);
+    settings.fallback = Some(guide);
     let mut from = |kept| {
-        settings.rows = Rows::replaced(kept, [true; 3]);
+        settings.rows = FilledRows::replaced(kept, [true; 3]);
         clip.clone().eedi3(&settings)
     };
-    let (top, bottom) = (from(Field::Top)?, from(Field::Bottom)?);
+    let (top, bottom) = (from(KeptField::Top)?, from(KeptField::Bottom)?);
     let mean = (Formula::clip(0) + Formula::clip(1)) * 0.5;
     top.calculate([bottom], &PlaneFormulas::all(mean))
 }

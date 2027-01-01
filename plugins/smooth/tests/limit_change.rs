@@ -51,7 +51,7 @@ fn changed(sample: SampleFormat) -> Clip {
     settings.darker = 5.0;
     settings.brighter = 12.5;
     settings.softness = 2.5;
-    settings.measured_against = Some(clip(sample, near));
+    settings.guide = Some(clip(sample, near));
     let made = clip(sample, filtered).limit_change(clip(sample, original), &settings);
     made.expect("valid settings")
 }
@@ -116,7 +116,7 @@ fn all_planes_of_interlaced_frames_change() {
         stating(SampleFormat::U8, layout, properties.clone(), paint)
     };
     let mut settings = LimitChangeSettings::default();
-    settings.measured_against = Some(make(near));
+    settings.guide = Some(make(near));
     let made = make(filtered).limit_change(make(original), &settings);
     let made = made.expect("valid settings");
     let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
@@ -177,9 +177,9 @@ fn errors_name_the_clip_that_does_not_fit() {
     );
     for wrong in [clip(SampleFormat::U10, near), coloured] {
         let mut settings = settings.clone();
-        settings.measured_against = Some(wrong);
+        settings.guide = Some(wrong);
         let text = error(make(original), &settings);
-        assert!(text.contains("measured_against"), "{text}");
+        assert!(text.contains("guide"), "{text}");
     }
 }
 

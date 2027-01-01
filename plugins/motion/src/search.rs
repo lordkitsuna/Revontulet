@@ -52,9 +52,9 @@ use levels::Colours;
 use levels::Level;
 use levels::Plan;
 use levels::Size;
-pub use settings::Precision;
-pub use settings::RefineSettings;
-pub use settings::SearchSettings;
+pub use settings::MotionPrecision;
+pub use settings::MotionRefineSettings;
+pub use settings::MotionSearchSettings;
 use shaders::LevelKind;
 use shaders::Shaders;
 
@@ -70,14 +70,14 @@ struct Search {
 
 /// The same for all frames.
 struct Shared {
-    settings: SearchSettings,
+    settings: MotionSearchSettings,
     /// Motion to start from.
     known: Option<Known>,
     plan: Plan,
     shaders: Shaders,
 }
 
-pub(crate) fn find_motion(clip: Clip, settings: &SearchSettings) -> Result<Motion> {
+pub(crate) fn find_motion(clip: Clip, settings: &MotionSearchSettings) -> Result<Motion> {
     search("find_motion", clip, settings, None)
 }
 
@@ -85,7 +85,7 @@ pub(crate) fn find_motion(clip: Clip, settings: &SearchSettings) -> Result<Motio
 pub(crate) fn refine_motion(
     clip: Clip,
     motion: &Motion,
-    settings: &RefineSettings,
+    settings: &MotionRefineSettings,
 ) -> Result<Motion> {
     const NAME: &str = "refine_motion";
     motion.check(&clip, NAME, "motion")?;
@@ -95,7 +95,7 @@ pub(crate) fn refine_motion(
 fn search(
     name: &'static str,
     clip: Clip,
-    settings: &SearchSettings,
+    settings: &MotionSearchSettings,
     motion: Option<&Motion>,
 ) -> Result<Motion> {
     settings.validate(name)?;
@@ -347,7 +347,7 @@ impl Search {
             if number == 0 {
                 // One unit is a sample until here, and a quarter of one from here on.
                 let mut scale = 4.0;
-                if settings.precision != Precision::Whole {
+                if settings.precision != MotionPrecision::Whole {
                     let [width, height] = packed_size(level);
                     let between = shaders.packed_between.each_ref().map(|shader| {
                         let packed = work.vector_scratch(width, height);
@@ -463,7 +463,12 @@ mod tests {
     }
 
     /// The planes of the vectors to the frame `offset` after `n`.
-    fn found(clip: Clip, settings: &SearchSettings, n: usize, offset: isize) -> [Vec<f32>; 3] {
+    fn found(
+        clip: Clip,
+        settings: &MotionSearchSettings,
+        n: usize,
+        offset: isize,
+    ) -> [Vec<f32>; 3] {
         let motion = find_motion(clip, settings).expect("valid");
         let mut fields = motion.fields.iter();
         let field = fields.find(|field| field.offset == offset);
@@ -498,12 +503,16 @@ mod tests {
                 let noise = (at.x * 7919 + at.y * 104_729 + at.frame * 31) % 1009;
                 waves(x as f32, y as f32) + noise as f32 / 10_000.0
             });
-            for precision in [Precision::Whole, Precision::Half, Precision::Quarter] {
-                let settings = SearchSettings {
+            for precision in [
+                MotionPrecision::Whole,
+                MotionPrecision::Half,
+                MotionPrecision::Quarter,
+            ] {
+                let settings = MotionSearchSettings {
                     block_size,
                     overlap,
                     precision,
-                    ..SearchSettings::default()
+                    ..MotionSearchSettings::default()
                 };
                 let motion = find_motion(clip.clone(), &settings).expect("valid");
                 for field in &motion.fields {
@@ -529,7 +538,7 @@ mod tests {
             let is_front = (x / 40 + y / 40) % 3 == 0;
             (40 + noise + if is_front { front } else { back }) as f32
         });
-        let found = found(clip, &SearchSettings::default(), 0, 1);
+        let found = found(clip, &MotionSearchSettings::default(), 0, 1);
         let bytes: Vec<u8> = found
             .iter()
             .flatten()
@@ -551,9 +560,9 @@ mod tests {
             let square = (x * x * 31 + y * y * 17 + x * y * 7 + 40 * at.plane) % 97;
             (80 + square + (at.x * 5 + at.y * 3 + at.frame) % 7) as f32
         });
-        let settings = SearchSettings {
-            precision: Precision::Quarter,
-            ..SearchSettings::default()
+        let settings = MotionSearchSettings {
+            precision: MotionPrecision::Quarter,
+            ..MotionSearchSettings::default()
         };
         let found = found(clip, &settings, 0, 1);
         let bytes: Vec<u8> = found[2].iter().flat_map(|at| at.to_le_bytes()).collect();
@@ -587,9 +596,9 @@ mod tests {
                     // Blocks that differ by just that much are still the same scene.
                     for (limit, is_same) in [(expected as u16, true), (expected as u16 - 1, false)]
                     {
-                        let settings = SearchSettings {
+                        let settings = MotionSearchSettings {
                             scene_difference: limit,
-                            ..SearchSettings::default()
+                            ..MotionSearchSettings::default()
                         };
                         let found = found(clip.clone(), &settings, 0, 1);
                         let expected = if is_same { expected } else { NOTHING_THERE };
@@ -606,7 +615,7 @@ mod tests {
 
     #[test]
     fn long_ways_are_found() {
-        let settings = SearchSettings::default();
+        let settings = MotionSearchSettings::default();
         let shape = grey(SampleFormat::U8, 256, 192);
         for (right, down) in [(40.0, -24.0), (-35.0, 9.0)] {
             let found = found(moving(shape, right, down), &settings, 0, 1);
@@ -619,13 +628,13 @@ mod tests {
     fn parts_of_a_sample_are_found() {
         let shape = grey(SampleFormat::U16, 128, 96);
         for (precision, right, down) in [
-            (Precision::Half, 2.0, -6.0),
-            (Precision::Quarter, 1.0, 7.0),
-            (Precision::Quarter, -3.0, 2.0),
+            (MotionPrecision::Half, 2.0, -6.0),
+            (MotionPrecision::Quarter, 1.0, 7.0),
+            (MotionPrecision::Quarter, -3.0, 2.0),
         ] {
-            let settings = SearchSettings {
+            let settings = MotionSearchSettings {
                 precision,
-                ..SearchSettings::default()
+                ..MotionSearchSettings::default()
             };
             let clip = moving(shape, right / 4.0, down / 4.0);
             let found = found(clip, &settings, 0, 1);
@@ -646,9 +655,9 @@ mod tests {
                 waves(at.x as f32 - 20.0 * frame, at.y as f32)
             }
         });
-        let settings = SearchSettings {
+        let settings = MotionSearchSettings {
             overlap: 2,
-            ..SearchSettings::default()
+            ..MotionSearchSettings::default()
         };
         // Blocks begin every 6 samples, so one is exactly there.
         let [right, down, differences] = found(clip, &settings, 0, 1);
@@ -671,9 +680,9 @@ mod tests {
             }
         });
         let share_of = |smoothness| {
-            let settings = SearchSettings {
+            let settings = MotionSearchSettings {
                 smoothness,
-                ..SearchSettings::default()
+                ..MotionSearchSettings::default()
             };
             share(&found(clip.clone(), &settings, 0, 1), 24.0, 0.0)
         };
@@ -705,10 +714,10 @@ mod tests {
                 let paint = move |at: Position| step * (100 + 4 * at.frame) as f32;
                 let clip =
                     revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-                let settings = SearchSettings {
+                let settings = MotionSearchSettings {
                     block_size,
                     overlap: 0,
-                    ..SearchSettings::default()
+                    ..MotionSearchSettings::default()
                 };
                 let [_, _, differences] = found(clip, &settings, 0, 1);
                 assert!(
@@ -725,10 +734,10 @@ mod tests {
         let clip = painted(grey(SampleFormat::F32, 32, 32), 2, |at| {
             if at.frame == 0 { 1.0 } else { 7.0 }
         });
-        let [_, _, differences] = found(clip, &SearchSettings::default(), 0, 1);
+        let [_, _, differences] = found(clip, &MotionSearchSettings::default(), 0, 1);
         assert!(differences.iter().all(|&found| found == 0.0));
         let clip = painted(grey(SampleFormat::F32, 32, 32), 2, |at| -(at.frame as f32));
-        let [_, _, differences] = found(clip, &SearchSettings::default(), 0, 1);
+        let [_, _, differences] = found(clip, &MotionSearchSettings::default(), 0, 1);
         assert!(differences.iter().all(|&found| found == 0.0));
     }
 
@@ -736,9 +745,9 @@ mod tests {
     fn a_share_of_all_blocks_never_ends_a_scene() {
         let clip = painted(grey(SampleFormat::U8, 32, 32), 2, |at| at.frame as f32);
         for (scene_share, expected) in [(1.0, 255.0 * 64.0), (0.99, NOTHING_THERE)] {
-            let settings = SearchSettings {
+            let settings = MotionSearchSettings {
                 scene_share,
-                ..SearchSettings::default()
+                ..MotionSearchSettings::default()
             };
             let [_, _, differences] = found(clip.clone(), &settings, 0, 1);
             assert!(differences.iter().all(|&found| found == expected));
@@ -759,10 +768,10 @@ mod tests {
         info.frame_rate = Some(Rational::new(25, 1));
         let paint = |_: Position| 9.0;
         let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-        let motion = find_motion(clip.clone(), &SearchSettings::default()).expect("valid");
+        let motion = find_motion(clip.clone(), &MotionSearchSettings::default()).expect("valid");
         let rate = motion.fields[0].vectors.info().frame_rate;
         assert_eq!(rate, Some(Rational::new(25, 1)));
-        let differences = &found(clip, &SearchSettings::default(), 1, -1)[2];
+        let differences = &found(clip, &MotionSearchSettings::default(), 1, -1)[2];
         assert!(differences.iter().all(|&found| found == 0.0));
 
         let interlaced: fn(&mut FrameProperties) =
@@ -773,7 +782,8 @@ mod tests {
             let clip = joined(painted(change, 11.0), part(|_| ()));
             // Motion that is known from another clip is not used either.
             let plain = joined(brighter.clone(), part(|_| ()));
-            let motion = find_motion(plain.clone(), &SearchSettings::default()).expect("valid");
+            let motion =
+                find_motion(plain.clone(), &MotionSearchSettings::default()).expect("valid");
             for (clip, expected) in [(plain, 10), (clip.clone(), 9)] {
                 let made = clip
                     .degrain(&motion, &DegrainSettings::default())
@@ -786,14 +796,14 @@ mod tests {
                 let mut samples = frame.rows::<u8>(0).expect("8 bits").flatten();
                 assert!(samples.all(|&found| found == expected));
             }
-            let motion = find_motion(clip, &SearchSettings::default()).expect("valid");
+            let motion = find_motion(clip, &MotionSearchSettings::default()).expect("valid");
             let vectors = &motion.fields[0].vectors;
             let frame = revontulet_testkit::render_frame(vectors, 1).expect("it renders");
             let mut differences = frame.rows::<f32>(2).expect("floats").flatten();
             assert!(differences.all(|&found| found == NOTHING_THERE));
         }
         let clip = joined(part(|_| ()), part(interlaced));
-        let motion = find_motion(clip, &SearchSettings::default()).expect("valid");
+        let motion = find_motion(clip, &MotionSearchSettings::default()).expect("valid");
         let vectors = &motion.fields[0].vectors;
         let error = revontulet_testkit::render_frame(vectors, 1).expect_err("interlaced");
         assert!(error.to_string().contains("interlaced"), "{error}");
@@ -858,7 +868,7 @@ mod tests {
                 _ => 0.0,
             }
         });
-        let motion = refine_motion(clip, &known, &RefineSettings::default()).expect("valid");
+        let motion = refine_motion(clip, &known, &MotionRefineSettings::default()).expect("valid");
         assert_eq!((motion.blocks.size, motion.blocks.step), (8, 4));
         for offset in [-1, 1] {
             let found = vectors(&motion, 1, offset);
@@ -887,7 +897,7 @@ mod tests {
                 PlaneLayout::Yuv420,
                 (16, 8),
                 (8, 4),
-                Precision::Half,
+                MotionPrecision::Half,
                 [86, 58],
             ),
             (
@@ -895,7 +905,7 @@ mod tests {
                 PlaneLayout::Grey,
                 (32, 0),
                 (4, 2),
-                Precision::Quarter,
+                MotionPrecision::Quarter,
                 [58, 158],
             ),
             (
@@ -903,7 +913,7 @@ mod tests {
                 PlaneLayout::Yuv444,
                 (8, 2),
                 (16, 6),
-                Precision::Whole,
+                MotionPrecision::Whole,
                 [86, 58],
             ),
             (
@@ -911,26 +921,26 @@ mod tests {
                 PlaneLayout::Yuv422,
                 (4, 0),
                 (32, 16),
-                Precision::Half,
+                MotionPrecision::Half,
                 [158, 58],
             ),
         ] {
             let info = ClipInfo::try_new(FrameShape::new(sample, layout, width, height), 3);
             let clip = revontulet_testkit::generated_clip(info.expect("a valid clip"));
-            let search = SearchSettings {
+            let search = MotionSearchSettings {
                 block_size: from.0,
                 overlap: from.1,
                 frames: 2,
                 scene_share: 1.0,
-                ..SearchSettings::default()
+                ..MotionSearchSettings::default()
             };
             let known = find_motion(clip.clone(), &search).expect("valid");
-            let settings = RefineSettings {
+            let settings = MotionRefineSettings {
                 block_size: to.0,
                 overlap: to.1,
                 precision,
                 scene_share: 1.0,
-                ..RefineSettings::default()
+                ..MotionRefineSettings::default()
             };
             let motion = refine_motion(clip, &known, &settings).expect("valid");
             assert_eq!(motion.frames(), 2);
@@ -953,7 +963,7 @@ mod tests {
                 0.0
             }
         });
-        let motion = refine_motion(clip.clone(), &known, &RefineSettings::default());
+        let motion = refine_motion(clip.clone(), &known, &MotionRefineSettings::default());
         let motion = motion.expect("valid");
         for (n, offset, expected) in [
             (0, 1, NOTHING_THERE),
@@ -971,9 +981,9 @@ mod tests {
             );
         }
         // More than all blocks never differ.
-        let settings = RefineSettings {
+        let settings = MotionRefineSettings {
             scene_share: 1.0,
-            ..RefineSettings::default()
+            ..MotionRefineSettings::default()
         };
         let motion = refine_motion(clip, &known, &settings).expect("valid");
         assert_eq!(vectors(&motion, 0, 1)[2][0], 0.0);
@@ -997,13 +1007,13 @@ mod tests {
             };
             (40 + square(x + 50 * frame, y) / 8 + moved) as f32
         });
-        let search = SearchSettings {
+        let search = MotionSearchSettings {
             block_size: 16,
             overlap: 8,
-            ..SearchSettings::default()
+            ..MotionSearchSettings::default()
         };
         let known = find_motion(clip.clone(), &search).expect("valid");
-        let motion = refine_motion(clip, &known, &RefineSettings::default()).expect("valid");
+        let motion = refine_motion(clip, &known, &MotionRefineSettings::default()).expect("valid");
         assert_eq!(crc(&motion, 0, 1), 0x96e4_d50e);
     }
 
@@ -1039,10 +1049,10 @@ mod tests {
                             0.0
                         }
                     });
-                    let settings = RefineSettings {
+                    let settings = MotionRefineSettings {
                         block_size: to.size,
                         overlap: to.overlap(),
-                        ..RefineSettings::default()
+                        ..MotionRefineSettings::default()
                     };
                     let motion = refine_motion(clip, &known, &settings).expect("valid");
                     let found = vectors(&motion, 0, 1);
@@ -1081,7 +1091,7 @@ mod tests {
             field.offset *= 2;
             motion.fields.push(field);
         }
-        let motion = refine_motion(clip, &motion, &RefineSettings::default()).expect("valid");
+        let motion = refine_motion(clip, &motion, &MotionRefineSettings::default()).expect("valid");
         let middle = 12 * motion.blocks.across + 15;
         for (offset, way) in [(-2, -128.0), (-1, -64.0), (1, 64.0), (2, 128.0)] {
             assert_eq!(vectors(&motion, 2, offset)[1][middle], way, "{offset}");
@@ -1097,7 +1107,7 @@ mod tests {
         let known = Motion::painted(blocks, [64, 48], 2, |_, _| 0.0);
         let refined = |change| {
             let clip = joined::painted_clip(info.clone(), 1, change, |_| 128.0);
-            refine_motion(clip, &known, &RefineSettings::default()).expect("valid")
+            refine_motion(clip, &known, &MotionRefineSettings::default()).expect("valid")
         };
         let motion = refined(|stated| stated.colour.range = ColourRange::Full);
         assert_eq!(vectors(&motion, 0, 1)[2][0], NOTHING_THERE);
@@ -1117,10 +1127,10 @@ mod tests {
 
     #[test]
     fn every_setting_is_passed_on() {
-        let settings = RefineSettings {
+        let settings = MotionRefineSettings {
             block_size: 32,
             overlap: 10,
-            precision: Precision::Quarter,
+            precision: MotionPrecision::Quarter,
             smoothness: 7,
             scene_difference: 123,
             scene_share: 0.25,
@@ -1130,7 +1140,7 @@ mod tests {
             (search.frames, search.block_size, search.overlap),
             (3, 32, 10)
         );
-        assert_eq!(search.precision, Precision::Quarter);
+        assert_eq!(search.precision, MotionPrecision::Quarter);
         assert_eq!((search.smoothness, search.scene_difference), (7, 123));
         assert_eq!(search.scene_share, 0.25);
     }
@@ -1138,10 +1148,10 @@ mod tests {
     #[test]
     fn refining_refuses_what_it_cannot_do() {
         let clip = moving(grey(SampleFormat::U8, 64, 48), 2.0, 0.0);
-        let known = find_motion(clip.clone(), &SearchSettings::default()).expect("valid");
-        let settings = RefineSettings {
+        let known = find_motion(clip.clone(), &MotionSearchSettings::default()).expect("valid");
+        let settings = MotionRefineSettings {
             block_size: 12,
-            ..RefineSettings::default()
+            ..MotionRefineSettings::default()
         };
         let error = refine_motion(clip, &known, &settings).expect_err("no such size");
         let text = error.to_string();
@@ -1150,7 +1160,7 @@ mod tests {
             "{text}"
         );
         let other = moving(grey(SampleFormat::U8, 66, 48), 2.0, 0.0);
-        let error = refine_motion(other, &known, &RefineSettings::default());
+        let error = refine_motion(other, &known, &MotionRefineSettings::default());
         assert!(
             error
                 .expect_err("another size")
@@ -1159,7 +1169,7 @@ mod tests {
         );
         let rgb = FrameShape::new(SampleFormat::U8, PlaneLayout::Rgb, 64, 48);
         let rgb = moving(rgb, 0.0, 0.0);
-        let error = refine_motion(rgb, &known, &RefineSettings::default());
+        let error = refine_motion(rgb, &known, &MotionRefineSettings::default());
         assert!(error.expect_err("RGB").to_string().contains("RGB"));
     }
 }

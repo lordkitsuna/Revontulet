@@ -4,14 +4,14 @@ use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Result;
 
-use crate::Rows;
+use crate::FilledRows;
 
 /// How [`eedi3`](crate::DoublingExt::eedi3) fills in rows.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Eedi3Settings {
     /// Which rows to fill in.
-    pub rows: Rows,
+    pub rows: FilledRows,
     /// How much it counts that the samples around fit along a direction, from 0 to 1: `alpha` of
     /// the original. More connects more lines, and makes more mistakes. 0.2 by default.
     pub connects: f32,
@@ -26,44 +26,44 @@ pub struct Eedi3Settings {
     pub radius: usize,
     /// How many samples to the side a direction may reach, from 1 to 40: `mdis`. More takes more
     /// time and memory. 20 by default.
-    pub distance: usize,
+    pub most_reach: usize,
     /// How to check the directions that were found. On by default.
-    pub check: Option<DirectionCheck>,
+    pub check: Option<Eedi3DirectionCheck>,
     /// What to take where a direction fails the check, or goes straight down: `sclip`. This clip
     /// has the format, size and length of the result, such as that of `nnedi3`. By default the
     /// samples above and below are taken. Without a check it is not used.
-    pub guide: Option<Clip>,
+    pub fallback: Option<Clip>,
 }
 
 impl Default for Eedi3Settings {
     fn default() -> Self {
         Self {
-            rows: Rows::default(),
+            rows: FilledRows::default(),
             connects: 0.2,
             steepens: 0.25,
             straightens: 20.0,
             radius: 2,
-            distance: 20,
-            check: Some(DirectionCheck::default()),
-            guide: None,
+            most_reach: 20,
+            check: Some(Eedi3DirectionCheck::default()),
+            fallback: None,
         }
     }
 }
 
 /// How a direction is checked against the rows that were made above and below. The more they
-/// differ, the more of the guide is mixed in.
+/// differ, the more of the `fallback` is mixed in.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct DirectionCheck {
+pub struct Eedi3DirectionCheck {
     /// Which of the two sides counts: `vcheck`.
-    pub strictness: Strictness,
-    /// From which difference to the samples right above and below on only the guide is taken, in
+    pub strictness: Eedi3Strictness,
+    /// From which difference to the samples right above and below on only the `fallback` is taken, in
     /// steps of 8-bit video: `vthresh0`. 32 by default.
     pub difference: f32,
     /// The same for how much more the picture changes along the direction than straight down:
     /// `vthresh1`. 64 by default.
     pub change: f32,
-    /// Directions that reach less far to the side than this are mixed with the guide:
+    /// Directions that reach less far to the side than this are mixed with the `fallback`:
     /// `vthresh2`. 4 by default.
     pub reach: f32,
 }
@@ -71,7 +71,7 @@ pub struct DirectionCheck {
 /// Which of two sides counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Strictness {
+pub enum Eedi3Strictness {
     /// The better one, so that most directions stay: 1 in the original.
     Least,
     /// The mean of both: 2.
@@ -80,10 +80,10 @@ pub enum Strictness {
     Most,
 }
 
-impl Default for DirectionCheck {
+impl Default for Eedi3DirectionCheck {
     fn default() -> Self {
         Self {
-            strictness: Strictness::Mean,
+            strictness: Eedi3Strictness::Mean,
             difference: 32.0,
             change: 64.0,
             reach: 4.0,
@@ -116,9 +116,9 @@ impl Eedi3Settings {
             let reason = format!("it is {}, but must be at most 3", self.radius);
             return invalid("radius", reason);
         }
-        if !(1..=40).contains(&self.distance) {
-            let reason = format!("it is {}, but must be from 1 to 40", self.distance);
-            return invalid("distance", reason);
+        if !(1..=40).contains(&self.most_reach) {
+            let reason = format!("it is {}, but must be from 1 to 40", self.most_reach);
+            return invalid("most_reach", reason);
         }
         if let Some(check) = &self.check {
             for (name, limit) in [

@@ -26,11 +26,11 @@ pub struct RemoveBandingSettings {
     pub method: BandingMethod,
     /// How far away to look, in luma samples, from 1 to 191. 16 by default. Wide bands need more.
     /// Where U and V have half the columns, 1 does nothing to them.
-    pub radius: u8,
+    pub radius: usize,
     /// Differences below this are banding, in steps of 8-bit video, from 0 to 128: `thr`, which is
     /// 257 times this. In RGB it is for all planes. 0 leaves the plane alone, but for the rounding
     /// of floats.
-    pub luma_threshold: f32,
+    pub threshold: f32,
     /// The same for U and V.
     pub chroma_threshold: f32,
     /// How much darker a sample may get, in steps of 8-bit video from 0 to 255: `dark_thr`. More
@@ -63,7 +63,7 @@ impl RemoveBandingSettings {
         Self {
             method: BandingMethod::ThreePasses,
             radius: 16,
-            luma_threshold: 260.0 / 257.0,
+            threshold: 260.0 / 257.0,
             chroma_threshold: 260.0 / 257.0,
             darker: 0.6,
             brighter: 0.6,
@@ -78,7 +78,7 @@ impl RemoveBandingSettings {
     pub fn below_grain() -> Self {
         Self {
             method: BandingMethod::BelowGrain(0.5),
-            luma_threshold: 96.0 / 257.0,
+            threshold: 96.0 / 257.0,
             chroma_threshold: 96.0 / 257.0,
             darker: 0.3,
             brighter: 0.3,
@@ -89,7 +89,7 @@ impl RemoveBandingSettings {
 
     /// From far to near. Each looks at other random places.
     fn three(&self) -> [DebandSettings; 3] {
-        let radius = f32::from(self.radius);
+        let radius = self.radius as f32;
         [
             self.pass(radius * 4.0 / 3.0, 0.5, 0),
             self.pass(radius * 2.0 / 3.0, 1.0, 1),
@@ -101,8 +101,8 @@ impl RemoveBandingSettings {
     fn pass(&self, radius: f32, strength: f32, number: u32) -> DebandSettings {
         let mut settings = DebandSettings::default();
         // `as` cuts off, after rounding.
-        settings.range = radius.round().max(1.0) as u8;
-        settings.luma_threshold = self.luma_threshold * strength;
+        settings.radius = radius.round().max(1.0) as usize;
+        settings.threshold = self.threshold * strength;
         settings.chroma_threshold = self.chroma_threshold * strength;
         settings.seed = self.seed.wrapping_add(number);
         settings
@@ -130,8 +130,8 @@ pub(crate) fn remove_banding(clip: Clip, settings: &RemoveBandingSettings) -> Re
     };
     // `deband` and `blur` would name other settings, or half the number.
     for (argument, value, [least, most]) in [
-        ("radius", f32::from(settings.radius), [1.0, MAX_RADIUS]),
-        ("luma_threshold", settings.luma_threshold, [0.0, 128.0]),
+        ("radius", settings.radius as f32, [1.0, MAX_RADIUS]),
+        ("threshold", settings.threshold, [0.0, 128.0]),
         ("chroma_threshold", settings.chroma_threshold, [0.0, 128.0]),
         ("method", deviation, [0.0, 64.0]),
     ] {
@@ -149,16 +149,15 @@ pub(crate) fn remove_banding(clip: Clip, settings: &RemoveBandingSettings) -> Re
             let [first, second, third] = settings.three();
             let first = clip.clone().deband(&first)?;
             let last = first.clone().deband(&second)?.deband(&third)?;
-            limit.measured_against = Some(first);
+            limit.guide = Some(first);
             last.limit_change(clip, &limit)
         }
         BandingMethod::BelowGrain(deviation) => {
             let blur = Blur::Gaussian(deviation);
             let blurred = clip.clone().blur(blur, blur)?;
-            let smooth =
-                blurred
-                    .clone()
-                    .deband(&settings.pass(f32::from(settings.radius), 1.0, 0))?;
+            let smooth = blurred
+                .clone()
+                .deband(&settings.pass(settings.radius as f32, 1.0, 0))?;
             let smooth = smooth.limit_change(blurred.clone(), &limit)?;
             let grain = Formula::clip(0) - Formula::clip(1);
             let made = PlaneFormulas::all(grain + Formula::clip(2));
@@ -174,17 +173,17 @@ mod tests {
     #[test]
     fn the_passes_are_those_of_the_original() {
         let mut settings = RemoveBandingSettings::three_passes();
-        settings.luma_threshold = 1.0;
+        settings.threshold = 1.0;
         settings.chroma_threshold = 2.0;
         settings.seed = 7;
         let passes = settings.three();
         assert_eq!(
-            passes.each_ref().map(|pass| pass.range),
+            passes.each_ref().map(|pass| pass.radius),
             [21, 11, 5],
             "4/3, 2/3 and 1/3"
         );
         assert_eq!(
-            passes.each_ref().map(|pass| pass.luma_threshold),
+            passes.each_ref().map(|pass| pass.threshold),
             [0.5, 1.0, 1.0],
             "Y"
         );

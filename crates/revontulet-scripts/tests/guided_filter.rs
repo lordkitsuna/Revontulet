@@ -56,7 +56,7 @@ fn grey(paint: impl Fn(Position) -> f32 + Send + Sync + 'static) -> Clip {
 
 fn settings(edges: GuidedEdges, radius: Option<usize>, strength: f32) -> GuidedFilterSettings {
     let mut settings = GuidedFilterSettings::default();
-    settings.edges = edges;
+    settings.edge_method = edges;
     settings.radius = radius;
     settings.strength = strength;
     settings

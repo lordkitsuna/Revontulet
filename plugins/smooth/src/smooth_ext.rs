@@ -3,6 +3,7 @@
 use revontulet_api::Clip;
 use revontulet_api::Result;
 
+use crate::BilateralSettings;
 use crate::ClenseFrames;
 use crate::DegrainMedianSettings;
 use crate::DotCrawlSettings;
@@ -31,7 +32,7 @@ use crate::vertical_cleaner;
 ///
 /// - `modes` are the numbers known from the filters' originals, one for each
 ///   plane. Planes without one take the last. 0 leaves a plane as it is.
-/// - Thresholds, and `range` of `bilateral`, are in steps of 8-bit video,
+/// - Thresholds, and `contrast` of `bilateral`, are in steps of 8-bit video,
 ///   whatever the sample format.
 /// - Filters over time use the current frame in place of one that does not
 ///   exist or states other colours. They know nothing of scene changes.
@@ -64,26 +65,26 @@ pub trait SmoothExt: Sealed + Sized {
     /// If a mode does not exist, or there are none or more than planes.
     fn remove_grain(self, modes: &[u8]) -> Result<Clip>;
 
-    /// Limits how far this clip may differ from `reference`, to undo damage
+    /// Limits how far this clip may differ from `original`, to undo damage
     /// done by a filter: give the filtered clip here and the original as
-    /// `reference`. The outermost rows and columns stay as they are.
+    /// `original`. The outermost rows and columns stay as they are.
     ///
     /// | Mode | Result |
     /// |---|---|
-    /// | 1 to 4 | held like `remove_grain` does, to the nine samples of the reference |
+    /// | 1 to 4 | held like `remove_grain` does, to the nine samples of the original |
     /// | 5 to 9 | held like `remove_grain` does, with the middle one part of each pair |
     /// | 10 | the nearest of the nine |
     /// | 11 | the same as 1 |
-    /// | 12 to 18 | held to the range that modes 2, 3, 4, 5, 6, 17 and 18 of `remove_grain` find in the reference, and its middle sample |
-    /// | 19, 20 | as far from the reference as its nearest or second nearest neighbour is |
+    /// | 12 to 18 | held to the range that modes 2, 3, 4, 5, 6, 17 and 18 of `remove_grain` find in the original, and its middle sample |
+    /// | 19, 20 | as far from the original as its nearest or second nearest neighbour is |
     /// | 21 | the same with the pair of opposite neighbours that allows least |
-    /// | 22 to 24 | like 19 to 21, with this clip and the middle of the reference exchanged |
+    /// | 22 to 24 | like 19 to 21, with this clip and the middle of the original exchanged |
     ///
     /// # Errors
     /// If a mode does not exist, there are none or more than planes, or the clips
     /// differ in format, size or length. Also, when rendering, if they state different
     /// colours or one is interlaced.
-    fn repair(self, reference: Clip, modes: &[u8]) -> Result<Clip>;
+    fn repair(self, original: Clip, modes: &[u8]) -> Result<Clip>;
 
     /// Removes thin horizontal lines and rests of combing: mode 1 is the median
     /// of each sample and the ones above and below. Mode 2 is more careful and
@@ -110,29 +111,20 @@ pub trait SmoothExt: Sealed + Sized {
     /// If a threshold is not from 0 to 255.
     fn flux_smooth(self, temporal: f32, spatial: Option<f32>) -> Result<Clip>;
 
-    /// The median of each sample over up to `radius` frames before and after,
+    /// The median of each sample over up to `frames` frames before and after,
     /// from 1 to 6.
     ///
     /// # Errors
-    /// If `radius` is something else.
-    fn temporal_median(self, radius: usize) -> Result<Clip>;
+    /// If `frames` is something else.
+    fn temporal_median(self, frames: usize) -> Result<Clip>;
 
     /// The mean over time of samples that stay alike. It stops at the first
     /// frame that differs too much.
     ///
     /// # Errors
-    /// If a setting is out of its range.
+    /// If a setting is out of its range, or the guide has another format, size or length. Also, when
+    /// rendering, if it states other colours.
     fn temporal_smooth(self, settings: &TemporalSmoothSettings) -> Result<Clip>;
-
-    /// Like [`temporal_smooth`](Self::temporal_smooth), but `guide` tells which
-    /// samples stay alike. With a clip that had its noise removed by other means,
-    /// noise does not stop the mean, and things that move still do.
-    ///
-    /// # Errors
-    /// If a setting is out of its range, or `guide` has another format, size or
-    /// length. Also, when rendering, if it states other colours.
-    fn temporal_smooth_guided(self, guide: Clip, settings: &TemporalSmoothSettings)
-    -> Result<Clip>;
 
     /// The mean over several frames. `weights` go from the earliest to the
     /// latest, with the current frame in the middle, and need not add up to 1.
@@ -163,9 +155,9 @@ pub trait SmoothExt: Sealed + Sized {
     /// If a setting is out of its range.
     fn remove_dot_crawl(self, settings: &DotCrawlSettings) -> Result<Clip>;
 
-    /// Brings back details of `reference` that stand still, where a filter made them move or
-    /// removed them: give the filtered clip here and the original as `reference`. Each sample is held
-    /// near the one of the reference, the closer the less that changes from frame to frame.
+    /// Brings back details of `original` that stand still, where a filter made them move or
+    /// removed them: give the filtered clip here and the one before it as `original`. Each sample is held
+    /// near the one of the original, the closer the less that changes from frame to frame.
     ///
     /// The first and the last frame stay as they are, as does each whose neighbours state other
     /// colours.
@@ -173,7 +165,7 @@ pub trait SmoothExt: Sealed + Sized {
     /// # Errors
     /// If the clips differ in format, size or length. When rendering, if they state different
     /// colours, or if a frame is interlaced and the mode looks at an area.
-    fn temporal_repair(self, reference: Clip, mode: TemporalRepairMode) -> Result<Clip>;
+    fn temporal_repair(self, original: Clip, mode: TemporalRepairMode) -> Result<Clip>;
 
     /// The median of the square that reaches `radius` samples to each side,
     /// from 1 to 7.
@@ -202,21 +194,12 @@ pub trait SmoothExt: Sealed + Sized {
     /// If a number is out of its range.
     fn smart_median(self, radius: usize, threshold: f32) -> Result<Clip>;
 
-    /// Blurs while keeping edges. `spatial` is the strength of the blur in
-    /// samples, up to 6: the standard deviation of a bell curve. `range` is the
-    /// same for the differences that still count as alike.
+    /// Blurs while keeping edges.
     ///
     /// # Errors
-    /// If `spatial` is not from 0.1 to 6, or `range` not from 0.1 to 255.
-    fn bilateral(self, spatial: f32, range: f32) -> Result<Clip>;
-
-    /// The same, but samples count as alike where they are in `reference`. So edges stay that are
-    /// clear there.
-    ///
-    /// # Errors
-    /// As for [`bilateral`](Self::bilateral), and if the clips differ in format, size or length.
-    /// Also, when rendering, if they state different colours or one is interlaced.
-    fn joint_bilateral(self, reference: Clip, spatial: f32, range: f32) -> Result<Clip>;
+    /// If a setting is out of its range, or the guide has another format, size or length. Also, when
+    /// rendering, if it states other colours or one of both is interlaced.
+    fn bilateral(self, settings: &BilateralSettings) -> Result<Clip>;
 
     /// Takes back what a filter changed too much: give the filtered clip here and the one before
     /// it as `original`. Small changes stay, large ones go, and between both the clips are mixed.
@@ -233,8 +216,8 @@ impl SmoothExt for Clip {
         remove_grain::remove_grain(self, modes)
     }
 
-    fn repair(self, reference: Clip, modes: &[u8]) -> Result<Clip> {
-        repair::repair(self, reference, modes)
+    fn repair(self, original: Clip, modes: &[u8]) -> Result<Clip> {
+        repair::repair(self, original, modes)
     }
 
     fn vertical_cleaner(self, modes: &[u8]) -> Result<Clip> {
@@ -249,20 +232,12 @@ impl SmoothExt for Clip {
         flux_smooth::flux_smooth(self, temporal, spatial)
     }
 
-    fn temporal_median(self, radius: usize) -> Result<Clip> {
-        temporal_median::temporal_median(self, radius)
+    fn temporal_median(self, frames: usize) -> Result<Clip> {
+        temporal_median::temporal_median(self, frames)
     }
 
     fn temporal_smooth(self, settings: &TemporalSmoothSettings) -> Result<Clip> {
         temporal_smooth::temporal_smooth(self, settings)
-    }
-
-    fn temporal_smooth_guided(
-        self,
-        guide: Clip,
-        settings: &TemporalSmoothSettings,
-    ) -> Result<Clip> {
-        temporal_smooth::temporal_smooth_guided(self, guide, settings)
     }
 
     fn average_frames(self, weights: &[f32]) -> Result<Clip> {
@@ -277,8 +252,8 @@ impl SmoothExt for Clip {
         dot_crawl::remove_dot_crawl(self, settings)
     }
 
-    fn temporal_repair(self, reference: Clip, mode: TemporalRepairMode) -> Result<Clip> {
-        temporal_repair::temporal_repair(self, reference, mode)
+    fn temporal_repair(self, original: Clip, mode: TemporalRepairMode) -> Result<Clip> {
+        temporal_repair::temporal_repair(self, original, mode)
     }
 
     fn median(self, radius: usize) -> Result<Clip> {
@@ -293,12 +268,8 @@ impl SmoothExt for Clip {
         smart_median::smart_median(self, radius, threshold)
     }
 
-    fn bilateral(self, spatial: f32, range: f32) -> Result<Clip> {
-        bilateral::bilateral(self, spatial, range)
-    }
-
-    fn joint_bilateral(self, reference: Clip, spatial: f32, range: f32) -> Result<Clip> {
-        bilateral::joint_bilateral(self, reference, spatial, range)
+    fn bilateral(self, settings: &BilateralSettings) -> Result<Clip> {
+        bilateral::bilateral(self, settings)
     }
 
     fn limit_change(self, original: Clip, settings: &LimitChangeSettings) -> Result<Clip> {

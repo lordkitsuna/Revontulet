@@ -11,8 +11,8 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
 use revontulet_api::SampleFormat;
 use revontulet_doubling::DoublingExt;
-use revontulet_doubling::Field;
-use revontulet_doubling::Rows;
+use revontulet_doubling::FilledRows;
+use revontulet_doubling::KeptField;
 use revontulet_doubling::SangnomSettings;
 use revontulet_testkit::Position;
 
@@ -33,7 +33,7 @@ fn clip(order: FieldOrder) -> Clip {
     )
 }
 
-fn filled(clip: &Clip, rows: Rows) -> Result<Clip, Error> {
+fn filled(clip: &Clip, rows: FilledRows) -> Result<Clip, Error> {
     let mut settings = SangnomSettings::default();
     settings.rows = rows;
     clip.clone().sangnom(&settings)
@@ -58,8 +58,8 @@ fn assert_same(one: &Frame, other: &Frame, name: &str) {
     }
 }
 
-fn replaced(kept: Field) -> Rows {
-    Rows::replaced(kept, [true; 3])
+fn replaced(kept: KeptField) -> FilledRows {
+    FilledRows::replaced(kept, [true; 3])
 }
 
 /// Every second row of the clip, from this one on.
@@ -73,19 +73,19 @@ fn field_of(clip: &Clip, first: usize) -> Clip {
     revontulet_testkit::painted_clip(info, FrameProperties::default(), paint)
 }
 
-fn deinterlaced(order: FieldOrder, both_fields: bool) -> Rows {
+fn deinterlaced(order: FieldOrder, both_fields: bool) -> FilledRows {
     if both_fields {
-        Rows::of_both_fields(order)
+        FilledRows::of_both_fields(order)
     } else {
-        Rows::of_first_fields(order)
+        FilledRows::of_first_fields(order)
     }
 }
 
 #[test]
 fn doubling_keeps_the_rows_of_the_clip() {
     let clip = clip(FieldOrder::Unspecified);
-    for (field, first) in [(Field::Top, 0), (Field::Bottom, 1)] {
-        let made = filled(&clip, Rows::Doubled(field)).expect("valid");
+    for (field, first) in [(KeptField::Top, 0), (KeptField::Bottom, 1)] {
+        let made = filled(&clip, FilledRows::Doubled(field)).expect("valid");
         assert_eq!((made.info().width, made.info().height), (30, 48));
         let (before, after) = (render(&clip, 1), render(&made, 1));
         for plane in 0..3 {
@@ -105,11 +105,11 @@ fn doubling_keeps_the_rows_of_the_clip() {
 #[test]
 fn replacing_only_looks_at_the_field_that_stays() {
     let clip = clip(FieldOrder::TopFirst);
-    for (field, first) in [(Field::Top, 0), (Field::Bottom, 1)] {
+    for (field, first) in [(KeptField::Top, 0), (KeptField::Bottom, 1)] {
         let made = filled(&clip, replaced(field)).expect("valid");
         let (before, after) = (render(&clip, 0), render(&made, 0));
         let alone = field_of(&clip, first);
-        let doubled = filled(&alone, Rows::Doubled(field)).expect("valid");
+        let doubled = filled(&alone, FilledRows::Doubled(field)).expect("valid");
         for plane in 0..3 {
             let kept = |frame: &Frame| -> Vec<Vec<u8>> {
                 let rows = rows(frame, plane).into_iter();
@@ -127,8 +127,8 @@ fn replacing_only_looks_at_the_field_that_stays() {
 fn planes_can_stay_as_they_are() {
     let clip = clip(FieldOrder::Progressive);
     let planes = [false, true, false];
-    let kept = Field::Bottom;
-    let made = filled(&clip, Rows::replaced(kept, planes)).expect("valid");
+    let kept = KeptField::Bottom;
+    let made = filled(&clip, FilledRows::replaced(kept, planes)).expect("valid");
     let (before, after) = (render(&clip, 0), render(&made, 0));
     let changed = [0, 1, 2].map(|plane| rows(&before, plane) != rows(&after, plane));
     assert_eq!(changed, planes);
@@ -138,8 +138,8 @@ fn planes_can_stay_as_they_are() {
 #[test]
 fn each_field_becomes_a_frame() {
     let orders = [
-        (FieldOrder::TopFirst, [Field::Top, Field::Bottom]),
-        (FieldOrder::BottomFirst, [Field::Bottom, Field::Top]),
+        (FieldOrder::TopFirst, [KeptField::Top, KeptField::Bottom]),
+        (FieldOrder::BottomFirst, [KeptField::Bottom, KeptField::Top]),
     ];
     for (order, fields) in orders {
         // What frames state counts unless an order is given.
@@ -225,12 +225,16 @@ fn small_planes_work() {
     for size in [(1, 1), (1, 2), (3, 1), (2, 3), (5, 4)] {
         let properties = FrameProperties::default();
         let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, size, properties);
-        for field in [Field::Top, Field::Bottom] {
-            let made = filled(&clip, Rows::Doubled(field)).expect("valid");
+        for field in [KeptField::Top, KeptField::Bottom] {
+            let made = filled(&clip, FilledRows::Doubled(field)).expect("valid");
             let (before, after) = (render(&clip, 0), render(&made, 0));
             // The row at the edge repeats the one beside it.
-            let edge = if field == Field::Top { size.1 - 1 } else { 0 };
-            let place = if field == Field::Top {
+            let edge = if field == KeptField::Top {
+                size.1 - 1
+            } else {
+                0
+            };
+            let place = if field == KeptField::Top {
                 2 * size.1 - 1
             } else {
                 0
@@ -249,7 +253,11 @@ fn what_does_not_fit_is_refused() {
     };
     let interlaced = deinterlaced(FieldOrder::TopFirst, true);
     let cases = [
-        (grey(7, PlaneLayout::Grey), Rows::default(), "multiple of 2"),
+        (
+            grey(7, PlaneLayout::Grey),
+            FilledRows::default(),
+            "multiple of 2",
+        ),
         (
             grey(6, PlaneLayout::Yuv420),
             interlaced.clone(),
@@ -257,12 +265,12 @@ fn what_does_not_fit_is_refused() {
         ),
         (
             grey(7, PlaneLayout::Yuv420),
-            Rows::Doubled(Field::Top),
+            FilledRows::Doubled(KeptField::Top),
             "odd in 4:2:0",
         ),
         (
             grey(40_000, PlaneLayout::Grey),
-            Rows::Doubled(Field::Top),
+            FilledRows::Doubled(KeptField::Top),
             "65536",
         ),
         (
@@ -277,10 +285,16 @@ fn what_does_not_fit_is_refused() {
     }
     assert!(filled(&grey(6, PlaneLayout::Yuv422), interlaced).is_ok());
     // The chroma with its 3 rows stays as it is.
-    let luma = Rows::replaced(Field::Top, [true, false, false]);
+    let luma = FilledRows::replaced(KeptField::Top, [true, false, false]);
     let made = filled(&grey(6, PlaneLayout::Yuv420), luma).expect("valid");
     revontulet_testkit::check_gpu(&made, 0.0);
-    assert!(filled(&grey(6, PlaneLayout::Yuv420), Rows::Doubled(Field::Top)).is_ok());
+    assert!(
+        filled(
+            &grey(6, PlaneLayout::Yuv420),
+            FilledRows::Doubled(KeptField::Top)
+        )
+        .is_ok()
+    );
 }
 
 /// These only show when a frame is there.
@@ -289,7 +303,7 @@ fn frames_that_do_not_fit_are_refused() {
     let cases = [
         (
             FieldOrder::BottomFirst,
-            Rows::Doubled(Field::Top),
+            FilledRows::Doubled(KeptField::Top),
             "interlaced",
         ),
         (

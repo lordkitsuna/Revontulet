@@ -38,9 +38,9 @@ impl Search {
         // As in the originals.
         let is_simple = grouping.removal == Removal::Frequencies;
         Self {
-            range: settings.range,
+            range: settings.radius,
             followed: settings.followed,
-            followed_range: settings.followed_range,
+            followed_range: settings.followed_radius,
             joining: if is_simple {
                 settings.followed
             } else {

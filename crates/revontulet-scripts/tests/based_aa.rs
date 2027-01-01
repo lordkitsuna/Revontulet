@@ -12,7 +12,7 @@ use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_filters::Conversion;
 use revontulet_filters::FiltersExt;
-use revontulet_networks::Weights;
+use revontulet_networks::NetworkWeights;
 use revontulet_scripts::BasedAaSettings;
 use revontulet_scripts::Doubler;
 use revontulet_scripts::ScriptsExt;
@@ -214,7 +214,7 @@ fn it_is_the_same_on_the_gpu() {
 /// The result depends on the network, and is all there.
 #[test]
 fn a_network_can_enlarge() -> Result<()> {
-    let weights = Weights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
+    let weights = NetworkWeights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
     let clip = clip(
         SampleFormat::U8,
         PlaneLayout::Yuv420,
@@ -251,7 +251,7 @@ fn what_cannot_work_is_refused() {
         |settings| settings.enlargement = f32::NAN,
         |settings| settings.scaling = 1.1,
         |settings| settings.edge_strength = Some(256.0),
-        |settings| settings.directions.distance = 0,
+        |settings| settings.directions.most_reach = 0,
     ];
     for (number, change) in changes.into_iter().enumerate() {
         let mut settings = BasedAaSettings::default();

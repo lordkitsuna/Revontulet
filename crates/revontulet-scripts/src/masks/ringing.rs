@@ -1,5 +1,7 @@
 //! Where ringing is, after `ringing_mask` of vs-jetpack (MIT, Jaded-Encoding-Thaumaturgy).
 
+use std::ops::Range;
+
 use revontulet_api::Clip;
 use revontulet_api::Result;
 use revontulet_filters::Blur;
@@ -26,10 +28,10 @@ pub struct RingingMaskSettings {
     /// about 4 samples beside an edge. More does not make it wider, but moves it away from the
     /// edge: with 8, only the samples 7 to 9 away are white.
     pub radius: usize,
-    /// How strong edges with ringing are: weaker ones than the first number have none, and those
-    /// from the second on have it fully. The first is from 0 to 255, and the second at least 1
-    /// more and up to 510. About 80 and 131 by default.
-    pub strong_edges: [f32; 2],
+    /// How strong edges with ringing are: weaker ones than the start have none, and those
+    /// from the end on have it fully. The start is from 0 to 255, and the end at least 1 more and
+    /// up to 510. About `80.0..131.0` by default.
+    pub strong_edges: Range<f32>,
     /// From this strength on, edges stay black themselves, as far as `radius` is above 1, and so
     /// does what is between those that are close together. It is often detail. From 0 to 255, and
     /// about 66 by default.
@@ -41,7 +43,7 @@ impl Default for RingingMaskSettings {
         // `thmi`, `thmi + thlima - thlimi`, and `thlimi + brz * (thma - thmi)` of the original.
         Self {
             radius: 2,
-            strong_edges: [0.315 * WHITE, 0.512 * WHITE],
+            strong_edges: 0.315 * WHITE..0.512 * WHITE,
             kept_edges: 0.259_75 * WHITE,
         }
     }
@@ -49,7 +51,10 @@ impl Default for RingingMaskSettings {
 
 pub(crate) fn ringing_mask(clip: Clip, settings: &RingingMaskSettings) -> Result<Clip> {
     dehalo::check(NAME, "radius", settings.radius as f32, [1.0, 16.0])?;
-    let [none, full] = settings.strong_edges;
+    let Range {
+        start: none,
+        end: full,
+    } = settings.strong_edges;
     dehalo::check(NAME, "strong_edges", none, [0.0, WHITE])?;
     // At least a step more, so that nothing is divided by 0.
     dehalo::check(NAME, "strong_edges", full, [none + 1.0, 2.0 * WHITE])?;

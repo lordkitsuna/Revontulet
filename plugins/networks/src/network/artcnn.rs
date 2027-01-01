@@ -10,7 +10,7 @@ use super::layer::Bend;
 use super::layer::Kind;
 use super::layer::Network;
 use super::layer::Packing;
-use crate::Weights;
+use crate::NetworkWeights;
 
 /// The original has 7, 27 or 51.
 const MOST_LAYERS: usize = 256;
@@ -41,7 +41,7 @@ fn steps(layers: usize) -> Vec<&'static str> {
 }
 
 /// `planes` is how many the clip has.
-pub(crate) fn network(weights: &Weights, planes: usize) -> Result<Network, Reason> {
+pub(crate) fn network(weights: &NetworkWeights, planes: usize) -> Result<Network, Reason> {
     if planes != 1 {
         return Err("it is for a single plane, such as the brightness".to_owned());
     }
@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn other_tables_are_refused() {
         let reason = |name: &str| {
-            let weights = Weights::open(format!("tests/data/{name}.onnx"));
+            let weights = NetworkWeights::open(format!("tests/data/{name}.onnx"));
             let made = network(&weights.expect("a good file"), 1);
             made.expect_err("it does not fit")
         };

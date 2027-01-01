@@ -4,8 +4,8 @@ use revontulet_api::Clip;
 use revontulet_api::Result;
 
 use crate::DpirSettings;
-use crate::Removes;
-use crate::Weights;
+use crate::DpirTask;
+use crate::NetworkWeights;
 use crate::filter;
 use crate::filter::Task;
 use crate::network::artcnn;
@@ -35,14 +35,14 @@ pub trait NetworksExt: Sealed + Sized {
     /// If the weights are not those of FFDNet or are for the other kind of clip, if the clip is not
     /// RGB or grey in floats, if its frames are too large, or if the strength is out of range. When
     /// rendering, if a frame is interlaced or in linear light.
-    fn ffdnet(self, weights: &Weights, strength: f32) -> Result<Clip>;
+    fn ffdnet(self, weights: &NetworkWeights, strength: f32) -> Result<Clip>;
 
     /// Removes noise or blocks with the network of DPIR, DRUNet. It is a little better than
     /// [`ffdnet`](Self::ffdnet) and takes about ten times as long.
     ///
     /// # Errors
     /// The same as for [`ffdnet`](Self::ffdnet).
-    fn dpir(self, weights: &Weights, settings: &DpirSettings) -> Result<Clip>;
+    fn dpir(self, weights: &NetworkWeights, settings: &DpirSettings) -> Result<Clip>;
 
     /// Doubles the width and height with ArtCNN, which was trained on drawn animation. Only for grey
     /// clips: take the brightness with `plane(0)`, and enlarge U and V with `resize`.
@@ -54,11 +54,11 @@ pub trait NetworksExt: Sealed + Sized {
     /// # Errors
     /// If the weights are not those of such a network, if the clip is not grey in floats, or if its
     /// frames are too large. When rendering, if a frame is interlaced or in linear light.
-    fn artcnn(self, weights: &Weights) -> Result<Clip>;
+    fn artcnn(self, weights: &NetworkWeights) -> Result<Clip>;
 }
 
 impl NetworksExt for Clip {
-    fn ffdnet(self, weights: &Weights, strength: f32) -> Result<Clip> {
+    fn ffdnet(self, weights: &NetworkWeights, strength: f32) -> Result<Clip> {
         let task = Task {
             name: "ffdnet",
             weights,
@@ -69,21 +69,21 @@ impl NetworksExt for Clip {
         filter::filtered(self, &task)
     }
 
-    fn dpir(self, weights: &Weights, settings: &DpirSettings) -> Result<Clip> {
+    fn dpir(self, weights: &NetworkWeights, settings: &DpirSettings) -> Result<Clip> {
         let task = Task {
             name: "dpir",
             weights,
             network: dpir::network,
             strength: settings.strength,
             steps: match settings.removes {
-                Removes::Noise => NOISE_STEPS,
-                Removes::Blocks => BLOCK_STEPS,
+                DpirTask::Noise => NOISE_STEPS,
+                DpirTask::Blocks => BLOCK_STEPS,
             },
         };
         filter::filtered(self, &task)
     }
 
-    fn artcnn(self, weights: &Weights) -> Result<Clip> {
+    fn artcnn(self, weights: &NetworkWeights) -> Result<Clip> {
         let task = Task {
             name: "artcnn",
             weights,

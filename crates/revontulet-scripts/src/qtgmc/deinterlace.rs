@@ -4,26 +4,26 @@ use revontulet_api::Clip;
 use revontulet_api::FieldOrder;
 use revontulet_api::Result;
 use revontulet_doubling::DoublingExt;
-use revontulet_doubling::Rows;
+use revontulet_doubling::FilledRows;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::Read;
 use revontulet_motion::DegrainSettings;
-use revontulet_motion::MaskKind;
-use revontulet_motion::MaskSettings;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
+use revontulet_motion::MotionMaskKind;
+use revontulet_motion::MotionMaskSettings;
 
 use super::noise;
 use super::own_rows;
 use super::search;
 use super::settings;
-use super::settings::Lossless;
+use super::settings::QtgmcLossless;
 use super::settings::QtgmcNoise;
 use super::settings::QtgmcSettings;
-use super::settings::SharpenLimit;
-use super::settings::SourceMatch;
+use super::settings::QtgmcSharpenLimit;
+use super::settings::QtgmcSourceMatch;
 use super::sharpen;
 use super::shimmer;
 use crate::missing_frames;
@@ -132,8 +132,8 @@ pub(crate) fn qtgmc(clip: Clip, work: Work, settings: &QtgmcSettings) -> Result<
 
 fn processed(source: Clip, work: Work, settings: &QtgmcSettings) -> Result<Clip> {
     let limit_frames = match settings.limit() {
-        SharpenLimit::OverTime => settings.limit_radius,
-        SharpenLimit::Off | SharpenLimit::Around => 0,
+        QtgmcSharpenLimit::OverTime => settings.limit_radius,
+        QtgmcSharpenLimit::Off | QtgmcSharpenLimit::Around => 0,
     };
     let noise_frames = settings.noise.as_ref().map_or(0, QtgmcNoise::motion_frames);
     let masks = matches!(work, Work::Repair(_)) && settings.repair_difference > 0.0;
@@ -204,7 +204,7 @@ fn processed(source: Clip, work: Work, settings: &QtgmcSettings) -> Result<Clip>
 /// Fills in the missing rows of each field. The own rows stay as they are.
 fn bob(clip: Clip, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {
     let mut interpolation = settings.interpolation.clone();
-    interpolation.rows = Rows::of_both_fields(order);
+    interpolation.rows = FilledRows::of_both_fields(order);
     clip.nnedi3(&interpolation)
 }
 
@@ -212,16 +212,16 @@ fn bob(clip: Clip, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> 
 /// if the next one is of another scene or not there. The original leaves those as they are.
 /// Elsewhere they are good as they are.
 fn repaired(frames: Clip, bobbed: Clip, motion: &Motion, settings: &QtgmcSettings) -> Result<Clip> {
-    let mut mask = MaskSettings::default();
-    mask.kind = MaskKind::Difference(settings.repair_difference);
+    let mut mask = MotionMaskSettings::default();
+    mask.kind = MotionMaskKind::Difference(settings.repair_difference);
     mask.offset = 1;
     let to_next = frames.clone().motion_mask(motion, &mask)?;
     mask.offset = -1;
     // All of a frame that is a scene of its own is filled in.
     mask.other_scene = 1.0;
     let to_last = frames.clone().motion_mask(motion, &mask)?;
-    let mut end = MaskSettings::default();
-    end.kind = MaskKind::OtherScene;
+    let mut end = MotionMaskSettings::default();
+    end.kind = MotionMaskKind::OtherScene;
     end.offset = 1;
     let end = frames.clone().motion_mask(motion, &end)?;
     let choice = Formula::clip(2)
@@ -235,11 +235,11 @@ impl Deinterlacer<'_> {
     fn run(&self, source: &Clip, bobbed: Clip) -> Result<Clip> {
         let settings = self.settings;
         let mut made = self.binomial_mean(bobbed.clone(), settings.smooth_frames)?;
-        if settings.source_match != SourceMatch::Off {
+        if settings.source_match != QtgmcSourceMatch::Off {
             made = self.matched(source, made)?;
         }
         if let Some(order) = self.order
-            && settings.lossless == Lossless::BeforeSharpening
+            && settings.lossless == QtgmcLossless::BeforeSharpening
             && settings.smooth_frames > 0
         {
             made = lossless(made, &bobbed, order)?;
@@ -253,7 +253,7 @@ impl Deinterlacer<'_> {
         {
             let mut mean = DegrainSettings::default();
             mean.frames = settings.final_frames;
-            mean.strength = [settings.final_strength; 3];
+            mean.most_difference = [settings.final_difference; 3];
             made = made.degrain(motion, &mean)?;
         }
         made = shimmer::only_thin(made, &bobbed)?;
@@ -265,7 +265,7 @@ impl Deinterlacer<'_> {
             settings.smooth_frames > 0 || settings.final_frames > 0 || settings.thinning > 0.0;
         let order = self
             .order
-            .filter(|_| settings.lossless == Lossless::AtTheEnd);
+            .filter(|_| settings.lossless == QtgmcLossless::AtTheEnd);
         if let Some(order) = order
             && is_changed
         {
@@ -289,7 +289,7 @@ impl Deinterlacer<'_> {
         };
         let mut mean = DegrainSettings::default();
         mean.frames = frames;
-        mean.strength = [self.settings.smooth_strength; 3];
+        mean.most_difference = [self.settings.smooth_difference; 3];
         mean.shares = shares(frames);
         clip.degrain(motion, &mean)
     }
@@ -317,7 +317,7 @@ impl Deinterlacer<'_> {
         let adjusted = corrected(source.clone(), fields, frames)?;
         let bobbed = self.bobbed(adjusted)?;
         let matched = self.binomial_mean(bobbed, frames)?;
-        if self.settings.source_match == SourceMatch::Once {
+        if self.settings.source_match == QtgmcSourceMatch::Once {
             return Ok(matched);
         }
         let soft = Read::clip(0).weighted([[1.0, 2.0, 1.0], [2.0, 4.0, 2.0], [1.0, 2.0, 1.0]]);
@@ -330,7 +330,7 @@ impl Deinterlacer<'_> {
         let missing = source.clone().calculate([fields], &missing)?;
         let missing = self.bobbed(missing)?;
         let mut found = self.binomial_mean(missing.clone(), REFINED_FRAMES)?;
-        if self.settings.source_match == SourceMatch::ThreeTimes {
+        if self.settings.source_match == QtgmcSourceMatch::ThreeTimes {
             let adjusted = corrected(missing, found, REFINED_FRAMES)?;
             found = self.binomial_mean(adjusted, REFINED_FRAMES)?;
         }
@@ -386,7 +386,7 @@ mod tests {
     fn the_first_mean_is_binomial() -> Result<()> {
         // 1 is 64 of the strength, as that counts 64 samples.
         let clip = painted::rows(5, |n, _| if n == 2 { 104.0 } else { 102.0 });
-        let mut search = revontulet_motion::SearchSettings::default();
+        let mut search = revontulet_motion::MotionSearchSettings::default();
         search.frames = 2;
         let settings = QtgmcSettings::default();
         let deinterlacer = Deinterlacer {

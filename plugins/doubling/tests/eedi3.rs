@@ -11,13 +11,13 @@ use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
-use revontulet_doubling::DirectionCheck;
 use revontulet_doubling::DoublingExt;
+use revontulet_doubling::Eedi3DirectionCheck;
 use revontulet_doubling::Eedi3Settings;
-use revontulet_doubling::Field;
-use revontulet_doubling::Rows;
+use revontulet_doubling::Eedi3Strictness;
+use revontulet_doubling::FilledRows;
+use revontulet_doubling::KeptField;
 use revontulet_doubling::SangnomSettings;
-use revontulet_doubling::Strictness;
 use revontulet_testkit::Position;
 
 const WIDTH: usize = 400;
@@ -68,9 +68,9 @@ fn numbers<T: Sample + Into<f32>>(frame: &Frame) -> Vec<Vec<f32>> {
         .collect()
 }
 
-fn replaced(kept: Field) -> Eedi3Settings {
+fn replaced(kept: KeptField) -> Eedi3Settings {
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::replaced(kept, [true; 3]);
+    settings.rows = FilledRows::replaced(kept, [true; 3]);
     settings
 }
 
@@ -97,56 +97,56 @@ fn check(settings: &Eedi3Settings, made_first: usize, expected: &[u8], allowed: 
 
 #[test]
 fn default_settings_equal_the_original() {
-    let settings = replaced(Field::Top);
+    let settings = replaced(KeptField::Top);
     check(&settings, 1, include_bytes!("data/eedi3_default.u8"), 2);
 }
 
 #[test]
 fn directions_without_a_check_equal_the_original() {
-    let mut settings = replaced(Field::Bottom);
+    let mut settings = replaced(KeptField::Bottom);
     settings.check = None;
     check(&settings, 0, include_bytes!("data/eedi3_unchecked.u8"), 1);
 }
 
 #[test]
 fn other_settings_equal_the_original() {
-    let mut settings = replaced(Field::Top);
+    let mut settings = replaced(KeptField::Top);
     settings.connects = 0.4;
     settings.steepens = 0.1;
     settings.straightens = 5.0;
     settings.radius = 3;
-    settings.distance = 12;
-    let mut strict = DirectionCheck::default();
-    strict.strictness = Strictness::Most;
+    settings.most_reach = 12;
+    let mut strict = Eedi3DirectionCheck::default();
+    strict.strictness = Eedi3Strictness::Most;
     strict.difference = 20.0;
     strict.change = 30.0;
     strict.reach = 8.0;
     settings.check = Some(strict);
     check(&settings, 1, include_bytes!("data/eedi3_changed.u8"), 1);
 
-    let mut settings = replaced(Field::Bottom);
+    let mut settings = replaced(KeptField::Bottom);
     settings.connects = 0.6;
     settings.steepens = 0.05;
     settings.straightens = 50.0;
     settings.radius = 0;
-    settings.distance = 33;
-    let mut loose = DirectionCheck::default();
-    loose.strictness = Strictness::Least;
+    settings.most_reach = 33;
+    let mut loose = Eedi3DirectionCheck::default();
+    loose.strictness = Eedi3Strictness::Least;
     settings.check = Some(loose);
     check(&settings, 0, include_bytes!("data/eedi3_least.u8"), 18);
 }
 
 #[test]
 fn a_guide_counts_as_in_the_original() {
-    let mut settings = replaced(Field::Top);
-    settings.guide = Some(picture(stripes));
+    let mut settings = replaced(KeptField::Top);
+    settings.fallback = Some(picture(stripes));
     check(&settings, 1, include_bytes!("data/eedi3_guide.u8"), 18);
 }
 
 #[test]
 fn twice_the_height_equals_the_original() {
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::Doubled(Field::Bottom);
+    settings.rows = FilledRows::Doubled(KeptField::Bottom);
     check(&settings, 0, include_bytes!("data/eedi3_doubled.u8"), 5);
 }
 
@@ -157,7 +157,9 @@ fn more_bits_equal_the_original_in_16_bits() {
     let expected = include_bytes!("data/eedi3_deep.u8");
     for sample in [SampleFormat::U10, SampleFormat::U16, SampleFormat::F32] {
         let clip = picture_in(sample, lines);
-        let made = clip.eedi3(&replaced(Field::Top)).expect("valid settings");
+        let made = clip
+            .eedi3(&replaced(KeptField::Top))
+            .expect("valid settings");
         let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
         let rows = match sample {
             SampleFormat::F32 => numbers::<f32>(&frame),
@@ -188,9 +190,9 @@ fn each_frame_and_plane_has_its_own_guide() {
     let paint = |at: Position| (at.frame * 50 + at.plane * 15 + at.y % 9) as f32;
     let guide = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::of_both_fields(FieldOrder::Unspecified);
-    settings.guide = Some(guide);
-    let mut strict = DirectionCheck::default();
+    settings.rows = FilledRows::of_both_fields(FieldOrder::Unspecified);
+    settings.fallback = Some(guide);
+    let mut strict = Eedi3DirectionCheck::default();
     (strict.difference, strict.change, strict.reach) = (1e-6, 1e-6, 1e30);
     settings.check = Some(strict);
     let made = clip.eedi3(&settings).expect("valid settings");
@@ -216,14 +218,14 @@ fn interlaced_guides_are_refused_where_the_result_is_not() {
     properties.field_order = FieldOrder::TopFirst;
     let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, (64, 32), properties);
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::of_first_fields(FieldOrder::Unspecified);
-    settings.guide = Some(clip.clone());
+    settings.rows = FilledRows::of_first_fields(FieldOrder::Unspecified);
+    settings.fallback = Some(clip.clone());
     let made = clip.clone().eedi3(&settings).expect("valid settings");
     let error = revontulet_testkit::render_frame(&made, 0).expect_err("the guide is interlaced");
-    assert!(error.to_string().contains("guide"), "{error}");
-    revontulet_testkit::check_gpu_refuses(&made, 0, "guide");
+    assert!(error.to_string().contains("fallback"), "{error}");
+    revontulet_testkit::check_gpu_refuses(&made, 0, "fallback");
     // Here the caller says which rows are kept, whatever the frames state.
-    settings.rows = replaced(Field::Top).rows;
+    settings.rows = replaced(KeptField::Top).rows;
     let made = clip.eedi3(&settings).expect("valid settings");
     revontulet_testkit::check_gpu(&made, 0.0);
 }
@@ -234,10 +236,10 @@ fn progressive_frames_pass_with_a_guide() {
     properties.field_order = FieldOrder::Progressive;
     let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, (64, 32), properties);
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::of_first_fields(FieldOrder::Unspecified);
-    settings.guide = Some(
+    settings.rows = FilledRows::of_first_fields(FieldOrder::Unspecified);
+    settings.fallback = Some(
         clip.clone()
-            .eedi3(&replaced(Field::Top))
+            .eedi3(&replaced(KeptField::Top))
             .expect("valid settings"),
     );
     let made = clip.clone().eedi3(&settings).expect("valid settings");
@@ -258,8 +260,8 @@ fn extreme_limits_are_the_same_on_the_gpu() {
         let size = (150, 36);
         let clip = common::clip(sample, PlaneLayout::Grey, size, FrameProperties::default());
         for limit in [f32::MAX, 2.0, 1e-45] {
-            let mut settings = replaced(Field::Top);
-            let mut check = DirectionCheck::default();
+            let mut settings = replaced(KeptField::Top);
+            let mut check = Eedi3DirectionCheck::default();
             (check.difference, check.change, check.reach) = (limit, limit, limit);
             settings.check = Some(check);
             let made = clip.clone().eedi3(&settings).expect("valid settings");
@@ -279,12 +281,12 @@ fn a_sample_that_is_no_number_is_the_same_on_the_gpu() {
         _ => common::edge(at) / 255.0,
     };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-    let mut settings = replaced(Field::Top);
+    let mut settings = replaced(KeptField::Top);
     settings.check = None;
     let made = clip.clone().eedi3(&settings).expect("valid settings");
     revontulet_testkit::check_gpu(&made, 1e-5);
     let mut settings = SangnomSettings::default();
-    settings.rows = replaced(Field::Top).rows;
+    settings.rows = replaced(KeptField::Top).rows;
     let made = clip.sangnom(&settings).expect("valid settings");
     revontulet_testkit::check_gpu(&made, 1e-5);
 }
@@ -295,10 +297,10 @@ fn all_formats_are_the_same_on_the_gpu() {
     // At the same time, as each waits for its shaders.
     std::thread::scope(|scope| {
         for (sample, layout, kept) in [
-            (SampleFormat::U8, PlaneLayout::Yuv420, Field::Top),
-            (SampleFormat::U10, PlaneLayout::Yuv422, Field::Bottom),
-            (SampleFormat::U16, PlaneLayout::Rgb, Field::Top),
-            (SampleFormat::F32, PlaneLayout::Yuv444, Field::Bottom),
+            (SampleFormat::U8, PlaneLayout::Yuv420, KeptField::Top),
+            (SampleFormat::U10, PlaneLayout::Yuv422, KeptField::Bottom),
+            (SampleFormat::U16, PlaneLayout::Rgb, KeptField::Top),
+            (SampleFormat::F32, PlaneLayout::Yuv444, KeptField::Bottom),
         ] {
             scope.spawn(move || {
                 let size = (150, 36);
@@ -313,8 +315,8 @@ fn all_formats_are_the_same_on_the_gpu() {
                 // Another picture in each plane, and one plane that stays.
                 let mut simple = SangnomSettings::default();
                 simple.rows = settings.rows.clone();
-                settings.guide = Some(clip.clone().sangnom(&simple).expect("valid settings"));
-                settings.rows = Rows::replaced(kept, [true, false, true]);
+                settings.fallback = Some(clip.clone().sangnom(&simple).expect("valid settings"));
+                settings.rows = FilledRows::replaced(kept, [true, false, true]);
                 check(&settings);
             });
         }
@@ -336,10 +338,10 @@ fn twice_the_width_is_twice_the_height_turned() {
             lines(at)
         })
     };
-    for field in [Field::Top, Field::Bottom] {
+    for field in [KeptField::Top, KeptField::Bottom] {
         let made = [
-            (false, Rows::Doubled(field)),
-            (true, Rows::DoubledWidth(field)),
+            (false, FilledRows::Doubled(field)),
+            (true, FilledRows::DoubledWidth(field)),
         ];
         let [upright, turned] = made.map(|(is_turned, rows)| {
             let mut settings = Eedi3Settings::default();
@@ -347,7 +349,7 @@ fn twice_the_width_is_twice_the_height_turned() {
             // Another picture of the size of the result.
             let mut simple = settings.clone();
             simple.check = None;
-            settings.guide = Some(clip(is_turned).eedi3(&simple).expect("valid settings"));
+            settings.fallback = Some(clip(is_turned).eedi3(&simple).expect("valid settings"));
             let made = clip(is_turned).eedi3(&settings).expect("valid settings");
             revontulet_testkit::check_gpu(&made, 0.0);
             let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
@@ -369,13 +371,13 @@ fn fields_become_frames_with_a_guide_of_twice_the_length() {
     let size = (64, 32);
     let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, size, properties);
     let mut settings = Eedi3Settings::default();
-    settings.rows = Rows::of_both_fields(FieldOrder::Unspecified);
+    settings.rows = FilledRows::of_both_fields(FieldOrder::Unspecified);
     let guide = clip.clone().eedi3(&settings).expect("valid settings");
     assert_eq!(guide.info().frame_count, 4);
-    settings.guide = Some(clip.clone());
+    settings.fallback = Some(clip.clone());
     let error = clip.clone().eedi3(&settings).expect_err("it is too short");
-    assert!(error.to_string().contains("guide"), "{error}");
-    settings.guide = Some(guide);
+    assert!(error.to_string().contains("fallback"), "{error}");
+    settings.fallback = Some(guide);
     let made = clip.eedi3(&settings).expect("valid settings");
     revontulet_testkit::check_gpu(&made, 0.0);
 }
@@ -385,7 +387,9 @@ fn tiny_pictures_work() {
     for size in [(1, 2), (2, 4), (3, 6), (46, 2)] {
         let properties = FrameProperties::default();
         let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, size, properties);
-        let made = clip.eedi3(&replaced(Field::Top)).expect("valid settings");
+        let made = clip
+            .eedi3(&replaced(KeptField::Top))
+            .expect("valid settings");
         revontulet_testkit::check_gpu(&made, 0.0);
     }
 }
@@ -398,8 +402,8 @@ fn impossible_settings_are_refused() {
         |settings| settings.steepens = f32::NAN,
         |settings| settings.straightens = 10_001.0,
         |settings| settings.radius = 4,
-        |settings| settings.distance = 0,
-        |settings| settings.distance = 41,
+        |settings| settings.most_reach = 0,
+        |settings| settings.most_reach = 41,
         |settings| settings.check.as_mut().expect("it is on").change = 0.0,
     ];
     for (number, change) in wrong.into_iter().enumerate() {
@@ -423,9 +427,9 @@ fn extreme_settings_and_samples_are_the_same_on_the_gpu() {
     };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     for [connects, steepens] in [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]] {
-        let mut settings = replaced(Field::Top);
+        let mut settings = replaced(KeptField::Top);
         (settings.connects, settings.steepens) = (connects, steepens);
-        (settings.radius, settings.distance) = (3, 40);
+        (settings.radius, settings.most_reach) = (3, 40);
         settings.straightens = 10_000.0;
         settings.check = None;
         let made = clip.clone().eedi3(&settings).expect("valid settings");

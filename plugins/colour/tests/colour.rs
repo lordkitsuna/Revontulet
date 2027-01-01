@@ -178,7 +178,7 @@ fn tone_map_reads_pq() {
     properties.hdr.content_light = Some(ContentLight::new(1000, 400));
     let clip = painted(RGB_FLOATS, (4, 1), properties, move |at| samples[at.x]);
     let mapped = clip
-        .tone_map(&ToneCurve::reinhard(1000.0 / 203.0, 0.5), 1.0)
+        .tone_map(ToneCurve::reinhard(1000.0 / 203.0, 0.5), 1.0)
         .expect("valid");
     revontulet_testkit::check_gpu(&mapped, 1e-3);
     let frame = rendered(&mapped);
@@ -211,7 +211,7 @@ fn tone_curves_are_those_of_the_originals() {
         ),
         (ToneCurve::reinhard(8.0, 0.5), 1.0, REINHARD),
     ] {
-        let mapped = clip.clone().tone_map(&curve, exposure).expect("valid");
+        let mapped = clip.clone().tone_map(curve, exposure).expect("valid");
         revontulet_testkit::check_gpu(&mapped, 1e-6);
         let frame = rendered(&mapped);
         for plane in 0..3 {
@@ -500,10 +500,10 @@ fn settings_out_of_range_are_refused() {
         ("contrast", ToneCurve::reinhard(2.0, 0.0), 1.0),
         ("exposure", ToneCurve::hable(2.0), 0.0),
     ] {
-        assert_eq!(wrong_argument(rgb().tone_map(&curve, exposure)), wrong);
+        assert_eq!(wrong_argument(rgb().tone_map(curve, exposure)), wrong);
     }
     assert_eq!(
-        wrong_argument(yuv().tone_map(&ToneCurve::hable(2.0), 1.0)),
+        wrong_argument(yuv().tone_map(ToneCurve::hable(2.0), 1.0)),
         "clip"
     );
     for (wrong, change) in [
@@ -546,7 +546,7 @@ fn frames_that_do_not_fit_are_refused() {
     let mut curved = FrameProperties::default();
     curved.colour.transfer = TransferFunction::Hlg;
     let clip = painted(RGB_FLOATS, (4, 4), curved, |_| 0.5);
-    let error = failure(clip.tone_map(&ToneCurve::hable(2.0), 1.0));
+    let error = failure(clip.tone_map(ToneCurve::hable(2.0), 1.0));
     assert!(error.contains("not Linear or Pq"), "{error}");
 
     let mut interlaced = stated(ColourRange::Full);

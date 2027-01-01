@@ -19,8 +19,8 @@ use revontulet_api::Result;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 
-use crate::Field;
-use crate::Rows;
+use crate::FilledRows;
+use crate::KeptField;
 use crate::kept::Content;
 use crate::kept::Kept;
 use crate::plan::Plan;
@@ -47,7 +47,7 @@ pub(crate) trait Method: Send + Sync + 'static {
 /// A plane on the GPU, to read with [`kept::text`](crate::kept::text).
 pub(crate) struct Input {
     pub picture: GpuPicture,
-    pub field: Field,
+    pub field: KeptField,
     /// The same plane of a finished clip that shows what to make, if there is one.
     pub guide: Option<GpuPicture>,
     /// Samples in a row, and how many rows are there.
@@ -65,7 +65,7 @@ struct Filled<M> {
 pub(crate) fn filled<M: Method>(
     clip: Clip,
     guide: Option<Clip>,
-    rows: &Rows,
+    rows: &FilledRows,
     method: impl FnOnce(&ClipInfo) -> M,
 ) -> Result<Clip> {
     let plan = Plan::try_new(M::NAME, clip.info(), rows)?;
@@ -74,7 +74,7 @@ pub(crate) fn filled<M: Method>(
         if (found.shape(), found.frame_count) != (needed.shape(), needed.frame_count) {
             return Err(Error::invalid_argument(
                 M::NAME,
-                "guide",
+                "fallback",
                 format!(
                     "it has {} frames of {:?}, but the result has {} of {:?}",
                     found.frame_count,
@@ -101,7 +101,7 @@ impl<M: Method> Filled<M> {
         &self,
         input: &Frame,
         guide: Option<&Frame>,
-        field: Field,
+        field: KeptField,
         output: &mut FrameMut,
         fill: impl Fn(&M, usize, &Kept<'_, T>) -> Vec<T>,
     ) -> Result<()> {
@@ -141,7 +141,7 @@ fn fill_columns<T: Sample>(
     input: &Frame,
     guide: Option<&Frame>,
     plane: usize,
-    field: Field,
+    field: KeptField,
     output: &mut FrameMut,
     fill: impl Fn(&Kept<'_, T>) -> Vec<T>,
 ) -> Result<()> {
@@ -164,8 +164,8 @@ fn fill_columns<T: Sample>(
         guide: turned_guide.chunks_exact(height).collect(),
     });
     let (even, odd) = match field {
-        Field::Top => (&turned, &made),
-        Field::Bottom => (&made, &turned),
+        KeptField::Top => (&turned, &made),
+        KeptField::Bottom => (&made, &turned),
     };
     for (y, to) in output.rows_mut::<T>(plane)?.enumerate() {
         for (x, pair) in to.as_chunks_mut::<2>().0.iter_mut().enumerate() {

@@ -11,13 +11,13 @@ use crate::times;
 #[non_exhaustive]
 pub struct InterpolateSettings {
     /// The new frame rate. Twice that of the clip by default.
-    pub rate: NewRate,
+    pub rate: InterpolateRate,
 }
 
 /// A new frame rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum NewRate {
+pub enum InterpolateRate {
     /// So many times as many frames, up to 100. With less than 1 there are fewer, some of them
     /// still between two.
     Times(Rational),
@@ -44,7 +44,7 @@ pub enum RebuildReason {
 #[non_exhaustive]
 pub struct RebuildSettings {
     /// Their numbers, counted from 0, in any order. None by default.
-    pub frames: Vec<usize>,
+    pub numbers: Vec<usize>,
     /// What is wrong with them. `Damaged` by default.
     pub reason: RebuildReason,
 }
@@ -52,7 +52,7 @@ pub struct RebuildSettings {
 impl Default for InterpolateSettings {
     fn default() -> Self {
         Self {
-            rate: NewRate::Times(Rational::new(2, 1)),
+            rate: InterpolateRate::Times(Rational::new(2, 1)),
         }
     }
 }
@@ -68,8 +68,8 @@ impl InterpolateSettings {
             ))
         };
         let found = match self.rate {
-            NewRate::Times(times) => times.reduced(),
-            NewRate::Exactly(wanted) => {
+            InterpolateRate::Times(times) => times.reduced(),
+            InterpolateRate::Exactly(wanted) => {
                 let Some(rate) = rate else {
                     let reason = "it has no constant frame rate, so say how many times as many \
                                   frames to make";

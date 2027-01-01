@@ -30,7 +30,7 @@ pub trait FieldsExt: Sealed + Sized {
     /// fields before and after. The best of the simple deinterlacers.
     ///
     /// # Errors
-    /// If `order` is `Progressive`, or `guide` has another format, size or length
+    /// If `order` is `Progressive`, or `fallback` has another format, size or length
     /// than the result. When rendering, if the field order is neither stated nor
     /// given.
     fn bwdif(self, settings: &DeinterlaceSettings) -> Result<Clip>;
@@ -43,7 +43,7 @@ pub trait FieldsExt: Sealed + Sized {
 
     /// Looks at many fields around each moment, and weaves the fields together wherever the
     /// picture stands still over most of them. That keeps every detail there. What moves is
-    /// filled in from the rows above and below, or from a `guide`.
+    /// filled in from the rows above and below, or from a `fallback`.
     ///
     /// # Errors
     /// For settings out of range, and as for [`bwdif`](Self::bwdif).

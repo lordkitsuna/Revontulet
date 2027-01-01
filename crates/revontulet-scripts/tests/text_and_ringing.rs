@@ -172,7 +172,8 @@ fn the_defaults_are_those_of_the_original() {
     let (thmi, thma, thlimi, thlima, brz) = (0.315, 0.5, 0.195, 0.392, 0.35);
     let settings = RingingMaskSettings::default();
     let strong = [thmi, thmi + thlima - thlimi].map(|part: f32| part * 255.0);
-    for (found, expected) in settings.strong_edges.iter().zip(strong) {
+    let found = [settings.strong_edges.start, settings.strong_edges.end];
+    for (found, expected) in found.into_iter().zip(strong) {
         assert!((found - expected).abs() < 0.01, "{found}, {expected}");
     }
     let kept = (thlimi + brz * (thma - thmi)) * 255.0;
@@ -199,11 +200,11 @@ fn what_cannot_be_done_is_refused() {
         (|settings| settings.radius = 0, "invalid radius"),
         (|settings| settings.radius = 17, "invalid radius"),
         (
-            |settings| settings.strong_edges = [-1.0, 9.0],
+            |settings| settings.strong_edges = -1.0..9.0,
             "invalid strong_edges",
         ),
         (
-            |settings| settings.strong_edges = [9.0, 9.0],
+            |settings| settings.strong_edges = 9.0..9.0,
             "invalid strong_edges",
         ),
         (

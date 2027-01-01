@@ -98,7 +98,7 @@ impl Filter for Measure {
         let map = differences::mixed_map(
             pictures.each_ref(),
             halves.as_ref().map(|halves| halves.each_ref()),
-            self.settings.brightness,
+            self.settings.white_brightness,
         );
         let is_usable = pictures.iter().all(Picture::is_usable);
         let mut output = context.new_frame();

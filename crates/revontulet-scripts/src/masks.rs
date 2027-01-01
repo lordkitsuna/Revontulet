@@ -18,7 +18,7 @@ pub(crate) use descale::descale_mask;
 pub use detail::DetailEdges;
 pub use detail::DetailMaskSettings;
 pub(crate) use detail::detail_mask;
-pub(crate) use detail::multi_detail_mask;
+pub(crate) use detail::line_mask;
 pub use ringing::RingingMaskSettings;
 pub(crate) use ringing::ringing_mask;
 pub(crate) use steps::followed;

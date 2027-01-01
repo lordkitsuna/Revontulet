@@ -3,18 +3,18 @@
 use revontulet_api::Clip;
 use revontulet_api::Result;
 
-use crate::BlurSettings;
 use crate::Camera;
 use crate::CameraCompensateSettings;
 use crate::CameraSettings;
 use crate::CompensateSettings;
 use crate::DegrainSettings;
 use crate::InterpolateSettings;
-use crate::MaskSettings;
 use crate::Motion;
+use crate::MotionBlurSettings;
+use crate::MotionMaskSettings;
+use crate::MotionRefineSettings;
+use crate::MotionSearchSettings;
 use crate::RebuildSettings;
-use crate::RefineSettings;
-use crate::SearchSettings;
 use crate::SteadySettings;
 use crate::camera;
 use crate::moved;
@@ -35,7 +35,7 @@ pub trait MotionExt: Sealed + Sized {
     /// # Errors
     /// If a setting is out of range, or the clip is RGB. When rendering, if frames are
     /// interlaced.
-    fn find_motion(self, settings: &SearchSettings) -> Result<Motion>;
+    fn find_motion(self, settings: &MotionSearchSettings) -> Result<Motion>;
 
     /// Looks again for motion that is known already, with other blocks or in another clip. Each
     /// block tries the known vectors around it, not moving at all, and then what lies near the
@@ -45,7 +45,7 @@ pub trait MotionExt: Sealed + Sized {
     /// # Errors
     /// If a setting is out of range, the clip is RGB, or `motion` is of a clip with another size
     /// or length. When rendering, if frames are interlaced.
-    fn refine_motion(self, motion: &Motion, settings: &RefineSettings) -> Result<Motion>;
+    fn refine_motion(self, motion: &Motion, settings: &MotionRefineSettings) -> Result<Motion>;
 
     /// Removes noise: each block becomes a mean of itself and of where it was in the frames
     /// around. The more a block differs there, the less it counts. Frames that are
@@ -67,7 +67,7 @@ pub trait MotionExt: Sealed + Sized {
     /// # Errors
     /// The same as for [`degrain`](Self::degrain), and if `around` differs from the clip in format,
     /// size or length.
-    fn degrain_with(
+    fn degrain_from(
         self,
         around: Clip,
         motion: &Motion,
@@ -89,7 +89,7 @@ pub trait MotionExt: Sealed + Sized {
     ///
     /// # Errors
     /// If the rate is out of range, or the clip has no constant frame rate, which
-    /// [`NewRate::Exactly`](crate::NewRate::Exactly) needs. If the clip is RGB, or `motion` is
+    /// [`InterpolateRate::Exactly`](crate::InterpolateRate::Exactly) needs. If the clip is RGB, or `motion` is
     /// of a clip with another size or length. When rendering, if frames are interlaced.
     fn interpolate(self, motion: &Motion, settings: &InterpolateSettings) -> Result<Clip>;
 
@@ -116,7 +116,7 @@ pub trait MotionExt: Sealed + Sized {
     /// # Errors
     /// If a setting is out of range, the clip is RGB, or `motion` is of a clip with another size
     /// or length. When rendering, if the frame is interlaced, unless `shutter` is 0.
-    fn motion_blur(self, motion: &Motion, settings: &BlurSettings) -> Result<Clip>;
+    fn motion_blur(self, motion: &Motion, settings: &MotionBlurSettings) -> Result<Clip>;
 
     /// Shows the motion as a grey picture with the sample format of this clip, of which
     /// nothing else is used.
@@ -124,7 +124,7 @@ pub trait MotionExt: Sealed + Sized {
     /// # Errors
     /// If a setting is out of range, or `motion` is of a clip with another size or length or
     /// does not know the frame.
-    fn motion_mask(self, motion: &Motion, settings: &MaskSettings) -> Result<Clip>;
+    fn motion_mask(self, motion: &Motion, settings: &MotionMaskSettings) -> Result<Clip>;
 
     /// Finds the movement of the camera: the one that most blocks of `motion` follow, made exact
     /// with the brightness of this clip. Things that move otherwise are left out,
@@ -161,15 +161,15 @@ pub trait MotionExt: Sealed + Sized {
     /// # Errors
     /// If a setting is out of range, or `camera` is of a clip with another size or length. When
     /// rendering, if frames are interlaced.
-    fn steady(self, camera: &Camera, settings: &SteadySettings) -> Result<Clip>;
+    fn steady_camera(self, camera: &Camera, settings: &SteadySettings) -> Result<Clip>;
 }
 
 impl MotionExt for Clip {
-    fn find_motion(self, settings: &SearchSettings) -> Result<Motion> {
+    fn find_motion(self, settings: &MotionSearchSettings) -> Result<Motion> {
         search::find_motion(self, settings)
     }
 
-    fn refine_motion(self, motion: &Motion, settings: &RefineSettings) -> Result<Motion> {
+    fn refine_motion(self, motion: &Motion, settings: &MotionRefineSettings) -> Result<Motion> {
         search::refine_motion(self, motion, settings)
     }
 
@@ -177,13 +177,13 @@ impl MotionExt for Clip {
         moved::degrain("degrain", self.clone(), self, motion, settings)
     }
 
-    fn degrain_with(
+    fn degrain_from(
         self,
         around: Clip,
         motion: &Motion,
         settings: &DegrainSettings,
     ) -> Result<Clip> {
-        moved::degrain("degrain_with", self, around, motion, settings)
+        moved::degrain("degrain_from", self, around, motion, settings)
     }
 
     fn compensate(self, motion: &Motion, settings: &CompensateSettings) -> Result<Clip> {
@@ -198,11 +198,11 @@ impl MotionExt for Clip {
         moved::rebuild_frames(self, motion, settings)
     }
 
-    fn motion_blur(self, motion: &Motion, settings: &BlurSettings) -> Result<Clip> {
+    fn motion_blur(self, motion: &Motion, settings: &MotionBlurSettings) -> Result<Clip> {
         moved::motion_blur(self, motion, settings)
     }
 
-    fn motion_mask(self, motion: &Motion, settings: &MaskSettings) -> Result<Clip> {
+    fn motion_mask(self, motion: &Motion, settings: &MotionMaskSettings) -> Result<Clip> {
         moved::motion_mask(self, motion, settings)
     }
 
@@ -218,7 +218,7 @@ impl MotionExt for Clip {
         camera::compensate_camera(self, camera, settings)
     }
 
-    fn steady(self, camera: &Camera, settings: &SteadySettings) -> Result<Clip> {
+    fn steady_camera(self, camera: &Camera, settings: &SteadySettings) -> Result<Clip> {
         camera::steady(self, camera, settings)
     }
 }

@@ -1,5 +1,7 @@
 //! Removing halos only next to strong edges.
 
+use std::ops::Range;
+
 use revontulet_api::Clip;
 use revontulet_api::Result;
 use revontulet_filters::Blur;
@@ -31,18 +33,18 @@ pub(crate) fn fine_dehalo(clip: Clip, settings: &FineDehaloSettings) -> Result<C
 /// White next to strong edges, but not on them.
 fn mask(brightness: Clip, settings: &FineDehaloSettings) -> Result<Clip> {
     let edges = edges(brightness)?;
-    let between = |[least, most]: [f32; 2]| {
-        let part = (Formula::clip(0) - least) / (most - least);
+    let between = |strength: &Range<f32>| {
+        let part = (Formula::clip(0) - strength.start) / (strength.end - strength.start);
         PlaneFormulas::all((part * 255.0).clamp(0.0, 255.0))
     };
     let radius = settings.radius;
     let strong = edges
         .clone()
-        .calculate([], &between(settings.strong_edges))?;
+        .calculate([], &between(&settings.strong_edges))?;
     let around = strong.clone().grow(radius, Shape::Square)?;
     let (kept, others) = if settings.keeps_between_edges {
         // Edges that are close together become one area, which stays one when it shrinks.
-        let area = edges.calculate([], &between(settings.all_edges))?;
+        let area = edges.calculate([], &between(&settings.all_edges))?;
         let mut area = area;
         for shape in rounds(radius) {
             area = area.grow(1, shape)?;

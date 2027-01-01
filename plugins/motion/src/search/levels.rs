@@ -5,7 +5,7 @@ use revontulet_api::Result;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 
-use super::settings::SearchSettings;
+use super::settings::MotionSearchSettings;
 use crate::blocks;
 use crate::blocks::Blocks;
 
@@ -42,14 +42,14 @@ pub(super) struct Size {
 
 impl Plan {
     /// Only the full size.
-    pub(super) fn full_size(settings: &SearchSettings, width: usize, height: usize) -> Self {
+    pub(super) fn full_size(settings: &MotionSearchSettings, width: usize, height: usize) -> Self {
         let mut plan = Self::new(settings, width, height);
         plan.levels.truncate(1);
         plan.growth = 1;
         plan
     }
 
-    pub(super) fn new(settings: &SearchSettings, width: usize, height: usize) -> Self {
+    pub(super) fn new(settings: &MotionSearchSettings, width: usize, height: usize) -> Self {
         let size = |width, height| Size {
             width,
             height,
@@ -272,10 +272,10 @@ mod tests {
 
     #[test]
     fn halving_rounds_the_mean_of_four() {
-        let settings = SearchSettings {
+        let settings = MotionSearchSettings {
             block_size: 4,
             overlap: 0,
-            ..SearchSettings::default()
+            ..MotionSearchSettings::default()
         };
         let plan = Plan::new(&settings, 16, 16);
         let first = Level::made(16, 16, |x, y| (x % 2 + 2 * (y % 2)) as i32);

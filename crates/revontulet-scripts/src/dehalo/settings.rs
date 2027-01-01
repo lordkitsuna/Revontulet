@@ -1,5 +1,7 @@
 //! The settings of the halo removers.
 
+use std::ops::Range;
+
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::Error;
@@ -35,11 +37,11 @@ pub struct FineDehaloSettings {
     pub alpha: DehaloAlphaSettings,
     /// How far from an edge its halo reaches, from 1 to 16 samples. 2 by default.
     pub radius: usize,
-    /// How strong edges with halos are, in steps of 8-bit video: weaker ones than the first
-    /// number do not count, and those from the second on count fully. 80 and 128 by default.
-    pub strong_edges: [f32; 2],
-    /// The same for edges that are kept where they are close together. 50 and 100 by default.
-    pub all_edges: [f32; 2],
+    /// How strong edges with halos are, in steps of 8-bit video: weaker ones than the start
+    /// do not count, and those from the end on count fully. `80.0..128.0` by default.
+    pub strong_edges: Range<f32>,
+    /// The same for edges that are kept where they are close together. `50.0..100.0` by default.
+    pub all_edges: Range<f32>,
     /// Whether to leave what is between edges that are close together. On by default: it is
     /// often detail.
     pub keeps_between_edges: bool,
@@ -63,8 +65,8 @@ impl Default for FineDehaloSettings {
         Self {
             alpha: DehaloAlphaSettings::default(),
             radius: 2,
-            strong_edges: [80.0, 128.0],
-            all_edges: [50.0, 100.0],
+            strong_edges: 80.0..128.0,
+            all_edges: 50.0..100.0,
             keeps_between_edges: true,
         }
     }
@@ -149,15 +151,15 @@ impl FineDehaloSettings {
         self.alpha.validate(filter)?;
         check_radius(filter, self.radius)?;
         let edges = [
-            ("strong_edges", self.strong_edges),
-            ("all_edges", self.all_edges),
+            ("strong_edges", &self.strong_edges),
+            ("all_edges", &self.all_edges),
         ];
-        for (argument, [least, most]) in edges {
-            if !(0.0 <= least && least < most && most <= 1000.0) {
+        for (argument, &Range { start, end }) in edges {
+            if !(0.0 <= start && start < end && end <= 1000.0) {
                 return Err(Error::invalid_argument(
                     filter,
                     argument,
-                    format!("{least} and {most} do not rise from 0 to at most 1000"),
+                    format!("{start} and {end} do not rise from 0 to at most 1000"),
                 ));
             }
         }

@@ -297,12 +297,12 @@ fn decimating_equals_ffmpeg() {
     let usual = DecimateSettings::default();
     let mut fine = usual.clone();
     (fine.block_width, fine.block_height) = (8, 16);
-    fine.uses_chroma = false;
+    fine.compares_chroma = false;
     let mut short = usual.clone();
     short.cycle = 3;
     let mut strict = usual.clone();
-    strict.duplicate_threshold = 0.0;
-    strict.scene_threshold = 5.0;
+    strict.duplicate_percent = 0.0;
+    strict.scene_percent = 5.0;
     for (layout, pixels) in [
         (PlaneLayout::Yuv420, "yuv420p"),
         (PlaneLayout::Yuv444, "yuv444p"),
@@ -686,7 +686,7 @@ fn wrong_settings_are_refused() {
         (|with| with.comb_threshold = f32::NAN, "comb_threshold"),
         (|with| with.comb_limit = 257, "comb_limit"),
         (|with| with.block_height = 24, "block_height"),
-        (|with| with.scene_threshold = -1.0, "scene_threshold"),
+        (|with| with.scene_percent = -1.0, "scene_percent"),
         (|with| with.fallback = Some(numbered(4, &[])), "fallback"),
     ];
     for (change, expected) in matching {
@@ -700,11 +700,8 @@ fn wrong_settings_are_refused() {
     let decimating: [Case<DecimateSettings>; 5] = [
         (|with| with.cycle = 1, "cycle"),
         (|with| with.cycle = 26, "cycle"),
-        (
-            |with| with.duplicate_threshold = 101.0,
-            "duplicate_threshold",
-        ),
-        (|with| with.scene_threshold = f64::NAN, "scene_threshold"),
+        (|with| with.duplicate_percent = 101.0, "duplicate_percent"),
+        (|with| with.scene_percent = f64::NAN, "scene_percent"),
         (|with| with.block_width = 2, "block_width"),
     ];
     for (change, expected) in decimating {

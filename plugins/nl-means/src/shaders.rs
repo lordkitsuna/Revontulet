@@ -13,7 +13,7 @@ use revontulet_api::GpuWork;
 use revontulet_api::PlaneSize;
 
 use crate::NlMeansSettings;
-use crate::Weights;
+use crate::NlMeansWeighting;
 use crate::band;
 
 /// How many shifts one picture has room for.
@@ -144,13 +144,13 @@ struct Shifts {
 
 impl Shaders {
     pub(crate) fn new(settings: &NlMeansSettings) -> Self {
-        let patch = settings.patch;
+        let patch = settings.patch_radius;
         let compare = |text: &str| {
             GpuShader::new(format!("const PATCH = {patch};\n{COMMON}{text}")).table("shifts")
         };
         let (likeness, weight) = match settings.weights {
-            Weights::Compact => ("1.0 - differences * scale()", "likeness * likeness"),
-            Weights::Gaussian => ("exp(-differences * scale())", "likeness"),
+            NlMeansWeighting::Compact => ("1.0 - differences * scale()", "likeness * likeness"),
+            NlMeansWeighting::Gaussian => ("exp(-differences * scale())", "likeness"),
         };
         let least = format!("{:e}", band::least_own_weight(settings.weights));
         let down = |start: &str| {
@@ -163,7 +163,7 @@ impl Shaders {
                 .number("count")
         };
         Self {
-            patch: usize::from(patch),
+            patch,
             across: compare(ACROSS)
                 .source("current")
                 .source("other")
@@ -174,8 +174,8 @@ impl Shaders {
                 .source("current")
                 .vector_source("sums"),
             copy: GpuShader::new(COPY).source("current"),
-            shifts_in_current: shifts(settings.search, true),
-            shifts_in_other: shifts(settings.search, false),
+            shifts_in_current: shifts(settings.search_radius, true),
+            shifts_in_other: shifts(settings.search_radius, false),
         }
     }
 
@@ -251,13 +251,13 @@ impl Shaders {
 }
 
 /// Every shift by up to `search` samples, in groups.
-fn shifts(search: u8, is_current: bool) -> Vec<Shifts> {
-    let search = i16::from(search);
+fn shifts(search: usize, is_current: bool) -> Vec<Shifts> {
+    let search = search.cast_signed();
     let mut all = Vec::new();
     for down in -search..=search {
         for across in -search..=search {
             if !(is_current && down == 0 && across == 0) {
-                all.push([f32::from(across), f32::from(down)]);
+                all.push([across as f32, down as f32]);
             }
         }
     }

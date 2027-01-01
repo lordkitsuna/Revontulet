@@ -7,7 +7,7 @@
 //!
 //! # fn finish(clip: revontulet_api::Clip) -> revontulet_api::Result<()> {
 //! let mut grain = GrainSettings::default();
-//! grain.luma_strength = 0.6;
+//! grain.strength = 0.6;
 //! grain.luma_scaling = Some(10.0);
 //! let clip = clip.deband(&DebandSettings::default())?.add_grain(&grain)?;
 //! # Ok(())

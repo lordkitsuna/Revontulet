@@ -24,12 +24,12 @@ const ELASTICITY: f32 = 2.0;
 pub struct DeringSettings {
     /// What to smooth with, of the size and format of the clip. By default a light smoothing of
     /// its own. Only the brightness counts.
-    pub smooth: Option<Clip>,
+    pub smoothed: Option<Clip>,
     /// How far from an edge its ringing reaches, from 1 to 16 samples. 1 by default.
     pub radius: usize,
     /// From here on something is an edge, from 0 to 255 in steps of 8-bit video. Less smooths
     /// more places. 60 by default.
-    pub edges: f32,
+    pub edge_strength: f32,
     /// Whether to smooth the edges themselves too. Off by default.
     pub includes_edges: bool,
     /// How much to sharpen what was smoothed, from 0 to 10. 1.4 by default.
@@ -44,9 +44,9 @@ pub struct DeringSettings {
 impl Default for DeringSettings {
     fn default() -> Self {
         Self {
-            smooth: None,
+            smoothed: None,
             radius: 1,
-            edges: 60.0,
+            edge_strength: 60.0,
             includes_edges: false,
             sharpness: 1.4,
             darker: 12.0,
@@ -60,17 +60,17 @@ const NAME: &str = "dering";
 pub(crate) fn dering(clip: Clip, settings: &DeringSettings) -> Result<Clip> {
     settings::check_layout(NAME, &clip)?;
     settings::check_radius(NAME, settings.radius)?;
-    settings::check(NAME, "edges", settings.edges, [0.0, 255.0])?;
+    settings::check(NAME, "edge_strength", settings.edge_strength, [0.0, 255.0])?;
     settings::check(NAME, "sharpness", settings.sharpness, [0.0, 10.0])?;
     settings::check(NAME, "darker", settings.darker, [0.0, 255.0])?;
     let brighter = settings.brighter.unwrap_or(settings.darker / 4.0);
     settings::check(NAME, "brighter", brighter, [0.0, 255.0])?;
 
     let brightness = clip.clone().plane(0)?;
-    let smooth = match &settings.smooth {
+    let smooth = match &settings.smoothed {
         Some(smooth) => {
             let smooth = smooth.clone().plane(0)?;
-            settings::check_same(NAME, "smooth", smooth.info(), brightness.info())?;
+            settings::check_same(NAME, "smoothed", smooth.info(), brightness.info())?;
             smooth
         }
         None => parts::least_changed(brightness.clone(), 1)?,
@@ -114,7 +114,7 @@ fn limited(changed: Clip, source: &Clip, darker: f32, brighter: f32) -> Result<C
 /// White next to edges, but not on them.
 fn mask(brightness: Clip, settings: &DeringSettings) -> Result<Clip> {
     let edges = parts::edges(brightness)?;
-    let is_edge = Formula::clip(0).is_at_least(settings.edges.max(1.0));
+    let is_edge = Formula::clip(0).is_at_least(settings.edge_strength.max(1.0));
     let edges = edges.calculate([], &PlaneFormulas::all(is_edge.choose(255.0, 0.0)))?;
     // Of the median, only what is an edge itself. It fills gaps too.
     let found = masks::followed(edges.clone().median(1)?, &edges, FOLLOWED)?;

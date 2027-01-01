@@ -1,7 +1,7 @@
 //! Making samples along directions, and checking those.
 
-use super::settings::DirectionCheck;
-use super::settings::Strictness;
+use super::settings::Eedi3DirectionCheck;
+use super::settings::Eedi3Strictness;
 use super::value::Value;
 use crate::kept::Kept;
 
@@ -35,14 +35,14 @@ pub(super) const WHOLE: f32 = (1 << PART_BITS) as f32;
 
 /// The settings in steps of the sample format.
 pub(super) struct Limits {
-    pub strictness: Strictness,
+    pub strictness: Eedi3Strictness,
     pub difference: f32,
     pub change: f32,
     pub reach: f32,
 }
 
 impl Limits {
-    pub(super) fn new(check: &DirectionCheck, most: Option<u16>) -> Self {
+    pub(super) fn new(check: &Eedi3DirectionCheck, most: Option<u16>) -> Self {
         let step = most.map_or(1.0 / 255.0, |most| (f32::from(most) + 1.0) / 256.0);
         // So that neither they nor what is divided by them gets infinite.
         let limit = |limit: f32| (limit * step).clamp(1e-20, 1e30);
@@ -56,9 +56,9 @@ impl Limits {
 
     fn of_both(&self, above: f32, below: f32) -> f32 {
         match self.strictness {
-            Strictness::Least => above.min(below),
-            Strictness::Mean => (above + below) * 0.5,
-            Strictness::Most => above.max(below),
+            Eedi3Strictness::Least => above.min(below),
+            Eedi3Strictness::Mean => (above + below) * 0.5,
+            Eedi3Strictness::Most => above.max(below),
         }
     }
 

@@ -2,7 +2,7 @@
 
 use revontulet_api::Sample;
 
-use crate::Field;
+use crate::KeptField;
 use crate::kept::Kept;
 
 /// How many samples there are on both sides of a row.
@@ -38,7 +38,7 @@ impl Wide {
     }
 
     /// The row right above a missing one. It can be beyond the edge.
-    pub(crate) fn above(&self, missing: usize, field: Field) -> isize {
+    pub(crate) fn above(&self, missing: usize, field: KeptField) -> isize {
         missing as isize - field.first_row() as isize
     }
 

@@ -25,7 +25,7 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_api::Sample;
 
-use crate::Field;
+use crate::KeptField;
 use crate::filled;
 use crate::filled::Input;
 use crate::filled::Method;
@@ -119,11 +119,11 @@ impl Eedi2 {
         let last = kept.rows.len() - 1;
         let mut samples = Vec::with_capacity(source.width * kept.rows.len());
         // The row at the edge has only one beside it.
-        if kept.field == Field::Bottom {
+        if kept.field == KeptField::Bottom {
             samples.extend_from_slice(kept.rows[0]);
         }
         samples.extend(made.numbers().iter().map(|&number| to_sample(number)));
-        if kept.field == Field::Top {
+        if kept.field == KeptField::Top {
             samples.extend_from_slice(kept.rows[last]);
         }
         samples

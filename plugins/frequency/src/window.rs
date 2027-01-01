@@ -6,7 +6,7 @@ use std::f64::consts::PI;
 /// keeps its edges from looking like high frequencies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
-pub enum Window {
+pub enum DfttestWindow {
     /// One period of a cosine.
     Hann,
     /// The same, but not down to 0 at the edges.
@@ -37,8 +37,8 @@ pub enum Window {
     BlackmanNuttall,
 }
 
-impl Window {
-    /// [`Window::Kaiser`] with this `beta`.
+impl DfttestWindow {
+    /// [`DfttestWindow::Kaiser`] with this `beta`.
     #[must_use]
     pub const fn kaiser(beta: f64) -> Self {
         Self::Kaiser { beta }

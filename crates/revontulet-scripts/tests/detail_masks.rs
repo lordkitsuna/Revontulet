@@ -94,10 +94,10 @@ fn grey(sample: SampleFormat) -> Clip {
 
 fn changed() -> DetailMaskSettings {
     let mut changed = DetailMaskSettings::default();
-    changed.range = 0.05 * 255.0;
+    changed.contrast = 0.05 * 255.0;
     changed.edge_strength = 25.5;
     changed.radius = 2;
-    changed.edges = DetailEdges::Prewitt;
+    changed.edge_method = DetailEdges::Prewitt;
     changed.blur = 1.5;
     changed
 }
@@ -116,13 +116,13 @@ fn detail_mask_equals_the_original() {
 #[test]
 fn multi_detail_mask_equals_the_original() {
     let expected = include_bytes!("data/detail_multi.u8");
-    check(grey(SampleFormat::U8).multi_detail_mask(3.825), expected);
+    check(grey(SampleFormat::U8).line_mask(3.825), expected);
     let expected = include_bytes!("data/detail_multi.f32");
-    check(grey(SampleFormat::F32).multi_detail_mask(3.825), expected);
+    check(grey(SampleFormat::F32).line_mask(3.825), expected);
     let expected = include_bytes!("data/detail_multi_high.u8");
-    check(grey(SampleFormat::U8).multi_detail_mask(10.2), expected);
+    check(grey(SampleFormat::U8).line_mask(10.2), expected);
     let expected = include_bytes!("data/detail_multi_high.f32");
-    check(grey(SampleFormat::F32).multi_detail_mask(10.2), expected);
+    check(grey(SampleFormat::F32).line_mask(10.2), expected);
 }
 
 /// Deeper formats have the same mask, white being their largest number. Colours do not count.
@@ -134,7 +134,7 @@ fn every_format_gives_the_same_mask() {
         let expected = include_bytes!("data/detail_plain.f32");
         check(colour().detail_mask(&settings), expected);
         let expected = include_bytes!("data/detail_multi.f32");
-        check(colour().multi_detail_mask(3.825), expected);
+        check(colour().line_mask(3.825), expected);
         let mask = colour().detail_mask(&settings).expect("valid settings");
         let frame = revontulet_testkit::render_frame(&mask, 0).expect("it renders");
         let most = frame.rows::<u16>(0).expect("16 bits").flatten().max();
@@ -193,12 +193,9 @@ fn banding_is_no_detail_with_the_right_settings() {
     settings.edge_strength = 15.1;
     assert!(is_black(source().detail_mask(&settings)), "above 15");
     settings = DetailMaskSettings::default();
-    settings.edges = DetailEdges::Prewitt;
+    settings.edge_method = DetailEdges::Prewitt;
     assert!(is_black(source().detail_mask(&settings)), "Prewitt");
-    assert!(
-        is_black(source().multi_detail_mask(3.825)),
-        "multi_detail_mask"
-    );
+    assert!(is_black(source().line_mask(3.825)), "line_mask");
 }
 
 /// A steep slope is no line, however much its samples span.
@@ -210,7 +207,7 @@ fn only_strong_edges_are_lines() {
         })
     };
     let most = |step, threshold| {
-        let mask = source(step).multi_detail_mask(threshold);
+        let mask = source(step).line_mask(threshold);
         let found = samples(&mask.expect("valid settings"));
         found.into_iter().fold(0.0, f32::max)
     };
@@ -223,7 +220,7 @@ fn interlaced_frames_are_refused() {
     let source = || painted(SampleFormat::U8, FieldOrder::TopFirst, picture);
     for mask in [
         source().detail_mask(&DetailMaskSettings::default()),
-        source().multi_detail_mask(3.825),
+        source().line_mask(3.825),
     ] {
         let mask = mask.expect("valid settings");
         let error = revontulet_testkit::render_frame(&mask, 0).expect_err("two moments");
@@ -263,7 +260,7 @@ fn the_radius_is_that_of_the_original() {
 #[test]
 fn what_does_not_fit_is_refused() {
     let changes: [(&str, Change); 6] = [
-        ("range", |settings| settings.range = 256.0),
+        ("contrast", |settings| settings.contrast = 256.0),
         ("radius", |settings| settings.radius = 0),
         ("radius", |settings| settings.radius = 65),
         ("edge_strength", |settings| {
@@ -279,7 +276,7 @@ fn what_does_not_fit_is_refused() {
         let error = text(grey(SampleFormat::U8).detail_mask(&settings));
         assert!(error.contains(name), "{name}: {error}");
     }
-    let error = text(grey(SampleFormat::U8).multi_detail_mask(-1.0));
+    let error = text(grey(SampleFormat::U8).line_mask(-1.0));
     assert!(error.contains("threshold"), "{error}");
     let rgb = || clip(SampleFormat::U8, PlaneLayout::Rgb);
     let error = text(rgb().detail_mask(&DetailMaskSettings::default()));
@@ -287,6 +284,6 @@ fn what_does_not_fit_is_refused() {
         error.contains("detail_mask") && error.contains("Rgb"),
         "{error}"
     );
-    let error = text(rgb().multi_detail_mask(3.0));
-    assert!(error.contains("multi_detail_mask"), "{error}");
+    let error = text(rgb().line_mask(3.0));
+    assert!(error.contains("line_mask"), "{error}");
 }

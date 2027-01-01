@@ -53,10 +53,10 @@ fn it_matches_the_original() {
     bottom_first.order = FieldOrder::BottomFirst;
     let mut plain = FieldLeftoversSettings::default();
     plain.compares_frames = false;
-    plain.limit = None;
+    plain.most_change_factor = None;
     let mut small = FieldLeftoversSettings::default();
     small.radius = 1;
-    small.limit = Some(1.0);
+    small.most_change_factor = Some(1.0);
     let cases: [(FieldLeftoversSettings, &[u8]); 4] = [
         (
             FieldLeftoversSettings::default(),
@@ -93,7 +93,7 @@ fn the_first_and_last_frame_stay_with_a_limit() {
     let clip = damaged(SampleFormat::F32, PlaneLayout::Grey);
     let mut settings = FieldLeftoversSettings::default();
     for (limit, stay) in [(Some(2.0), true), (None, false)] {
-        settings.limit = limit;
+        settings.most_change_factor = limit;
         let made = clip.clone().remove_field_leftovers(&settings);
         let made = made.expect("valid settings");
         for n in [0, FRAMES - 1] {
@@ -167,8 +167,12 @@ fn what_cannot_be_done_is_refused() {
         ),
         ("radius", |to| to.radius = 0),
         ("radius", |to| to.radius = 4),
-        ("limit", |to| to.limit = Some(-1.0)),
-        ("limit", |to| to.limit = Some(f32::NAN)),
+        ("most_change_factor", |to| {
+            to.most_change_factor = Some(-1.0)
+        }),
+        ("most_change_factor", |to| {
+            to.most_change_factor = Some(f32::NAN)
+        }),
     ] {
         let mut settings = FieldLeftoversSettings::default();
         change(&mut settings);
@@ -182,7 +186,7 @@ fn what_cannot_be_done_is_refused() {
     assert!(error.contains("remove_field_leftovers"), "{error}");
     let woven = clip.set_field_order(FieldOrder::TopFirst);
     let mut unlimited = FieldLeftoversSettings::default();
-    unlimited.limit = None;
+    unlimited.most_change_factor = None;
     unlimited.compares_frames = false;
     for settings in [FieldLeftoversSettings::default(), unlimited] {
         let made = woven.clone().remove_field_leftovers(&settings);

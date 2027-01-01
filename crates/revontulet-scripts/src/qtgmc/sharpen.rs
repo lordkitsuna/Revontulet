@@ -13,9 +13,9 @@ use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
 
 use super::own_rows;
-use super::settings::BackBlend;
+use super::settings::QtgmcBackBlend;
 use super::settings::QtgmcSettings;
-use super::settings::SharpenLimit;
+use super::settings::QtgmcSharpenLimit;
 
 /// How much wider the blur of [`back_blended`] is than that of sharpening.
 const BACK_BLEND_SCALE: f32 = 2.0;
@@ -32,19 +32,25 @@ pub(super) fn sharpened(
     settings: &QtgmcSettings,
 ) -> Result<Clip> {
     let mut sharp = thinned(unblurred(clip.clone(), settings)?, &clip, settings)?;
-    let limits = settings.limit() != SharpenLimit::Off && !settings.limits_last;
+    let limits = settings.limit() != QtgmcSharpenLimit::Off && !settings.limits_last;
     let back_blend = settings.back_blend;
     let is_first = if limits {
-        matches!(back_blend, BackBlend::BeforeLimit | BackBlend::Both)
+        matches!(
+            back_blend,
+            QtgmcBackBlend::BeforeLimit | QtgmcBackBlend::Both
+        )
     } else {
-        back_blend != BackBlend::Off
+        back_blend != QtgmcBackBlend::Off
     };
     if is_first {
         sharp = back_blended(sharp, &clip, settings)?;
     }
     if limits {
         sharp = limited(sharp, bobbed, motion, settings)?;
-        if matches!(back_blend, BackBlend::AfterLimit | BackBlend::Both) {
+        if matches!(
+            back_blend,
+            QtgmcBackBlend::AfterLimit | QtgmcBackBlend::Both
+        ) {
             sharp = back_blended(sharp, &clip, settings)?;
         }
     }
@@ -119,13 +125,13 @@ pub(super) fn limited(
     let radius = settings.limit_radius;
     let margin = settings.limit_margin;
     match (settings.limit(), motion) {
-        (SharpenLimit::Around, _) => {
+        (QtgmcSharpenLimit::Around, _) => {
             let least = bobbed.clone().shrink(radius, Shape::Square)?;
             let most = bobbed.clone().grow(radius, Shape::Square)?;
             let held = Formula::clip(0).clamp(Formula::clip(1) - margin, Formula::clip(2) + margin);
             clip.calculate([least, most], &PlaneFormulas::all(held))
         }
-        (SharpenLimit::OverTime, Some(motion)) => {
+        (QtgmcSharpenLimit::OverTime, Some(motion)) => {
             let mut others = vec![bobbed.clone()];
             for distance in 1..=radius.cast_signed() {
                 for offset in [-distance, distance] {
@@ -142,7 +148,7 @@ pub(super) fn limited(
             let held = Formula::clip(0).clamp(least - margin, most + margin);
             clip.calculate(others, &PlaneFormulas::all(held))
         }
-        (SharpenLimit::Off | SharpenLimit::OverTime, _) => Ok(clip),
+        (QtgmcSharpenLimit::Off | QtgmcSharpenLimit::OverTime, _) => Ok(clip),
     }
 }
 
@@ -208,7 +214,7 @@ mod tests {
     #[test]
     fn samples_are_held_to_those_around() -> Result<()> {
         let settings = QtgmcSettings {
-            limit: Some(SharpenLimit::Around),
+            limit: Some(QtgmcSharpenLimit::Around),
             limit_margin: 2.0,
             ..QtgmcSettings::default()
         };
@@ -225,7 +231,7 @@ mod tests {
     fn samples_are_held_to_those_of_other_frames() -> Result<()> {
         let samples = [90.0, 94.0, 92.0, 91.0, 97.0];
         let bobbed = painted::rows(5, move |n, _| samples[n]);
-        let mut search = revontulet_motion::SearchSettings::default();
+        let mut search = revontulet_motion::MotionSearchSettings::default();
         search.frames = 2;
         let motion = bobbed.clone().find_motion(&search)?;
         for (radius, expected) in [(1, [94.0, 91.0]), (2, [97.0, 90.0])] {

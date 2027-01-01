@@ -14,24 +14,24 @@ use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 use revontulet_doubling::DoublingExt;
 use revontulet_doubling::EnlargeSettings;
+use revontulet_doubling::EnlargeSides;
 use revontulet_doubling::Enlarger;
-use revontulet_doubling::Neurons;
+use revontulet_doubling::Nnedi3Neurons;
+use revontulet_doubling::Nnedi3Prescreen;
 use revontulet_doubling::Nnedi3Settings;
-use revontulet_doubling::Prescreen;
+use revontulet_doubling::Nnedi3Window;
 use revontulet_doubling::SangnomSettings;
-use revontulet_doubling::Sides;
-use revontulet_doubling::Window;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::ResizeKernel;
+use revontulet_networks::NetworkWeights;
 use revontulet_networks::NetworksExt;
-use revontulet_networks::Weights;
 use revontulet_scripts::Doubler;
 use revontulet_scripts::GoodResizeSettings;
 use revontulet_scripts::LinearLightSettings;
+use revontulet_scripts::LinearLightSigmoid;
 use revontulet_scripts::ScriptsExt;
-use revontulet_scripts::Sigmoid;
 use revontulet_testkit::Position;
 
 const HERMITE: ResizeKernel = ResizeKernel::bicubic(0.0, 0.0);
@@ -71,7 +71,7 @@ fn painted(
 
 fn with_sigmoid() -> LinearLightSettings {
     let mut settings = LinearLightSettings::default();
-    settings.sigmoid = Some(Sigmoid::default());
+    settings.sigmoid = Some(LinearLightSigmoid::default());
     settings
 }
 
@@ -306,7 +306,7 @@ fn the_curve_goes_from_black_to_white_with_all_settings() {
     });
     for slope in [1.0, 6.5, 20.0] {
         for centre in [0.0, 0.1, 0.75, 1.0] {
-            let mut sigmoid = Sigmoid::default();
+            let mut sigmoid = LinearLightSigmoid::default();
             (sigmoid.slope, sigmoid.centre) = (slope, centre);
             let mut settings = LinearLightSettings::default();
             settings.sigmoid = Some(sigmoid);
@@ -384,12 +384,12 @@ fn good_resize_takes_another_way_to_double() -> Result<()> {
         f32::from(SOURCE[at.y * SOURCE_WIDTH + at.x]) / 255.0
     });
     let mut enlarge = EnlargeSettings::default();
-    enlarge.sides = Sides::Width;
-    enlarge.method = Enlarger::Sangnom(SangnomSettings::default());
+    enlarge.sides = EnlargeSides::Width;
+    enlarge.doubler = Enlarger::Sangnom(SangnomSettings::default());
     let expected = clip.clone().enlarge(&enlarge)?;
     let expected = expected.in_linear_light(colour_of_floats(), &with_sigmoid(), Ok)?;
     let mut settings = GoodResizeSettings::new(TransferFunction::Bt709, ColourRange::Unspecified);
-    settings.doubler = Doubler::AlongEdges(enlarge.method);
+    settings.doubler = Doubler::AlongEdges(enlarge.doubler);
     check_same(&clip.good_resize(192, 64, &settings)?, &expected);
     Ok(())
 }
@@ -401,13 +401,13 @@ fn good_resize_enlarges_with_a_strong_network() {
         f32::from(SOURCE[at.y * SOURCE_WIDTH + at.x]) / 255.0
     });
     let mut network = Nnedi3Settings::default();
-    network.window = Window::W8H6;
-    network.neurons = Neurons::N256;
+    network.window = Nnedi3Window::W8H6;
+    network.neurons = Nnedi3Neurons::N256;
     network.both_networks = true;
-    network.prescreen = Prescreen::Level2;
+    network.prescreen = Nnedi3Prescreen::Level2;
     let mut enlarge = EnlargeSettings::default();
-    enlarge.sides = Sides::Width;
-    enlarge.method = Enlarger::Nnedi3(network);
+    enlarge.sides = EnlargeSides::Width;
+    enlarge.doubler = Enlarger::Nnedi3(network);
     let expected = clip.clone().enlarge(&enlarge).expect("valid");
     let expected = expected.in_linear_light(colour_of_floats(), &with_sigmoid(), Ok);
     let made = clip.good_resize(
@@ -423,7 +423,7 @@ fn good_resize_enlarges_with_a_strong_network() {
 
 #[test]
 fn good_resize_enlarges_with_a_network_of_your_own() -> Result<()> {
-    let weights = Weights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
+    let weights = NetworkWeights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
     let clip = painted(SampleFormat::F32, PlaneLayout::Grey, |at| {
         f32::from(SOURCE[at.y * SOURCE_WIDTH + at.x]) / 255.0
     });
@@ -510,7 +510,7 @@ fn what_cannot_be_done_is_refused() {
         (6.0, 1.1, "centre"),
     ];
     for (slope, centre, part) in numbers {
-        let mut sigmoid = Sigmoid::default();
+        let mut sigmoid = LinearLightSigmoid::default();
         (sigmoid.slope, sigmoid.centre) = (slope, centre);
         let mut settings = plain.clone();
         settings.sigmoid = Some(sigmoid);

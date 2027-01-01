@@ -3,6 +3,7 @@
 use revontulet_api::Clip;
 use revontulet_api::Result;
 
+use crate::CannySettings;
 use crate::DeblockSettings;
 use crate::EdgeMaskSettings;
 use crate::MosquitoNoiseSettings;
@@ -37,16 +38,11 @@ pub trait EdgesExt: Sealed + Sized {
     fn edge_mask(self, settings: &EdgeMaskSettings) -> Result<Clip>;
 
     /// Finds thin, connected edges, in each plane on its own: white on edges and 0
-    /// elsewhere. Known as TCanny with `mode=0`. An edge starts where it is at
-    /// least as strong as `high`, and goes on while it is at least as strong as
-    /// `low`, both in steps of 8-bit video. 8 and 1 are a good start. The last
-    /// step always runs on the CPU.
+    /// elsewhere. Known as TCanny with `mode=0`. The last step always runs on the CPU.
     ///
     /// # Errors
-    /// If a setting is out of its range, `high` is not finite, `low` is not above 0 or is
-    /// above `high`,
-    /// or the operator is [`EdgeOperator::Kirsch`](crate::EdgeOperator::Kirsch).
-    fn canny(self, settings: &EdgeMaskSettings, high: f32, low: f32) -> Result<Clip>;
+    /// If a setting is out of its range.
+    fn canny(self, settings: &CannySettings) -> Result<Clip>;
 }
 
 impl EdgesExt for Clip {
@@ -62,7 +58,7 @@ impl EdgesExt for Clip {
         edge_mask::edge_mask(self, settings)
     }
 
-    fn canny(self, settings: &EdgeMaskSettings, high: f32, low: f32) -> Result<Clip> {
-        edge_mask::canny(self, settings, high, low)
+    fn canny(self, settings: &CannySettings) -> Result<Clip> {
+        edge_mask::canny(self, settings)
     }
 }

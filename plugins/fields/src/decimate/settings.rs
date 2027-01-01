@@ -23,14 +23,14 @@ pub struct DecimateSettings {
     /// One of this many frames goes: from 2 to 25, 5 by default.
     pub cycle: usize,
     /// Whether U and V count too. On by default, and always in RGB.
-    pub uses_chroma: bool,
+    pub compares_chroma: bool,
     /// Below how much difference a frame is a repetition: in percent of the possible one in
     /// the first plane, in the block that changes most. 1.1 by default. The differences of
     /// the other planes are added, so they can reach more than 100 percent.
-    pub duplicate_threshold: f64,
+    pub duplicate_percent: f64,
     /// Above how much difference a scene changes, in the same percent of the whole
     /// picture. If a cycle has no repetition, the first frame of a new scene goes. 15 by default.
-    pub scene_threshold: f64,
+    pub scene_percent: f64,
     /// Width of a block: a power of 2 from 4 to 512, 32 by default.
     pub block_width: usize,
     /// Its height, with the same limits and default.
@@ -44,9 +44,9 @@ impl Default for DecimateSettings {
     fn default() -> Self {
         Self {
             cycle: 5,
-            uses_chroma: true,
-            duplicate_threshold: 1.1,
-            scene_threshold: 15.0,
+            compares_chroma: true,
+            duplicate_percent: 1.1,
+            scene_percent: 15.0,
             block_width: 32,
             block_height: 32,
             output: None,
@@ -65,8 +65,8 @@ pub(crate) fn decimate(clip: Clip, settings: &DecimateSettings) -> Result<Clip> 
         return Err(invalid("cycle", reason));
     }
     for (argument, percent) in [
-        ("duplicate_threshold", settings.duplicate_threshold),
-        ("scene_threshold", settings.scene_threshold),
+        ("duplicate_percent", settings.duplicate_percent),
+        ("scene_percent", settings.scene_percent),
     ] {
         if !(0.0..=100.0).contains(&percent) {
             let reason = format!("it is {percent}, but must be from 0 to 100");
@@ -94,13 +94,13 @@ pub(crate) fn decimate(clip: Clip, settings: &DecimateSettings) -> Result<Clip> 
     let planes = match info.layout {
         PlaneLayout::Grey => 1,
         PlaneLayout::Rgb => 3,
-        _ if settings.uses_chroma => 3,
+        _ if settings.compares_chroma => 3,
         _ => 1,
     };
     let highest = levels::highest(info.sample);
     let limits = Limits {
-        duplicate: wide::share(settings.duplicate_threshold, highest, width * height),
-        scene: wide::share(settings.scene_threshold, highest, info.width * info.height),
+        duplicate: wide::share(settings.duplicate_percent, highest, width * height),
+        scene: wide::share(settings.scene_percent, highest, info.width * info.height),
     };
     let changes = changes::changes(clip, planes, width, height);
     let cycles = cycles::cycles(changes, settings.cycle, limits);

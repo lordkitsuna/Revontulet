@@ -1,4 +1,4 @@
-//! `Weights`: the tables of a file, by their names.
+//! `NetworkWeights`: the tables of a file, by their names.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -24,9 +24,9 @@ const MOST_BYTES: u64 = 1 << 30;
 /// The trained numbers of a network, from a file that you have. It is not part of this plugin.
 ///
 /// ```no_run
-/// use revontulet_networks::Weights;
+/// use revontulet_networks::NetworkWeights;
 ///
-/// let weights = Weights::open("ffdnet_color.pth")?;
+/// let weights = NetworkWeights::open("ffdnet_color.pth")?;
 /// # Ok::<(), revontulet_api::Error>(())
 /// ```
 ///
@@ -34,14 +34,14 @@ const MOST_BYTES: u64 = 1 << 30;
 /// that asks for more than tables and plain values is an error. Of files of ONNX (`.onnx`) it takes
 /// the tables.
 #[derive(Clone)]
-pub struct Weights {
+pub struct NetworkWeights {
     tensors: Arc<HashMap<String, Tensor>>,
     /// What each step of the network does. Only files of ONNX say that.
     steps: Arc<[String]>,
     path: PathBuf,
 }
 
-impl fmt::Debug for Weights {
+impl fmt::Debug for NetworkWeights {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut shown = formatter.debug_struct("Weights");
         shown.field("path", &self.path);
@@ -50,7 +50,7 @@ impl fmt::Debug for Weights {
     }
 }
 
-impl Weights {
+impl NetworkWeights {
     /// Reads a file of ONNX, or one that PyTorch has saved, in its present format or that before
     /// version 1.6.
     ///

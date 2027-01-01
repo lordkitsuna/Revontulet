@@ -44,7 +44,7 @@ pub trait ColourExt: Sealed + Sized {
     /// # Errors
     /// If a setting is out of its range, or the clip has another format. When
     /// rendering, it refuses frames that state another transfer function or none.
-    fn tone_map(self, curve: &ToneCurve, exposure: f32) -> Result<Clip>;
+    fn tone_map(self, curve: ToneCurve, exposure: f32) -> Result<Clip>;
 
     /// Makes ordinary video of HDR: a picture for screens of BT.709, whose white is as bright as that
     /// of the HDR. The brightness of each scene is fitted into the range of the screen, and colours
@@ -87,7 +87,7 @@ impl ColourExt for Clip {
         clahe::clahe(self, settings)
     }
 
-    fn tone_map(self, curve: &ToneCurve, exposure: f32) -> Result<Clip> {
+    fn tone_map(self, curve: ToneCurve, exposure: f32) -> Result<Clip> {
         tone_map::tone_map(self, curve, exposure)
     }
 

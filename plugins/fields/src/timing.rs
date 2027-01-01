@@ -63,7 +63,7 @@ impl Timing {
                 "it needs the clip's format and size, and {} frames like the result",
                 output.frame_count
             );
-            return Err(invalid("guide", &reason));
+            return Err(invalid("fallback", &reason));
         }
         Ok(Self {
             name,

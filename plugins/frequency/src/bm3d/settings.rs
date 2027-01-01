@@ -22,12 +22,12 @@ pub struct Bm3dSettings {
     /// A clip with less noise, most often one that `bm3d` made without it. Alike blocks are
     /// then found there, and its frequencies tell how much of the clip's is noise. `None`
     /// by default.
-    pub basic: Option<Clip>,
+    pub guide: Option<Clip>,
     /// How many rows and columns the blocks are apart for which others are looked for, from
     /// 1 to 8. Fewer are better and slower. 8 by default.
-    pub step: usize,
+    pub block_step: usize,
     /// How many rows and columns away to look for blocks, from 1 to 16. 9 by default.
-    pub range: usize,
+    pub radius: usize,
     /// How many frames before and after to look at, up to 4, or fewer above 3640 rows. 0 by
     /// default.
     pub frames: usize,
@@ -36,7 +36,7 @@ pub struct Bm3dSettings {
     pub followed: usize,
     /// How far these can move from frame to frame, from 1 to 8 rows and columns. 4 by
     /// default.
-    pub followed_range: usize,
+    pub followed_radius: usize,
     /// Whether blocks that look alike in the first plane are taken for alike in all planes.
     /// It is faster and keeps colours together, and needs three planes of the same size. Off
     /// by default.
@@ -47,12 +47,12 @@ impl Default for Bm3dSettings {
     fn default() -> Self {
         Self {
             sigma: [3.0; 3],
-            basic: None,
-            step: 8,
-            range: 9,
+            guide: None,
+            block_step: 8,
+            radius: 9,
             frames: 0,
             followed: 2,
-            followed_range: 4,
+            followed_radius: 4,
             shares_places: false,
         }
     }
@@ -63,11 +63,11 @@ impl Bm3dSettings {
     pub(crate) fn check(&self, name: &'static str, clip: &Clip, least_range: usize) -> Result<()> {
         let invalid = |argument, reason| Err(Error::invalid_argument(name, argument, reason));
         for (argument, value, least, most) in [
-            ("step", self.step, 1, SIZE),
-            ("range", self.range, least_range, 16),
+            ("block_step", self.block_step, 1, SIZE),
+            ("radius", self.radius, least_range, 16),
             ("frames", self.frames, 0, 4),
             ("followed", self.followed, 1, 8),
-            ("followed_range", self.followed_range, 1, 8),
+            ("followed_radius", self.followed_radius, 1, 8),
         ] {
             if !(least..=most).contains(&value) {
                 let reason = format!("it is {value}, but must be from {least} to {most}");
@@ -96,11 +96,11 @@ impl Bm3dSettings {
             let reason = format!("it is {}, which is too many for this height", self.frames);
             return invalid("frames", reason);
         }
-        if let Some(basic) = self.basic.as_ref().map(Clip::info) {
+        if let Some(basic) = self.guide.as_ref().map(Clip::info) {
             let is_alike = (basic.shape(), basic.frame_count) == (info.shape(), info.frame_count);
             if !is_alike {
                 let reason = "it has another format, size or length than the clip".to_owned();
-                return invalid("basic", reason);
+                return invalid("guide", reason);
             }
         }
         Ok(())

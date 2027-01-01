@@ -6,7 +6,7 @@ use revontulet_api::Error;
 use revontulet_api::FieldOrder;
 use revontulet_api::Result;
 use revontulet_doubling::DoublingExt;
-use revontulet_doubling::Rows;
+use revontulet_doubling::FilledRows;
 use revontulet_fields::DeinterlaceSettings;
 use revontulet_fields::FieldsExt;
 use revontulet_filters::FiltersExt;
@@ -42,7 +42,7 @@ pub struct FieldLeftoversSettings {
     /// to it in the same field, differs from the more similar one of the frames before and after.
     /// From 0 to 255, or `None` for any change. 2 by default, so what stands still stays, and so do
     /// the first frame and the last.
-    pub limit: Option<f32>,
+    pub most_change_factor: Option<f32>,
 }
 
 impl Default for FieldLeftoversSettings {
@@ -51,7 +51,7 @@ impl Default for FieldLeftoversSettings {
             order: FieldOrder::TopFirst,
             compares_frames: true,
             radius: 2,
-            limit: Some(2.0),
+            most_change_factor: Some(2.0),
         }
     }
 }
@@ -67,9 +67,12 @@ impl FieldLeftoversSettings {
             let reason = format!("it is {}, but must be from 1 to {MAX_RADIUS}", self.radius);
             return Err(invalid("radius", reason));
         }
-        if let Some(limit) = self.limit.filter(|limit| !(0.0..=255.0).contains(limit)) {
+        if let Some(limit) = self
+            .most_change_factor
+            .filter(|limit| !(0.0..=255.0).contains(limit))
+        {
             let reason = format!("it is {limit}, but must be from 0 to 255");
-            return Err(invalid("limit", reason));
+            return Err(invalid("most_change_factor", reason));
         }
         Ok(())
     }
@@ -119,7 +122,7 @@ fn repaired(clip: Clip, original: &Clip, settings: &FieldLeftoversSettings) -> R
     let sample = Formula::clip(0);
     let held = |least| sample.clamp(Formula::clip(least), Formula::clip(least + 1));
     let held = field_rows::is_lower().choose(held(3), held(1));
-    let result = if let Some(limit) = settings.limit {
+    let result = if let Some(limit) = settings.most_change_factor {
         others.push(movement(&clip, original)?);
         let allowed = Formula::clip(5) * limit;
         held.clamp(&sample - &allowed, &sample + allowed)
@@ -132,12 +135,12 @@ fn repaired(clip: Clip, original: &Clip, settings: &FieldLeftoversSettings) -> R
 /// The pictures that the upper and the lower rows alone make.
 fn bobbed(clip: &Clip, settings: &FieldLeftoversSettings) -> Result<[Clip; 2]> {
     let mut network = linear_light::strong_network();
-    network.rows = Rows::of_both_fields(settings.order);
+    network.rows = FilledRows::of_both_fields(settings.order);
     let mut bobbed = clip.clone().nnedi3(&network)?;
     if settings.compares_frames {
         let mut deinterlace = DeinterlaceSettings::default();
         deinterlace.order = settings.order;
-        deinterlace.guide = Some(bobbed);
+        deinterlace.fallback = Some(bobbed);
         bobbed = clip.clone().bwdif(&deinterlace)?;
     }
     let first = bobbed.clone().select_every(2, &[0])?;

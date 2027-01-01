@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::settings::Window;
+use super::settings::Nnedi3Window;
 use super::wide;
 use super::wide::Wide;
 
@@ -31,7 +31,7 @@ struct Contrast {
 impl Predictor {
     /// `weights` are those of all neurons that weigh, then of all that guess, and then what to
     /// add for each.
-    pub(crate) fn new(weights: &[f32], window: Window, count: usize) -> Self {
+    pub(crate) fn new(weights: &[f32], window: Nnedi3Window, count: usize) -> Self {
         let size = window.size();
         let length = size.0 * size.1;
         let (weights, biases) = weights.split_at(2 * count * length);

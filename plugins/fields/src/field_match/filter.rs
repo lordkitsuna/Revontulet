@@ -91,7 +91,7 @@ pub struct FieldMatchSettings {
     pub block_height: usize,
     /// From how much difference in percent of the possible one on a scene changes. 12 by
     /// default.
-    pub scene_threshold: f64,
+    pub scene_percent: f64,
     /// Takes the fields of the result from this clip, not from the one that is examined.
     /// Any format and size will do, but it needs as many frames.
     pub output: Option<Clip>,
@@ -114,7 +114,7 @@ impl Default for FieldMatchSettings {
             finds_chroma_combs: true,
             block_width: 16,
             block_height: 16,
-            scene_threshold: 12.0,
+            scene_percent: 12.0,
             output: None,
             fallback: None,
         }
@@ -247,12 +247,12 @@ pub(crate) fn match_fields(clip: Clip, settings: &FieldMatchSettings) -> Result<
         );
         return Err(invalid("comb_threshold", reason));
     }
-    if !(0.0..=100.0).contains(&settings.scene_threshold) {
+    if !(0.0..=100.0).contains(&settings.scene_percent) {
         let reason = format!(
             "it is {}, but must be from 0 to 100",
-            settings.scene_threshold
+            settings.scene_percent
         );
-        return Err(invalid("scene_threshold", reason));
+        return Err(invalid("scene_percent", reason));
     }
     let (block_width, block_height) = (settings.block_width, settings.block_height);
     blocks::check(NAME, block_width, block_height)?;
@@ -343,7 +343,7 @@ pub(crate) fn match_fields(clip: Clip, settings: &FieldMatchSettings) -> Result<
         comb_limits,
         comb_limit: settings.comb_limit,
         scene_limit: wide::share(
-            settings.scene_threshold,
+            settings.scene_percent,
             levels::highest(input.sample),
             luma.width * luma.height,
         ),

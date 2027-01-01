@@ -3,8 +3,8 @@
 use revontulet_api::GpuShader;
 use revontulet_api::SampleFormat;
 
-use super::settings::Agreement;
 use super::settings::CombMetric;
+use super::settings::TdeintAgreement;
 use crate::levels;
 use crate::rows;
 use crate::times::Moment;
@@ -15,7 +15,7 @@ pub(crate) struct Rules {
     /// How many fields in a row a sample has to stand still.
     pub length: usize,
     pub detects_motion: bool,
-    pub agreement: Agreement,
+    pub agreement: TdeintAgreement,
     pub comb_threshold: Option<i32>,
     pub comb_metric: CombMetric,
 }
@@ -114,7 +114,7 @@ impl Rules {
             self.directions(own | spread(marks) << odd)
         });
         let (common, any) = (above & below, above | below);
-        let across = if self.agreement == Agreement::Always {
+        let across = if self.agreement == TdeintAgreement::Always {
             common
         } else {
             any
@@ -125,9 +125,9 @@ impl Rules {
             Origin::Earlier
         } else if common & AFTER != 0 {
             Origin::Later
-        } else if self.agreement == Agreement::Never && any == BEFORE {
+        } else if self.agreement == TdeintAgreement::Never && any == BEFORE {
             Origin::Earlier
-        } else if self.agreement == Agreement::Never && any == AFTER {
+        } else if self.agreement == TdeintAgreement::Never && any == AFTER {
             Origin::Later
         } else {
             Origin::New
@@ -282,8 +282,8 @@ fn pixel(at: vec2<i32>) -> f32 {{
 ",
         levels::text(sample),
         rows::TEXT,
-        rules.agreement == Agreement::Always,
-        rules.agreement == Agreement::Never,
+        rules.agreement == TdeintAgreement::Always,
+        rules.agreement == TdeintAgreement::Never,
         run = rules.length - 4,
         last = rules.length - 1,
         between = ones(rules.length - 1) & !1,

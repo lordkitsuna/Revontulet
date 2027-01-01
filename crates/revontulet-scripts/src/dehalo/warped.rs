@@ -20,20 +20,20 @@ use super::settings;
 #[non_exhaustive]
 pub struct EdgeCleanerSettings {
     /// How far to move samples, from 1 to 64. 5 by default.
-    pub strength: u8,
+    pub depth: u8,
     /// Whether to spare weak detail too, such as small dots, and to do 4 more elsewhere. Off by
     /// default.
     pub spares_detail: bool,
     /// Whether to hold each sample to those around it in the clip in the end. Off by default.
-    pub holds: bool,
+    pub limits_change: bool,
 }
 
 impl Default for EdgeCleanerSettings {
     fn default() -> Self {
         Self {
-            strength: 5,
+            depth: 5,
             spares_detail: false,
-            holds: false,
+            limits_change: false,
         }
     }
 }
@@ -45,9 +45,9 @@ pub struct YahrSettings {
     /// How far to move samples, from 1 to 64. 32 by default.
     pub depth: u8,
     /// How often to blur edges before that, from 1 to 16. 3 by default.
-    pub blur: u8,
+    pub blur_passes: usize,
     /// How far around edges to work, from 1 to 32. 5 by default, and `None` is everywhere.
-    pub expand: Option<u8>,
+    pub expand: Option<usize>,
     /// How weak edges count, in steps of 8-bit video from 0 to 255. Less counts more. 8 by
     /// default.
     pub weakest: f32,
@@ -57,7 +57,7 @@ impl Default for YahrSettings {
     fn default() -> Self {
         Self {
             depth: 32,
-            blur: 3,
+            blur_passes: 3,
             expand: Some(5),
             weakest: 8.0,
         }
@@ -67,7 +67,7 @@ impl Default for YahrSettings {
 const MOST_DEPTH: u8 = 64;
 
 /// For a clip with one plane.
-fn warped(clip: Clip, depth: u8, blur: u8) -> Result<Clip> {
+fn warped(clip: Clip, depth: u8, blur: usize) -> Result<Clip> {
     let mut warp = WarpSharpSettings::default();
     warp.blur = WarpBlur::Narrow;
     // Two of these are as wide as one of the original.
@@ -92,17 +92,17 @@ fn edges(clip: Clip) -> Result<Clip> {
 pub(crate) fn edge_cleaner(clip: Clip, settings: &EdgeCleanerSettings) -> Result<Clip> {
     const NAME: &str = "edge_cleaner";
     settings::check_layout(NAME, &clip)?;
-    let strength = f32::from(settings.strength);
-    settings::check(NAME, "strength", strength, [1.0, f32::from(MOST_DEPTH)])?;
+    let strength = f32::from(settings.depth);
+    settings::check(NAME, "depth", strength, [1.0, f32::from(MOST_DEPTH)])?;
 
     let brightness = clip.clone().plane(0)?;
-    let depth = settings.strength + if settings.spares_detail { 4 } else { 0 };
+    let depth = settings.depth + if settings.spares_detail { 4 } else { 0 };
     let warped = warped(brightness.clone(), depth, 2)?;
     let warped = warped.repair(brightness.clone(), &[17])?;
     let mask = edges(brightness.clone())?.calculate([], &around(32.0))?;
     let mask = mask.blur(Blur::Mean(1), Blur::Mean(1))?;
     let mut made = parts::mixed(warped, brightness.clone(), mask)?;
-    if settings.holds {
+    if settings.limits_change {
         made = made.repair(brightness.clone(), &[2])?;
     }
     if settings.spares_detail {
@@ -139,12 +139,8 @@ pub(crate) fn yahr(clip: Clip, settings: &YahrSettings) -> Result<Clip> {
             f32::from(settings.depth),
             [1.0, f32::from(MOST_DEPTH)],
         ),
-        ("blur", f32::from(settings.blur), [1.0, 16.0]),
-        (
-            "expand",
-            f32::from(settings.expand.unwrap_or(1)),
-            [1.0, 32.0],
-        ),
+        ("blur_passes", settings.blur_passes as f32, [1.0, 16.0]),
+        ("expand", settings.expand.unwrap_or(1) as f32, [1.0, 32.0]),
         ("weakest", settings.weakest, [0.0, 255.0]),
     ];
     for (argument, found, range) in numbers {
@@ -152,7 +148,7 @@ pub(crate) fn yahr(clip: Clip, settings: &YahrSettings) -> Result<Clip> {
     }
 
     let brightness = clip.clone().plane(0)?;
-    let warped = warped(brightness.clone(), settings.depth, settings.blur)?;
+    let warped = warped(brightness.clone(), settings.depth, settings.blur_passes)?;
     // What a strong blur takes away: halos, among others. In the warped picture they are thinner.
     let [lost, lost_warped] = [brightness.clone(), warped].map(|clip| -> Result<Clip> {
         let soft = parts::least_changed(clip.clone(), 2)?;
@@ -174,7 +170,7 @@ pub(crate) fn yahr(clip: Clip, settings: &YahrSettings) -> Result<Clip> {
     let edge = (Formula::clip(1) - Formula::clip(0) - settings.weakest) * 128.0;
     let edge = PlaneFormulas::all(edge.clamp(0.0, 255.0));
     let edge = brightness.calculate([bright], &edge)?;
-    let blur = Blur::Binomial(2 * usize::from(expand));
+    let blur = Blur::Binomial(2 * expand);
     let near = edge.clone().blur(blur, blur)?;
     let mask = (Formula::clip(0) * 16.0).min(Formula::from(255.0) - Formula::clip(1));
     let soft_edge = edge.calculate([], &PlaneFormulas::all(parts::soft()))?;

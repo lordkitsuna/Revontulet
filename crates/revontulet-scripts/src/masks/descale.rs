@@ -18,7 +18,8 @@ const CATMULL_ROM: ResizeKernel = ResizeKernel::bicubic(0.0, 0.5);
 pub(crate) fn descale_mask(
     clip: Clip,
     enlarged: Clip,
-    size: [usize; 2],
+    width: usize,
+    height: usize,
     threshold: f32,
 ) -> Result<Clip> {
     const NAME: &str = "descale_mask";
@@ -29,18 +30,15 @@ pub(crate) fn descale_mask(
             format!("it is {threshold}, but must be above 0 and at most 255"),
         ));
     }
-    if size.contains(&0) {
-        return Err(Error::invalid_argument(
-            NAME,
-            "size",
-            format!("it is {size:?}"),
-        ));
+    for (argument, length) in [("width", width), ("height", height)] {
+        if length == 0 {
+            return Err(Error::invalid_argument(NAME, argument, "it is 0"));
+        }
     }
     let [clip, enlarged] = steps::brightness_of(NAME, "enlarged", clip, enlarged)?;
     let white = levels::mask_white(clip.info().sample);
     let difference = PlaneFormulas::all((Formula::clip(0) - Formula::clip(1)).abs());
     let difference = clip.calculate([enlarged], &difference)?;
-    let [width, height] = size;
     let difference = difference.resize(width, height, CATMULL_ROM)?;
     let is_other = Formula::clip(0).is_at_least(threshold);
     let mask = difference.calculate([], &PlaneFormulas::all(is_other.choose(white, 0.0)))?;

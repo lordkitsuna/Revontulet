@@ -58,12 +58,12 @@ fn samples(clip: &Clip, n: usize) -> Vec<u16> {
 /// Other settings than the usual ones, which weigh frames and differences in other ways.
 fn changed() -> TemporalSmoothSettings {
     let mut settings = TemporalSmoothSettings::default();
-    settings.radius = 2;
+    settings.frames = 2;
     settings.threshold = 12;
     settings.free = 3;
     settings.chroma_threshold = 8;
     settings.chroma_free = 1;
-    settings.strength = 1;
+    settings.full_weight_frames = 1;
     settings
 }
 
@@ -72,6 +72,13 @@ struct Expected {
     is_guided: bool,
     in_8_bits: &'static [u8],
     in_16_bits: &'static [u8],
+}
+
+/// The same settings with a guide.
+fn with_guide(guide: Clip, settings: &TemporalSmoothSettings) -> TemporalSmoothSettings {
+    let mut settings = settings.clone();
+    settings.guide = Some(guide);
+    settings
 }
 
 #[test]
@@ -113,7 +120,7 @@ fn it_equals_the_original() {
         ] {
             let source = plain(SOURCE, sample);
             let made = if expected.is_guided {
-                source.temporal_smooth_guided(plain(GUIDE, sample), &expected.settings)
+                source.temporal_smooth(&with_guide(plain(GUIDE, sample), &expected.settings))
             } else {
                 source.temporal_smooth(&expected.settings)
             };
@@ -136,7 +143,9 @@ fn a_clip_can_guide_itself() {
     let source = plain(SOURCE, SampleFormat::U8);
     let settings = changed();
     let plain = source.clone().temporal_smooth(&settings).expect("valid");
-    let guided = source.clone().temporal_smooth_guided(source, &settings);
+    let guided = source
+        .clone()
+        .temporal_smooth(&with_guide(source, &settings));
     let guided = guided.expect("valid");
     for n in 0..FRAMES {
         assert_eq!(samples(&plain, n), samples(&guided, n), "frame {n}");
@@ -158,10 +167,10 @@ fn a_guide_can_change_its_colours_with_the_clip() {
         stated::stated(plain(samples, SampleFormat::U8), properties)
     };
     let settings = changed();
-    let made = changing(SOURCE).temporal_smooth_guided(changing(GUIDE), &settings);
+    let made = changing(SOURCE).temporal_smooth(&with_guide(changing(GUIDE), &settings));
     let made = made.expect("valid");
     let short = |samples| clip(samples, SampleFormat::U8, 4);
-    let alone = short(SOURCE).temporal_smooth_guided(short(GUIDE), &settings);
+    let alone = short(SOURCE).temporal_smooth(&with_guide(short(GUIDE), &settings));
     let alone = alone.expect("valid");
     assert_eq!(
         samples(&made, 3),
@@ -189,10 +198,10 @@ fn frames_beyond_one_of_other_colours_count() {
         stated::stated(clip, properties.to_vec())
     };
     let mut settings = TemporalSmoothSettings::default();
-    settings.radius = 2;
-    settings.strength = 3;
+    settings.frames = 2;
+    settings.full_weight_frames = 3;
     let clip = made(|frame| 100.0 + 5.0 * frame as f32 * frame as f32);
-    let smooth = clip.temporal_smooth_guided(made(|_| 0.0), &settings);
+    let smooth = clip.temporal_smooth(&with_guide(made(|_| 0.0), &settings));
     let smooth = smooth.expect("valid");
     // Frames 0, 2 and 4 are 100, 120 and 180.
     let expected = (100 + 3 * 120 + 180) / 5;
@@ -210,13 +219,13 @@ fn what_cannot_be_done_is_refused() {
     let mut settings = TemporalSmoothSettings::default();
     let short = clip(GUIDE, SampleFormat::U8, 3);
     for guide in [short, plain(GUIDE, SampleFormat::U16)] {
-        let error = source().temporal_smooth_guided(guide, &settings);
+        let error = source().temporal_smooth(&with_guide(guide, &settings));
         let error = error.expect_err("it does not fit").to_string();
         assert!(error.contains("guide"), "{error}");
     }
     let guide = plain(GUIDE, SampleFormat::U8);
     let guide = stated::stated(guide, vec![other_colours(); FRAMES]);
-    let made = source().temporal_smooth_guided(guide, &settings);
+    let made = source().temporal_smooth(&with_guide(guide, &settings));
     let error = revontulet_testkit::render_frame(&made.expect("valid"), 0);
     let error = error.expect_err("other colours").to_string();
     assert!(error.contains("guide"), "{error}");
@@ -224,14 +233,14 @@ fn what_cannot_be_done_is_refused() {
     let mut properties = vec![FrameProperties::default(); FRAMES];
     properties[4] = other_colours();
     let guide = stated::stated(plain(GUIDE, SampleFormat::U8), properties);
-    let made = source().temporal_smooth_guided(guide, &settings);
+    let made = source().temporal_smooth(&with_guide(guide, &settings));
     let made = made.expect("valid");
     let error = revontulet_testkit::render_frame(&made, 3).expect_err("one does not fit");
     assert!(error.to_string().contains("different colours"), "{error}");
     revontulet_testkit::check_gpu_refuses(&made, 3, "different colours");
     for radius in [0, 4] {
-        settings.radius = radius;
-        let error = source().temporal_smooth_guided(source(), &settings);
+        settings.frames = radius;
+        let error = source().temporal_smooth(&with_guide(source(), &settings));
         let error = error.expect_err("out of range").to_string();
         assert!(error.contains("from 1 to 3"), "{error}");
     }

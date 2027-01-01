@@ -19,7 +19,7 @@ use super::path;
 use super::settings::CameraCompensateSettings;
 use super::settings::SteadySettings;
 
-const NAME: &str = "steady";
+const NAME: &str = "steady_camera";
 
 /// Its input is the movement of the camera from each frame to the next.
 struct Path {
@@ -35,9 +35,9 @@ pub(crate) fn steady(clip: Clip, camera: &Camera, settings: &SteadySettings) -> 
         let reason = format!("it is {}, but must be from 1 to 60", settings.frames);
         return invalid("frames", reason);
     }
-    if !(0.0..=1000.0).contains(&settings.most) {
-        let reason = format!("it is {}, but must be from 0 to 1000", settings.most);
-        return invalid("most", reason);
+    if !(0.0..=1000.0).contains(&settings.most_shift) {
+        let reason = format!("it is {}, but must be from 0 to 1000", settings.most_shift);
+        return invalid("most_shift", reason);
     }
     camera.motion.check(&clip, NAME, "camera")?;
     let next = camera.motion.field(1, NAME)?.vectors.clone();
@@ -49,7 +49,7 @@ pub(crate) fn steady(clip: Clip, camera: &Camera, settings: &SteadySettings) -> 
     let numbers = Clip::from_filter(vec![next], filter);
     let moved = CameraCompensateSettings {
         offset: 0,
-        edges: settings.edges,
+        beyond_edges: settings.beyond_edges,
     };
     Ok(moved::moved(NAME, clip, numbers, &moved))
 }
@@ -94,7 +94,7 @@ impl Filter for Path {
             };
             after.push(movement);
         }
-        let most = self.settings.most.into();
+        let most = self.settings.most_shift.into();
         path::end_at_sudden(&mut before, &mut after, self.size, most);
         let movement = path::limited(path::steadied(&before, &after), self.size, most);
         found::written(Some(movement), context)

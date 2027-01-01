@@ -40,7 +40,7 @@ pub struct CombedFramesSettings {
     /// How many combed samples a block may have, without the frame counting as combed. Those
     /// count that are combed together with the samples above and below. 64 by default. It has to
     /// be less than the samples of a block.
-    pub allowed: usize,
+    pub most_combed: usize,
 }
 
 impl Default for CombedFramesSettings {
@@ -50,7 +50,7 @@ impl Default for CombedFramesSettings {
             metric: CombMetric::Shape,
             block_width: 16,
             block_height: 16,
-            allowed: 64,
+            most_combed: 64,
         }
     }
 }
@@ -76,12 +76,12 @@ impl CombedFramesSettings {
             }
         }
         let samples = self.block_width * self.block_height;
-        if self.allowed >= samples {
+        if self.most_combed >= samples {
             let reason = format!(
                 "it is {}, but a block has {samples} samples, so no frame would count",
-                self.allowed
+                self.most_combed
             );
-            return Err(invalid("allowed", reason));
+            return Err(invalid("most_combed", reason));
         }
         Ok(())
     }
@@ -107,7 +107,7 @@ pub(crate) fn combed_frames(clip: Clip, settings: &CombedFramesSettings) -> Resu
     let mark = |number: usize| {
         let count = Formula::from(Read::clip(number).plane(0));
         // Halves, as the counts are whole numbers.
-        let is_combed = count.is_above(settings.allowed as f32 + 0.5);
+        let is_combed = count.is_above(settings.most_combed as f32 + 0.5);
         Some(is_combed.choose(white, 0.0))
     };
     let mut others = vec![as_large_as(info.width, info.height)?];

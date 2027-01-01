@@ -60,7 +60,9 @@ pub(super) fn moved(
     let ratios = planes.map(|plane| blocks::ratios(info.layout, plane));
     let filter = Moved {
         name,
-        shaders: ratios.map(|ratio| shader(ratio, settings.edges)).collect(),
+        shaders: ratios
+            .map(|ratio| shader(ratio, settings.beyond_edges))
+            .collect(),
         settings: settings.clone(),
         info,
     };
@@ -160,8 +162,8 @@ impl Moved {
             let rows = output.rows_mut::<T>(plane)?.zip(current.rows::<T>(plane)?);
             for (y, (to, current)) in rows.enumerate() {
                 for (x, (to, current)) in to.iter_mut().zip(current).enumerate() {
-                    let shows_current =
-                        self.settings.edges == CameraEdges::Current && view.is_beyond([x, y]);
+                    let shows_current = self.settings.beyond_edges == CameraEdges::Current
+                        && view.is_beyond([x, y]);
                     *to = if shows_current {
                         *current
                     } else {

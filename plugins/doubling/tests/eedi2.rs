@@ -15,8 +15,8 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::SampleFormat;
 use revontulet_doubling::DoublingExt;
 use revontulet_doubling::Eedi2Settings;
-use revontulet_doubling::Field;
-use revontulet_doubling::Rows;
+use revontulet_doubling::FilledRows;
+use revontulet_doubling::KeptField;
 use revontulet_testkit::Position;
 
 const SIZE: (usize, usize) = (128, 64);
@@ -26,7 +26,7 @@ type Change = fn(&mut Eedi2Settings);
 struct Case {
     picture: Picture,
     sample: SampleFormat,
-    kept: Field,
+    kept: KeptField,
     /// The last plane counts, which is 128 by 64 samples large.
     layout: PlaneLayout,
     change: Change,
@@ -74,13 +74,13 @@ fn clip(picture: Picture, sample: SampleFormat, layout: PlaneLayout, size: (usiz
     revontulet_testkit::painted_clip(info, FrameProperties::default(), paint)
 }
 
-fn settings(kept: Field) -> Eedi2Settings {
+fn settings(kept: KeptField) -> Eedi2Settings {
     let mut settings = Eedi2Settings::default();
-    settings.rows = Rows::replaced(kept, [true; 3]);
+    settings.rows = FilledRows::replaced(kept, [true; 3]);
     settings
 }
 
-fn sum(frame: &Frame, kept: Field) -> u64 {
+fn sum(frame: &Frame, kept: KeptField) -> u64 {
     let plane = frame.shape().layout.plane_count() - 1;
     let rows: Vec<Vec<u64>> = if frame.shape().sample == SampleFormat::U8 {
         let rows = frame.rows::<u8>(plane).expect("the right type");
@@ -91,7 +91,7 @@ fn sum(frame: &Frame, kept: Field) -> u64 {
         rows.map(|row| row.iter().map(|&sample| sample.into()).collect())
             .collect()
     };
-    let first = usize::from(kept == Field::Top);
+    let first = usize::from(kept == KeptField::Top);
     let mut sum = 0;
     for (y, row) in rows.iter().enumerate().skip(first).step_by(2) {
         for (x, sample) in row.iter().enumerate() {
@@ -107,7 +107,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |_| (),
             sum: 26308688,
@@ -115,7 +115,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U10,
-            kept: Field::Bottom,
+            kept: KeptField::Bottom,
             layout: PlaneLayout::Grey,
             change: |_| (),
             sum: 106171940,
@@ -123,7 +123,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U16,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |_| (),
             sum: 6720396928,
@@ -131,7 +131,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |settings| settings.checks_directions = false,
             sum: 26093005,
@@ -139,7 +139,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U16,
-            kept: Field::Bottom,
+            kept: KeptField::Bottom,
             layout: PlaneLayout::Grey,
             change: |settings| settings.checks_corners = true,
             sum: 6770493696,
@@ -147,7 +147,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Bottom,
+            kept: KeptField::Bottom,
             layout: PlaneLayout::Grey,
             change: |settings| {
                 settings.checks_directions = false;
@@ -158,7 +158,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |settings| settings.steepness = 40,
             sum: 26310325,
@@ -166,7 +166,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |settings| {
                 settings.steepness = 400;
@@ -177,7 +177,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |settings| settings.variance = 1500,
             sum: 26306680,
@@ -185,7 +185,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |settings| settings.erode_below = 5,
             sum: 26356304,
@@ -193,7 +193,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |settings| settings.dilate_from = 7,
             sum: 26282138,
@@ -201,23 +201,23 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
-            change: |settings| settings.reach = 5,
+            change: |settings| settings.most_reach = 5,
             sum: 26253920,
         },
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U10,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
-            change: |settings| settings.noise = 12,
+            change: |settings| settings.tolerance = 12,
             sum: 105914370,
         },
         Case {
             picture: Picture::Board,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Yuv420,
             change: |_| (),
             sum: 26249397,
@@ -225,7 +225,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Rings,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |_| (),
             sum: 25867797,
@@ -233,7 +233,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Rings,
             sample: SampleFormat::U16,
-            kept: Field::Bottom,
+            kept: KeptField::Bottom,
             layout: PlaneLayout::Grey,
             change: |settings| settings.checks_corners = true,
             sum: 6572667648,
@@ -241,7 +241,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Flat,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |_| (),
             sum: 26813991,
@@ -249,19 +249,19 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Flat,
             sample: SampleFormat::U10,
-            kept: Field::Bottom,
+            kept: KeptField::Bottom,
             layout: PlaneLayout::Grey,
-            change: |settings| settings.noise = 120,
+            change: |settings| settings.tolerance = 120,
             sum: 105700952,
         },
         Case {
             picture: Picture::Flat,
             sample: SampleFormat::U8,
-            kept: Field::Bottom,
+            kept: KeptField::Bottom,
             layout: PlaneLayout::Grey,
             change: |settings| {
-                settings.reach = 29;
-                settings.noise = 256;
+                settings.most_reach = 29;
+                settings.tolerance = 256;
                 settings.checks_directions = false;
             },
             sum: 26443848,
@@ -269,7 +269,7 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Blocks,
             sample: SampleFormat::U8,
-            kept: Field::Top,
+            kept: KeptField::Top,
             layout: PlaneLayout::Grey,
             change: |settings| settings.checks_corners = true,
             sum: 19396993,
@@ -277,10 +277,10 @@ fn all_settings_equal_the_original() {
         Case {
             picture: Picture::Blocks,
             sample: SampleFormat::U10,
-            kept: Field::Bottom,
+            kept: KeptField::Bottom,
             layout: PlaneLayout::Grey,
             change: |settings| {
-                settings.noise = 200;
+                settings.tolerance = 200;
                 settings.checks_directions = false;
                 settings.checks_corners = true;
             },
@@ -306,7 +306,7 @@ fn all_settings_equal_the_original() {
 fn flat_edges_are_the_same_on_the_gpu() {
     for sample in [SampleFormat::U8, SampleFormat::U12] {
         let mut settings = Eedi2Settings::default();
-        settings.rows = Rows::Doubled(Field::Bottom);
+        settings.rows = FilledRows::Doubled(KeptField::Bottom);
         settings.checks_corners = true;
         let properties = FrameProperties::default();
         let clip = common::clip(sample, PlaneLayout::Yuv422, (160, 48), properties);
@@ -319,7 +319,7 @@ fn flat_edges_are_the_same_on_the_gpu() {
 #[test]
 fn tiny_frames_can_be_filled_in() {
     for size in [(1, 2), (2, 4), (5, 6), (9, 14)] {
-        let mut settings = settings(Field::Top);
+        let mut settings = settings(KeptField::Top);
         settings.checks_corners = true;
         let made = clip(Picture::Board, SampleFormat::U8, PlaneLayout::Grey, size).eedi2(&settings);
         revontulet_testkit::check_gpu(&made.expect("valid"), 0.0);
@@ -339,7 +339,7 @@ fn samples_beyond_the_format_do_no_harm() {
         }
     };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-    let mut settings = settings(Field::Top);
+    let mut settings = settings(KeptField::Top);
     settings.checks_corners = true;
     let made = clip.eedi2(&settings).expect("valid");
     let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
@@ -355,12 +355,12 @@ fn wrong_settings_are_refused() {
         ("steepness", |settings| settings.steepness = 511),
         ("line_contrast", |settings| settings.line_contrast = 1021),
         ("variance", |settings| settings.variance = 20_001),
-        ("reach", |settings| settings.reach = 0),
-        ("reach", |settings| settings.reach = 30),
-        ("noise", |settings| settings.noise = 257),
+        ("most_reach", |settings| settings.most_reach = 0),
+        ("most_reach", |settings| settings.most_reach = 30),
+        ("tolerance", |settings| settings.tolerance = 257),
     ];
     for (name, change) in changes {
-        let mut settings = settings(Field::Top);
+        let mut settings = settings(KeptField::Top);
         change(&mut settings);
         let made = clip(
             Picture::Board,
@@ -382,6 +382,6 @@ fn floats_are_refused() {
         PlaneLayout::Grey,
         (16, 16),
     );
-    let error = clip.eedi2(&settings(Field::Top)).expect_err("floats");
+    let error = clip.eedi2(&settings(KeptField::Top)).expect_err("floats");
     assert!(error.to_string().contains("floats"), "{error}");
 }

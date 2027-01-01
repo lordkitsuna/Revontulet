@@ -3,7 +3,7 @@
 use revontulet_api::Error;
 use revontulet_api::Result;
 
-use crate::Rows;
+use crate::FilledRows;
 
 /// How [`eedi2`](crate::DoublingExt::eedi2) fills in rows. Differences between samples are in
 /// steps of 8-bit video.
@@ -11,7 +11,7 @@ use crate::Rows;
 #[non_exhaustive]
 pub struct Eedi2Settings {
     /// Which rows to fill in.
-    pub rows: Rows,
+    pub rows: FilledRows,
     /// How steep an edge has to be, up to 510. 10 by default. Lower values find weaker edges.
     pub steepness: u16,
     /// How much a line has to stand out from both sides, up to 1020. 20 by default. Lower
@@ -27,10 +27,10 @@ pub struct Eedi2Settings {
     /// How far to look for the direction of an edge, from 1 to 29 samples. 24 by default. In
     /// 4:2:0 and 4:2:2 it is half as far for the colours. More follows flatter edges, and
     /// makes more mistakes.
-    pub reach: u8,
+    pub most_reach: usize,
     /// How much samples along an edge can differ, up to 256. 50 by default. More finds more
     /// directions, and makes more mistakes.
-    pub noise: u16,
+    pub tolerance: u16,
     /// Whether to drop directions that do not fit those around them, after the rows are made.
     /// On by default.
     pub checks_directions: bool,
@@ -42,14 +42,14 @@ pub struct Eedi2Settings {
 impl Default for Eedi2Settings {
     fn default() -> Self {
         Self {
-            rows: Rows::default(),
+            rows: FilledRows::default(),
             steepness: 10,
             line_contrast: 20,
             variance: 20,
             erode_below: 2,
             dilate_from: 4,
-            reach: 24,
-            noise: 50,
+            most_reach: 24,
+            tolerance: 50,
             checks_directions: true,
             checks_corners: false,
         }
@@ -59,11 +59,11 @@ impl Default for Eedi2Settings {
 impl Eedi2Settings {
     pub(crate) fn validate(&self) -> Result<()> {
         for (argument, value, range) in [
-            ("steepness", self.steepness, 0..=510),
-            ("line_contrast", self.line_contrast, 0..=1020),
-            ("variance", self.variance, 0..=20_000),
-            ("reach", self.reach.into(), 1..=29),
-            ("noise", self.noise, 0..=256),
+            ("steepness", self.steepness.into(), 0..=510),
+            ("line_contrast", self.line_contrast.into(), 0..=1020),
+            ("variance", self.variance.into(), 0..=20_000),
+            ("most_reach", self.most_reach, 1..=29),
+            ("tolerance", self.tolerance.into(), 0..=256),
         ] {
             if !range.contains(&value) {
                 return Err(Error::invalid_argument(

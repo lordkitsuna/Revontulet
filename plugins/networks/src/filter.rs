@@ -20,7 +20,7 @@ use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 
-use crate::Weights;
+use crate::NetworkWeights;
 use crate::network;
 use crate::network::Network;
 use crate::network::Reason;
@@ -58,13 +58,13 @@ struct Filtered {
 }
 
 /// Makes a network from the weights, for a clip with that many planes.
-type Make = fn(&Weights, usize) -> std::result::Result<Network, Reason>;
+type Make = fn(&NetworkWeights, usize) -> std::result::Result<Network, Reason>;
 
 /// Which network to run, and how.
 pub(crate) struct Task<'weights> {
     /// The filter's name.
     pub name: &'static str,
-    pub weights: &'weights Weights,
+    pub weights: &'weights NetworkWeights,
     pub network: Make,
     pub strength: f32,
     /// The strength that is 1 for the network.
@@ -280,7 +280,7 @@ mod tests {
         })
     }
 
-    fn task(weights: &Weights, make: Make) -> Task<'_> {
+    fn task(weights: &NetworkWeights, make: Make) -> Task<'_> {
         Task {
             name: "test",
             weights,
@@ -293,7 +293,7 @@ mod tests {
     /// What is behind the edges of a tile must not show.
     #[test]
     fn tiles_leave_no_seams() -> Result<()> {
-        let weights = Weights::open("tests/data/ffdnet_color.pth")?;
+        let weights = NetworkWeights::open("tests/data/ffdnet_color.pth")?;
         let task = task(&weights, ffdnet::network);
         let clip = clip(PlaneLayout::Rgb, 101, 66);
         let network = ffdnet::network(&weights, 3).expect("the weights fit");
@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn enlarged_frames_can_be_too_large() -> Result<()> {
-        let weights = Weights::open("tests/data/artcnn_small.onnx")?;
+        let weights = NetworkWeights::open("tests/data/artcnn_small.onnx")?;
         let task = task(&weights, artcnn::network);
         // 8K becomes 16K.
         assert!(filtered(clip(PlaneLayout::Grey, 7680, 4320), &task).is_ok());
@@ -328,7 +328,7 @@ mod tests {
     /// Such weights make infinite samples, and what is no number.
     #[test]
     fn results_are_held_whatever_the_weights() -> Result<()> {
-        let weights = Weights::open("tests/data/artcnn_large.onnx")?;
+        let weights = NetworkWeights::open("tests/data/artcnn_large.onnx")?;
         let task = task(&weights, |weights, planes| {
             let mut network = artcnn::network(weights, planes)?;
             for number in &mut network.numbers {
@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn enlarged_tiles_leave_no_seams() -> Result<()> {
-        let weights = Weights::open("tests/data/artcnn_large.onnx")?;
+        let weights = NetworkWeights::open("tests/data/artcnn_large.onnx")?;
         let task = task(&weights, artcnn::network);
         let clip = clip(PlaneLayout::Grey, 61, 47);
         let network = artcnn::network(&weights, 1).expect("the weights fit");
@@ -367,7 +367,7 @@ mod tests {
     /// Networks of real size look further than tiles overlap. This one does not.
     #[test]
     fn dpir_works_in_tiles() -> Result<()> {
-        let weights = Weights::open("tests/data/drunet_gray.pth")?;
+        let weights = NetworkWeights::open("tests/data/drunet_gray.pth")?;
         let task = task(&weights, dpir::network);
         let clip = clip(PlaneLayout::Grey, 301, 43);
         let network = dpir::network(&weights, 1).expect("the weights fit");
@@ -386,7 +386,7 @@ mod tests {
     /// The sums of 36 rows for each block make high pictures of high frames.
     #[test]
     fn high_and_narrow_frames_fit() -> Result<()> {
-        let weights = Weights::open("tests/data/ffdnet_gray.pth")?;
+        let weights = NetworkWeights::open("tests/data/ffdnet_gray.pth")?;
         let task = task(&weights, ffdnet::network);
         let cut = filtered_with(clip(PlaneLayout::Grey, 2, 60_000), &task, LARGEST_PICTURE)?;
         revontulet_testkit::check_gpu(&cut, 1e-5);
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn weights_of_other_networks_are_refused() -> Result<()> {
         let refused = |file: &str, make: Make, planes| {
-            let weights = Weights::open(format!("tests/data/{file}.pth"));
+            let weights = NetworkWeights::open(format!("tests/data/{file}.pth"));
             make(&weights.expect("the file is there"), planes).expect_err("it does not fit")
         };
         assert_eq!(

@@ -123,7 +123,7 @@ fn it_decides_as_the_original() {
         limits.sort_unstable();
         limits.dedup();
         for allowed in limits.into_iter().filter(|&allowed| allowed < samples) {
-            settings.allowed = allowed;
+            settings.most_combed = allowed;
             let made = source.clone().combed_frames(&settings);
             let found = marked(&made.expect("valid settings"));
             let expected = counted.most.map(|most| most > allowed);
@@ -136,7 +136,7 @@ fn it_decides_as_the_original() {
 fn every_format_gives_the_same() {
     let mut settings = CombedFramesSettings::default();
     for allowed in [102, 103] {
-        settings.allowed = allowed;
+        settings.most_combed = allowed;
         for (sample, layout) in [
             (SampleFormat::U8, PlaneLayout::Yuv420),
             (SampleFormat::U10, PlaneLayout::Yuv422),
@@ -222,7 +222,7 @@ fn the_shape_counts() {
     let mut settings = CombedFramesSettings::default();
     // The original's `checkCombed` counts 16 in the fullest block.
     for (allowed, expected) in [(15, 1), (16, 0)] {
-        settings.allowed = allowed;
+        settings.most_combed = allowed;
         let made = source.clone().combed_frames(&settings).expect("valid");
         assert_eq!(white_frames(&made), expected, "{allowed} allowed");
     }
@@ -237,7 +237,7 @@ fn large_blocks_are_counted_exactly() {
     // All samples but those of the first row, or of the last one.
     let combed = 1024 * 1023;
     for (allowed, expected) in [(combed - 1, 1), (combed, 0)] {
-        settings.allowed = allowed;
+        settings.most_combed = allowed;
         let made = source.clone().combed_frames(&settings).expect("valid");
         assert_eq!(white_frames(&made), expected, "{allowed} allowed");
         revontulet_testkit::check_gpu(&made, 0.0);
@@ -258,7 +258,7 @@ fn what_cannot_be_done_is_refused() {
             |settings| settings.block_width = 4096,
             "invalid block_width",
         ),
-        (|settings| settings.allowed = 256, "invalid allowed"),
+        (|settings| settings.most_combed = 256, "invalid most_combed"),
     ];
     for (change, part) in changes {
         let mut settings = CombedFramesSettings::default();

@@ -27,6 +27,7 @@ mod sealed;
 mod step_filter;
 
 pub use deblock::DeblockSettings;
+pub use edge_mask::CannySettings;
 pub use edge_mask::EdgeMaskSettings;
 pub use edges_ext::EdgesExt;
 pub use gradient::EdgeOperator;

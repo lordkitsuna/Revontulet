@@ -12,6 +12,7 @@ use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
+use revontulet_smooth::BilateralSettings;
 use revontulet_smooth::ClenseFrames;
 use revontulet_smooth::SmoothExt;
 use revontulet_smooth::TemporalSmoothSettings;
@@ -94,6 +95,21 @@ fn check_repair(modes: RangeInclusive<u8>) {
 
 // Several tests, so that they run at the same time.
 
+fn bilateral(spatial: f32, contrast: f32, guide: Option<Clip>) -> BilateralSettings {
+    let mut settings = BilateralSettings::default();
+    settings.spatial = spatial;
+    settings.contrast = contrast;
+    settings.guide = guide;
+    settings
+}
+
+#[test]
+fn blurs_have_the_documented_defaults() {
+    let usual = BilateralSettings::default();
+    assert_eq!((usual.spatial, usual.contrast), (1.5, 8.0), "both");
+    assert!(usual.guide.is_none(), "no guide");
+}
+
 #[test]
 fn remove_grain_1_to_8_is_exact_on_the_gpu() {
     check_remove_grain(1..=8);
@@ -157,10 +173,10 @@ fn means_are_the_same_on_the_gpu() {
     check(1.0, |clip| clip.flux_smooth(7.0, None));
     check(1.0, |clip| clip.flux_smooth(20.0, Some(9.0)));
     check(1.0, |clip| clip.average_frames(&[1.0, 2.0, 5.0, 2.0, -1.0]));
-    check(1.0, |clip| clip.bilateral(1.5, 12.0));
+    check(1.0, |clip| clip.bilateral(&bilateral(1.5, 12.0, None)));
     check(1.0, |clip| {
         let reference = clip.clone().median(2)?;
-        clip.joint_bilateral(reference, 1.5, 12.0)
+        clip.bilateral(&bilateral(1.5, 12.0, Some(reference)))
     });
 }
 
@@ -168,7 +184,7 @@ fn means_are_the_same_on_the_gpu() {
 fn temporal_smooth_is_the_same_on_the_gpu() {
     let mut settings = TemporalSmoothSettings::default();
     check(1.0, |clip| clip.temporal_smooth(&settings));
-    settings.radius = 6;
+    settings.frames = 6;
     settings.threshold = 90;
     settings.free = 100;
     settings.chroma_threshold = 0;
@@ -213,7 +229,7 @@ fn thresholds_decide_what_is_mixed() {
     assert_eq!(middle(short().flux_smooth(149.0, None)), 200);
     assert_eq!(middle(short().flux_smooth(150.0, None)), 100);
     let mut settings = TemporalSmoothSettings::default();
-    settings.radius = 1;
+    settings.frames = 1;
     settings.threshold = 150;
     settings.free = 150;
     assert_eq!(middle(short().temporal_smooth(&settings)), 200);
@@ -299,7 +315,7 @@ fn invalid_settings_are_refused() {
     let clip = || noisy(SampleFormat::U8, PlaneLayout::Grey, 4);
     let other = noisy(SampleFormat::U10, PlaneLayout::Grey, 4);
     let mut settings = TemporalSmoothSettings::default();
-    settings.strength = 0;
+    settings.full_weight_frames = 0;
     for (name, result) in [
         ("an unknown mode", clip().remove_grain(&[25])),
         ("no mode", clip().remove_grain(&[])),
@@ -313,7 +329,7 @@ fn invalid_settings_are_refused() {
         ("nearly 0", clip().average_frames(&[0.4, 0.3, -0.7])),
         ("infinity", clip().average_frames(&[f32::INFINITY])),
         ("a strength", clip().temporal_smooth(&settings)),
-        ("a blur", clip().bilateral(6.5, 5.0)),
+        ("a blur", clip().bilateral(&bilateral(6.5, 5.0, None))),
     ] {
         assert!(result.is_err(), "{name}");
     }
@@ -371,7 +387,7 @@ fn a_reference_says_where_edges_are() {
     };
     // On its own the dots differ too much to count as alike.
     let made = |clip: Clip, reference: Clip| {
-        let made = clip.joint_bilateral(reference, 2.0, 1.0);
+        let made = clip.bilateral(&bilateral(2.0, 1.0, Some(reference)));
         rows(&render(&made.expect("the settings are valid"), 0))
     };
     let alone = made(picture(dots), picture(dots));

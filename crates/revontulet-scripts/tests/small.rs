@@ -153,7 +153,7 @@ fn masks_of_an_uneven_picture_equal_the_original() {
     let made = made.expect("valid settings");
     check(&made, include_bytes!("data/subtitles_fading_uneven.u8"), 2);
 
-    let made = in_floats(&uneven()).descale_mask(in_floats(&bars()), [80, 56], 12.75);
+    let made = in_floats(&uneven()).descale_mask(in_floats(&bars()), 80, 56, 12.75);
     let made = made.expect("valid settings");
     check(&made, include_bytes!("data/descale_mask_uneven.u8"), 1);
 }
@@ -177,7 +177,7 @@ fn fading_subtitles_are_found_as_in_the_original() {
 fn what_was_not_enlarged_is_found_as_in_the_original() {
     // In floats, as rounding decides close to the threshold otherwise.
     let clip = in_floats(&with_text(235.0, 16.0));
-    let made = clip.descale_mask(in_floats(&clean()), [64, 48], 12.75);
+    let made = clip.descale_mask(in_floats(&clean()), 64, 48, 12.75);
     let made = made.expect("valid settings");
     assert_eq!((made.info().width, made.info().height), (64, 48));
     check(&made, include_bytes!("data/descale_mask.u8"), 1);
@@ -681,7 +681,7 @@ fn masks_reach_white_in_every_format() {
         let masks = [
             clip(false).subtitle_mask(clip(true), Some(4)),
             clip(false).fading_subtitle_mask(clip(true), 20.0, 4),
-            clip(false).descale_mask(clip(true), [WIDTH, HEIGHT], 13.0),
+            clip(false).descale_mask(clip(true), WIDTH, HEIGHT, 13.0),
             clip(false).area_mask(0..4, 0..4, 0.0),
         ];
         for (number, mask) in masks.into_iter().enumerate() {

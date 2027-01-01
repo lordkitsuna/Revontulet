@@ -5,10 +5,10 @@
 //!
 //! ```no_run
 //! use revontulet_networks::NetworksExt;
-//! use revontulet_networks::Weights;
+//! use revontulet_networks::NetworkWeights;
 //!
 //! # fn clean(clip: revontulet_api::Clip) -> revontulet_api::Result<()> {
-//! let weights = Weights::open("ffdnet_color.pth")?;
+//! let weights = NetworkWeights::open("ffdnet_color.pth")?;
 //! let clean = clip.ffdnet(&weights, 5.0)?;
 //! # Ok(())
 //! # }
@@ -28,5 +28,5 @@ mod weights;
 
 pub use networks_ext::NetworksExt;
 pub use settings::DpirSettings;
-pub use settings::Removes;
-pub use weights::Weights;
+pub use settings::DpirTask;
+pub use weights::NetworkWeights;

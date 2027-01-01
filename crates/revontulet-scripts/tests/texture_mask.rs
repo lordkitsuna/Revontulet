@@ -63,10 +63,13 @@ fn samples(mask: &Clip) -> Vec<f32> {
 
 fn settings(radius: usize, range: [f32; 4], blur: usize) -> TextureMaskSettings {
     let mut settings = TextureMaskSettings::default();
-    (settings.radius, settings.range) = (radius, range);
+    settings.radius = radius;
+    let [begins, full, fades, ends] = range;
+    (settings.faintest, settings.strongest) = (begins..full, fades..ends);
     settings.blur = Blur::Mean(blur);
     // The original takes its limits for full range, which is so much more in 16 bits.
-    settings.edges = [40.0, 20.0].map(|strength| strength * 257.0 / 256.0);
+    settings.far_edge_strength *= 257.0 / 256.0;
+    settings.near_edge_strength *= 257.0 / 256.0;
     settings
 }
 
@@ -122,13 +125,18 @@ fn strong_texture_can_be_found() {
         rows.flatten().sum::<f32>() / 240.0
     };
     let usual = TextureMaskSettings::default();
-    assert_eq!((usual.radius, usual.range), (2, [1.75, 2.5, 5.0, 10.0]));
-    assert_eq!((usual.edges, usual.blur), ([40.0, 20.0], Blur::Mean(8)));
+    assert_eq!((usual.radius, usual.blur), (2, Blur::Mean(8)));
+    assert_eq!(
+        (&usual.faintest, &usual.strongest),
+        (&(1.75..2.5), &(5.0..10.0))
+    );
+    let edges = [usual.far_edge_strength, usual.near_edge_strength];
+    assert_eq!(edges, [40.0, 20.0]);
     assert!(mean(&usual) < 10.0, "{}", mean(&usual));
     let mut strong = usual;
-    strong.range = [5.0, 8.0, 20.0, 40.0];
+    (strong.faintest, strong.strongest) = (5.0..8.0, 20.0..40.0);
     assert!(mean(&strong) < 60.0, "{}", mean(&strong));
-    strong.edges = [160.0, 80.0];
+    (strong.far_edge_strength, strong.near_edge_strength) = (160.0, 80.0);
     assert!(mean(&strong) > 240.0, "{}", mean(&strong));
 }
 
@@ -144,15 +152,34 @@ fn only_the_brightness_counts() {
 
 #[test]
 fn what_cannot_be_done_is_refused() {
-    let changes: [(Change, &str); 9] = [
+    let changes: [(Change, &str); 10] = [
         (|settings| settings.radius = 0, "invalid radius"),
         (|settings| settings.radius = 17, "invalid radius"),
-        (|settings| settings.range[0] = -1.0, "invalid range"),
-        (|settings| settings.range[1] = 1.75, "invalid range"),
-        (|settings| settings.range[2] = f32::NAN, "invalid range"),
-        (|settings| settings.range[3] = 256.0, "invalid range"),
-        (|settings| settings.edges[0] = -1.0, "invalid edges"),
-        (|settings| settings.edges[1] = 1531.0, "invalid edges"),
+        (
+            |settings| settings.faintest.start = -1.0,
+            "invalid faintest",
+        ),
+        (|settings| settings.faintest.end = 1.75, "invalid faintest"),
+        (
+            |settings| settings.strongest.start = f32::NAN,
+            "invalid strongest",
+        ),
+        (
+            |settings| settings.strongest.start = 2.5,
+            "invalid strongest",
+        ),
+        (
+            |settings| settings.strongest.end = 256.0,
+            "invalid strongest",
+        ),
+        (
+            |settings| settings.far_edge_strength = -1.0,
+            "invalid far_edge_strength",
+        ),
+        (
+            |settings| settings.near_edge_strength = 1531.0,
+            "invalid near_edge_strength",
+        ),
         (|settings| settings.blur = Blur::Gaussian(-1.0), "invalid"),
     ];
     let sample = SampleFormat::U8;

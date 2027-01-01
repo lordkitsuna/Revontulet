@@ -48,7 +48,7 @@ const MOST_READS: i32 = 64;
 /// How [`motion_blur`](crate::MotionExt::motion_blur) blurs.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct BlurSettings {
+pub struct MotionBlurSettings {
     /// How long the shutter is open, as a share of the time from one frame to the next. From 0
     /// to 2, and 0.5 by default, as is common for films.
     pub shutter: f32,
@@ -57,7 +57,7 @@ pub struct BlurSettings {
     pub step: f32,
 }
 
-impl Default for BlurSettings {
+impl Default for MotionBlurSettings {
     fn default() -> Self {
         Self {
             shutter: 0.5,
@@ -66,7 +66,7 @@ impl Default for BlurSettings {
     }
 }
 
-impl BlurSettings {
+impl MotionBlurSettings {
     fn validate(&self) -> Result<()> {
         let check = |argument, value: f32, least: f32, most: f32| {
             if (least..=most).contains(&value) {
@@ -111,7 +111,11 @@ struct PlaneBlur {
     shader: GpuShader,
 }
 
-pub(crate) fn motion_blur(clip: Clip, motion: &Motion, settings: &BlurSettings) -> Result<Clip> {
+pub(crate) fn motion_blur(
+    clip: Clip,
+    motion: &Motion,
+    settings: &MotionBlurSettings,
+) -> Result<Clip> {
     settings.validate()?;
     motion.check(&clip, NAME, "motion")?;
     let info = clip.info().clone();
@@ -168,7 +172,7 @@ impl PlaneBlur {
     fn new(
         blocks: &Blocks,
         ratios: [usize; 2],
-        settings: &BlurSettings,
+        settings: &MotionBlurSettings,
         sample: SampleFormat,
     ) -> Self {
         let sides = Spread::both(blocks, ratios);
@@ -471,7 +475,7 @@ mod tests {
 
     use super::*;
     use crate::MotionExt;
-    use crate::SearchSettings;
+    use crate::MotionSearchSettings;
     use crate::joined;
 
     /// Five frames that move by 6 samples, of which number `changed` states something else.
@@ -487,9 +491,9 @@ mod tests {
     }
 
     fn blurred(clip: Clip) -> Clip {
-        let motion = moving(9, |_| {}, 9).find_motion(&SearchSettings::default());
+        let motion = moving(9, |_| {}, 9).find_motion(&MotionSearchSettings::default());
         let motion = motion.expect("valid");
-        clip.motion_blur(&motion, &BlurSettings::default())
+        clip.motion_blur(&motion, &MotionBlurSettings::default())
             .expect("valid")
     }
 
@@ -512,10 +516,10 @@ mod tests {
         let made = blurred(clip.clone());
         assert_eq!(unchanged(&made, &clip), [0, 4]);
         let clip = moving(9, |_| {}, 3);
-        let motion = clip.clone().find_motion(&SearchSettings::default());
+        let motion = clip.clone().find_motion(&MotionSearchSettings::default());
         let made = clip
             .clone()
-            .motion_blur(&motion.expect("valid"), &BlurSettings::default())
+            .motion_blur(&motion.expect("valid"), &MotionBlurSettings::default())
             .expect("valid");
         assert_eq!(unchanged(&made, &clip), [0, 2, 3, 4]);
         revontulet_testkit::check_gpu(&made, 1.0);
@@ -552,9 +556,9 @@ mod tests {
     fn rgb_is_refused() {
         let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Rgb, 64, 64);
         let info = ClipInfo::try_new(shape, 5).expect("a valid clip");
-        let motion = moving(9, |_| {}, 9).find_motion(&SearchSettings::default());
+        let motion = moving(9, |_| {}, 9).find_motion(&MotionSearchSettings::default());
         let clip = revontulet_testkit::generated_clip(info);
-        let error = clip.motion_blur(&motion.expect("valid"), &BlurSettings::default());
+        let error = clip.motion_blur(&motion.expect("valid"), &MotionBlurSettings::default());
         assert!(error.expect_err("RGB").to_string().contains("RGB"));
     }
 
@@ -562,7 +566,12 @@ mod tests {
     #[test]
     fn long_ways_have_fewer_reads() {
         let blocks = Blocks::new(8, 4, 64, 64);
-        let plane = PlaneBlur::new(&blocks, [1, 1], &BlurSettings::default(), SampleFormat::F32);
+        let plane = PlaneBlur::new(
+            &blocks,
+            [1, 1],
+            &MotionBlurSettings::default(),
+            SampleFormat::F32,
+        );
         let source = Plane {
             width: 1000,
             height: 1,
@@ -573,8 +582,8 @@ mod tests {
         assert_eq!(found, 33.0 / 129.0);
     }
 
-    fn blur(shutter: f32, step: f32) -> BlurSettings {
-        BlurSettings { shutter, step }
+    fn blur(shutter: f32, step: f32) -> MotionBlurSettings {
+        MotionBlurSettings { shutter, step }
     }
 
     /// White from 4 rows below on.
@@ -649,7 +658,7 @@ mod tests {
         let colours = [1.25, -0.375, 0.25];
         let paint = move |at: revontulet_testkit::Position| colours[at.plane];
         let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-        let made = clip.motion_blur(&fast(None, 3), &BlurSettings::default());
+        let made = clip.motion_blur(&fast(None, 3), &MotionBlurSettings::default());
         let made = made.expect("valid");
         let frame = revontulet_testkit::render_frame(&made, 1).expect("it renders");
         for (plane, colour) in colours.into_iter().enumerate() {
@@ -675,7 +684,7 @@ mod tests {
 
     #[test]
     fn half_of_the_time_is_the_default() {
-        let settings = BlurSettings::default();
+        let settings = MotionBlurSettings::default();
         assert_eq!((settings.shutter, settings.step), (0.5, 1.0));
     }
 }

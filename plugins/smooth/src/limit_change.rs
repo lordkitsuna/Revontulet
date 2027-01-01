@@ -27,7 +27,7 @@ pub struct LimitChangeSettings {
     /// two clips are mixed. 2 by default. 1 leaves nothing between, which can show as edges.
     pub softness: f32,
     /// What to measure the change against, if that is not the original: `ref`.
-    pub measured_against: Option<Clip>,
+    pub guide: Option<Clip>,
 }
 
 impl Default for LimitChangeSettings {
@@ -36,7 +36,7 @@ impl Default for LimitChangeSettings {
             darker: 1.0,
             brighter: 1.0,
             softness: 2.0,
-            measured_against: None,
+            guide: None,
         }
     }
 }
@@ -76,7 +76,7 @@ pub(crate) fn limit_change(
     let planes = clip.info().plane_count();
     let clips: Vec<Clip> = [clip, original]
         .into_iter()
-        .chain(settings.measured_against.clone())
+        .chain(settings.guide.clone())
         .collect();
     let rule = || -> Box<dyn Rule> {
         Box::new(LimitChange {
@@ -88,7 +88,7 @@ pub(crate) fn limit_change(
     };
     let parts = Parts {
         name: NAME,
-        others: &["original", "measured_against"],
+        others: &["original", "guide"],
         sources: (0..clips.len())
             .map(|input| SourceFrame { input, offset: 0 })
             .collect(),

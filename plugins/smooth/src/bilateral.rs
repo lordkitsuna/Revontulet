@@ -28,30 +28,51 @@ struct Bilateral {
     scale: f32,
 }
 
-pub(crate) fn bilateral(clip: Clip, spatial: f32, range: f32) -> Result<Clip> {
-    apply("bilateral", vec![clip], spatial, range)
+/// How [`bilateral`](crate::SmoothExt::bilateral) blurs.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct BilateralSettings {
+    /// How far the blur reaches: the standard deviation of a bell curve, from 0.1 to 6 samples. 1.5
+    /// by default.
+    pub spatial: f32,
+    /// The same for the differences that still count as alike, from 0.1 to 255 in steps of 8-bit
+    /// video. 8 by default.
+    pub contrast: f32,
+    /// Samples count as alike where they are in this clip, if there is one, so edges stay that are
+    /// clear there. None by default.
+    pub guide: Option<Clip>,
 }
 
-pub(crate) fn joint_bilateral(
-    clip: Clip,
-    reference: Clip,
-    spatial: f32,
-    range: f32,
-) -> Result<Clip> {
-    apply("joint_bilateral", vec![clip, reference], spatial, range)
+impl Default for BilateralSettings {
+    fn default() -> Self {
+        Self {
+            spatial: 1.5,
+            contrast: 8.0,
+            guide: None,
+        }
+    }
 }
 
-/// The last clip is the one whose differences count. `range` is in steps of 8-bit video.
-fn apply(name: &'static str, clips: Vec<Clip>, spatial: f32, range: f32) -> Result<Clip> {
-    for (argument, value, most) in [("spatial", spatial, MAX_SPATIAL), ("range", range, 255.0)] {
+pub(crate) fn bilateral(clip: Clip, settings: &BilateralSettings) -> Result<Clip> {
+    const NAME: &str = "bilateral";
+    let &BilateralSettings {
+        spatial, contrast, ..
+    } = settings;
+    for (argument, value, most) in [
+        ("spatial", spatial, MAX_SPATIAL),
+        ("contrast", contrast, 255.0),
+    ] {
         if !(0.1..=most).contains(&value) {
             return Err(Error::invalid_argument(
-                name,
+                NAME,
                 argument,
                 format!("it is {value}, but must be from 0.1 to {most}"),
             ));
         }
     }
+    // The last clip is the one whose differences count.
+    let mut clips = vec![clip];
+    clips.extend(settings.guide.clone());
     let radius = (2.0 * spatial).ceil() as usize;
     let reach = radius.cast_signed();
     let mut weights = Vec::new();
@@ -62,19 +83,19 @@ fn apply(name: &'static str, clips: Vec<Clip>, spatial: f32, range: f32) -> Resu
         }
     }
     let weights: Arc<[f32]> = weights.into();
-    let range = range * point_filter::step(clips[0].info().sample);
+    let contrast = contrast * point_filter::step(clips[0].info().sample);
     let mut rules: Vec<Option<Box<dyn Rule>>> = Vec::new();
     for _ in 0..clips[0].info().plane_count() {
         rules.push(Some(Box::new(Bilateral {
             guide: clips.len() - 1,
             radius,
             weights: Arc::clone(&weights),
-            scale: -0.5 / (range * range),
+            scale: -0.5 / (contrast * contrast),
         })));
     }
     let parts = Parts {
-        name,
-        others: &["reference"],
+        name: NAME,
+        others: &["guide"],
         sources: (0..clips.len())
             .map(|input| SourceFrame { input, offset: 0 })
             .collect(),

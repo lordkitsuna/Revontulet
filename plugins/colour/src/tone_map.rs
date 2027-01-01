@@ -236,7 +236,7 @@ fn invalid(argument: &'static str, reason: String) -> Error {
     Error::invalid_argument(NAME, argument, reason)
 }
 
-pub(crate) fn tone_map(clip: Clip, curve: &ToneCurve, exposure: f32) -> Result<Clip> {
+pub(crate) fn tone_map(clip: Clip, curve: ToneCurve, exposure: f32) -> Result<Clip> {
     let info = clip.info().clone();
     info.validate()?;
     if info.sample != SampleFormat::F32 || info.layout != PlaneLayout::Rgb {
@@ -248,7 +248,7 @@ pub(crate) fn tone_map(clip: Clip, curve: &ToneCurve, exposure: f32) -> Result<C
         let reason = format!("it is {exposure}, but must be from 0.001 to 1000");
         return Err(invalid("exposure", reason));
     }
-    let fraction = Fraction::new(*curve, exposure);
+    let fraction = Fraction::new(curve, exposure);
     let step = |plane| Step {
         rule: Box::new(fraction),
         sources: vec![Source::Plane(plane)],

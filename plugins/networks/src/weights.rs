@@ -12,5 +12,5 @@ mod pickle;
 mod saved;
 mod tensor;
 
-pub use file::Weights;
+pub use file::NetworkWeights;
 pub(crate) use tensor::Tensor;

@@ -28,15 +28,15 @@ pub struct ColoursOverTimeSettings {
     /// How many frames before and after to mix in, from 1 to 10. 2 by default.
     pub frames: usize,
     /// How much a colour of another frame counts, by how much its brightness differs. By default up
-    /// to a difference of 35 steps, with a strength of 0.75 and [`Falloff::Late`].
-    pub brightness: Likeness,
+    /// to a difference of 35 steps, with a strength of 0.75 and [`ColourFalloff::Late`].
+    pub brightness: ColourLikeness,
     /// The same for U, multiplied by what the brightness gives. By default up to 47 steps, with a
-    /// strength of 1 and [`Falloff::Even`].
-    pub u: Likeness,
+    /// strength of 1 and [`ColourFalloff::Even`].
+    pub u: ColourLikeness,
     /// The same for V, with the defaults of U.
-    pub v: Likeness,
+    pub v: ColourLikeness,
     /// How much less frames count that are farther away.
-    pub distance: DistanceWeight,
+    pub distance: ColourDistanceWeight,
     /// The change of brightness from one frame to the next that begins a scene, as for
     /// [`scene_starts`](crate::ScriptsExt::scene_starts). 25.5 by default. Frames of other scenes are
     /// left out. `None` takes the clip for one scene. The guide does not count here.
@@ -50,15 +50,15 @@ pub struct ColoursOverTimeSettings {
 /// How much a sample of another frame counts for each difference in one plane.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct Likeness {
+pub struct ColourLikeness {
     /// The difference from which on it does not count, above 0 and up to 255, in steps of 8-bit
     /// video. It has to be well above the noise, but colours that move fade and leave traces if they
     /// differ by less from what is around them.
-    pub limit: f32,
+    pub most_difference: f32,
     /// How much it counts without a difference, from 0 to 1.
     pub strength: f32,
     /// What happens in between.
-    pub falloff: Falloff,
+    pub falloff: ColourFalloff,
     /// Above 1, differences in between count for more, which removes more noise, and below 1 for less,
     /// which leaves fewer traces. From 0.1 to 10, and 1 by default.
     pub power: f32,
@@ -67,17 +67,17 @@ pub struct Likeness {
 /// How samples count less with a growing difference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Falloff {
-    /// Half at half the limit.
+pub enum ColourFalloff {
+    /// Half at half of `most_difference`.
     Even,
-    /// Still 85 % at half the limit, which removes more noise.
+    /// Still 85 % at half of it, which removes more noise.
     Late,
 }
 
 /// How much frames count by how far away they are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum DistanceWeight {
+pub enum ColourDistanceWeight {
     /// All alike, which removes the most noise.
     #[default]
     Equal,
@@ -94,14 +94,14 @@ impl Default for ColoursOverTimeSettings {
     fn default() -> Self {
         Self {
             frames: 2,
-            brightness: Likeness {
+            brightness: ColourLikeness {
                 strength: 0.75,
-                falloff: Falloff::Late,
-                ..Likeness::new(35.0)
+                falloff: ColourFalloff::Late,
+                ..ColourLikeness::new(35.0)
             },
-            u: Likeness::new(47.0),
-            v: Likeness::new(47.0),
-            distance: DistanceWeight::default(),
+            u: ColourLikeness::new(47.0),
+            v: ColourLikeness::new(47.0),
+            distance: ColourDistanceWeight::default(),
             scene_threshold: Some(25.5),
             guide: None,
         }
@@ -112,23 +112,23 @@ fn invalid(argument: &'static str, reason: String) -> Error {
     Error::invalid_argument(NAME, argument, reason)
 }
 
-impl Likeness {
-    /// Samples count fully without a difference, and not at all from `limit` on.
+impl ColourLikeness {
+    /// Samples count fully without a difference, and not at all from `most_difference` on.
     #[must_use]
-    pub const fn new(limit: f32) -> Self {
+    pub const fn new(most_difference: f32) -> Self {
         Self {
-            limit,
+            most_difference,
             strength: 1.0,
-            falloff: Falloff::Even,
+            falloff: ColourFalloff::Even,
             power: 1.0,
         }
     }
 
     fn validate(&self, argument: &'static str) -> Result<()> {
-        if !(self.limit > 0.0 && self.limit <= 255.0) {
+        if !(self.most_difference > 0.0 && self.most_difference <= 255.0) {
             let reason = format!(
                 "its limit is {}, but must be above 0 and up to 255",
-                self.limit
+                self.most_difference
             );
             return Err(invalid(argument, reason));
         }
@@ -145,10 +145,10 @@ impl Likeness {
 
     /// How much a sample counts whose plane differs by `change`.
     fn weight(&self, change: &Formula) -> Formula {
-        let share = change / self.limit;
+        let share = change / self.most_difference;
         let angle = match self.falloff {
-            Falloff::Even => share * PI,
-            Falloff::Late => &share * &share * PI,
+            ColourFalloff::Even => share * PI,
+            ColourFalloff::Late => &share * &share * PI,
         };
         let weight = (angle.cos() + 1.0) / 2.0;
         let weight = if self.power == 1.0 {
@@ -157,12 +157,12 @@ impl Likeness {
             weight.pow(1.0 / self.power)
         };
         change
-            .is_below(self.limit)
+            .is_below(self.most_difference)
             .choose(weight * self.strength, 0.0)
     }
 }
 
-impl DistanceWeight {
+impl ColourDistanceWeight {
     fn of(self, distance: usize, frames: usize) -> f32 {
         let (distance, frames) = (distance as f32, frames as f32);
         match self {
@@ -260,7 +260,7 @@ fn changes(
     sources: &Sources,
     format: &Clip,
     plane: usize,
-    likeness: &Likeness,
+    likeness: &ColourLikeness,
     settings: &ColoursOverTimeSettings,
 ) -> Result<Clip> {
     // A formula can read 14 pictures. With a guide, those for two distances are too many.

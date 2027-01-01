@@ -4,8 +4,8 @@ use revontulet_api::Frame;
 use revontulet_api::Result;
 use revontulet_api::Sample;
 
-use crate::Field;
-use crate::Rows;
+use crate::FilledRows;
+use crate::KeptField;
 
 /// What the rows of a frame are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,10 +20,10 @@ pub(crate) enum Content {
 }
 
 impl Content {
-    pub(crate) fn of(rows: &Rows) -> Self {
+    pub(crate) fn of(rows: &FilledRows) -> Self {
         match rows {
-            Rows::Doubled(_) => Self::OneField,
-            Rows::DoubledWidth(_) => Self::Columns,
+            FilledRows::Doubled(_) => Self::OneField,
+            FilledRows::DoubledWidth(_) => Self::Columns,
             _ => Self::BothFields,
         }
     }
@@ -34,7 +34,7 @@ impl Content {
 pub(crate) struct Kept<'frame, T> {
     pub rows: Vec<&'frame [T]>,
     /// Which rows of the finished plane they are.
-    pub field: Field,
+    pub field: KeptField,
     /// The missing rows of a clip that shows what to make, if there is one.
     pub guide: Vec<&'frame [T]>,
 }
@@ -44,7 +44,7 @@ impl<'frame, T: Sample> Kept<'frame, T> {
         frame: &'frame Frame,
         guide: Option<&'frame Frame>,
         plane: usize,
-        field: Field,
+        field: KeptField,
         content: Content,
     ) -> Result<Self> {
         let rows = frame.rows::<T>(plane)?;
@@ -80,7 +80,7 @@ impl<'frame, T: Sample> Kept<'frame, T> {
 /// - `is_bottom()` says whether they are the bottom field.
 ///
 /// The shader needs the source `plane` and the number `first_row`: see
-/// [`first_row`](Field::first_row).
+/// [`first_row`](KeptField::first_row).
 pub(crate) fn text(content: Content) -> &'static str {
     match content {
         Content::OneField => {

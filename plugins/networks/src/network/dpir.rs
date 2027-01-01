@@ -11,7 +11,7 @@ use super::layer::Bend;
 use super::layer::Kind;
 use super::layer::Network;
 use super::layer::Packing;
-use crate::Weights;
+use crate::NetworkWeights;
 
 /// How often it halves the picture.
 const SIZES: usize = 3;
@@ -54,7 +54,7 @@ fn after_pairs(builder: &Builder<'_>, part: &str) -> String {
 }
 
 /// `planes` is how many the clip has.
-pub(crate) fn network(weights: &Weights, planes: usize) -> Result<Network, Reason> {
+pub(crate) fn network(weights: &NetworkWeights, planes: usize) -> Result<Network, Reason> {
     let packing = Packing::Whole;
     let mut builder = Builder::new(weights, packing.strength_plane(planes) + 1);
     let mut picture = builder.add(Step::new(Kind::Around, 0), "m_head.weight", None)?;

@@ -36,7 +36,7 @@ impl Costs {
         let weight = (1 << WEIGHT_BITS) as f32;
         Self {
             levels: Levels::new(sample),
-            distance: settings.distance,
+            distance: settings.most_reach,
             radius: settings.radius,
             window: (settings.connects / 3.0 * weight).round() as i32,
             side: settings.steepens * UNITS,

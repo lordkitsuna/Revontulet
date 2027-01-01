@@ -16,19 +16,19 @@ use revontulet_api::SampleFormat;
 use revontulet_doubling::DoublingExt;
 use revontulet_doubling::Eedi2Settings;
 use revontulet_doubling::EnlargeSettings;
+use revontulet_doubling::EnlargeSides;
 use revontulet_doubling::Enlarger;
-use revontulet_doubling::Field;
-use revontulet_doubling::Neurons;
+use revontulet_doubling::FilledRows;
+use revontulet_doubling::KeptField;
+use revontulet_doubling::Nnedi3Neurons;
 use revontulet_doubling::Nnedi3Settings;
-use revontulet_doubling::Rows;
 use revontulet_doubling::SangnomSettings;
-use revontulet_doubling::Sides;
 use revontulet_testkit::Position;
 
 fn settings(times: usize, method: Enlarger) -> EnlargeSettings {
     let mut settings = EnlargeSettings::default();
     settings.times = times;
-    settings.method = method;
+    settings.doubler = method;
     settings
 }
 
@@ -137,10 +137,13 @@ fn nothing_moves() {
 /// darker, which the least mixing would show.
 #[test]
 fn one_side_can_be_enlarged_alone() {
-    for (sides, size) in [(Sides::Width, (128, 48)), (Sides::Height, (64, 96))] {
+    for (sides, size) in [
+        (EnlargeSides::Width, (128, 48)),
+        (EnlargeSides::Height, (64, 96)),
+    ] {
         let sample_at = move |at: Position, times: f32| {
             let (along, other) = match sides {
-                Sides::Width => (at.x, at.y),
+                EnlargeSides::Width => (at.x, at.y),
                 _ => (at.y, at.x),
             };
             let place = (along as f32 + 0.5) / times;
@@ -213,14 +216,14 @@ fn hard_edges_stay_in_the_range() {
 fn settings_of_the_methods_count() {
     let [mut nnedi3, mut eedi2, mut sangnom] = methods();
     if let Enlarger::Nnedi3(settings) = &mut nnedi3 {
-        settings.neurons = Neurons::N128;
+        settings.neurons = Nnedi3Neurons::N128;
     }
     if let Enlarger::Eedi2(settings) = &mut eedi2 {
         settings.steepness = 510;
         settings.line_contrast = 1020;
     }
     if let Enlarger::Sangnom(settings) = &mut sangnom {
-        settings.strength = [0.0; 3];
+        settings.threshold = [0.0; 3];
     }
     for (changed, usual) in [nnedi3, eedi2, sangnom].into_iter().zip(methods()) {
         let made = |method| {
@@ -234,7 +237,7 @@ fn settings_of_the_methods_count() {
     }
 }
 
-fn doubled(clip: Clip, method: &Enlarger, rows: Rows) -> Result<Clip> {
+fn doubled(clip: Clip, method: &Enlarger, rows: FilledRows) -> Result<Clip> {
     match method {
         Enlarger::Nnedi3(settings) => {
             let mut settings = settings.clone();
@@ -274,14 +277,15 @@ fn width_doubles_as_height_does() {
         })
     };
     for layout in [PlaneLayout::Grey, PlaneLayout::Yuv420] {
-        for (method, field) in methods()
-            .iter()
-            .zip([Field::Top, Field::Bottom, Field::Top])
+        for (method, field) in
+            methods()
+                .iter()
+                .zip([KeptField::Top, KeptField::Bottom, KeptField::Top])
         {
             let high = clip(layout, 96, 40, false);
-            let high = doubled(high, method, Rows::Doubled(field)).expect("valid");
+            let high = doubled(high, method, FilledRows::Doubled(field)).expect("valid");
             let wide = clip(layout, 40, 96, true);
-            let wide = doubled(wide, method, Rows::DoubledWidth(field)).expect("valid");
+            let wide = doubled(wide, method, FilledRows::DoubledWidth(field)).expect("valid");
             let high = revontulet_testkit::render_frame(&high, 0).expect("it renders");
             let frame = revontulet_testkit::render_frame(&wide, 0).expect("it renders");
             for plane in 0..layout.plane_count() {
@@ -312,7 +316,7 @@ fn colours_in_422_are_searched_as_far() {
         };
         let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
         let mut settings = Eedi2Settings::default();
-        settings.rows = Rows::DoubledWidth(Field::Top);
+        settings.rows = FilledRows::DoubledWidth(KeptField::Top);
         let made = clip.eedi2(&settings).expect("valid");
         revontulet_testkit::render_frame(&made, 0).expect("it renders")
     };

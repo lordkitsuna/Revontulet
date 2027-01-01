@@ -21,14 +21,14 @@ pub trait FrequencyExt: Sealed + Sized {
     /// and the ones around it, and removes the weak frequencies of all of them together.
     ///
     /// It is best run twice, the second time with the first result as
-    /// [`basic`](Bm3dSettings::basic).
+    /// [`guide`](Bm3dSettings::guide).
     ///
     /// Frames around the current one that are interlaced or state other colours are not
     /// used.
     ///
     /// # Errors
-    /// For settings out of range, planes smaller than a block, and a basic clip that does
-    /// not fit. Also, when rendering, if a frame is interlaced, as its rows belong to two
+    /// For settings out of range, planes smaller than a block, and a guide that does not
+    /// fit. Also, when rendering, if a frame is interlaced, as its rows belong to two
     /// moments.
     fn bm3d(self, settings: &Bm3dSettings) -> Result<Clip>;
 
@@ -69,8 +69,8 @@ pub trait FrequencyExt: Sealed + Sized {
     /// used.
     ///
     /// # Errors
-    /// For settings out of range, planes smaller than a block, and a basic clip that does
-    /// not fit. Also, when rendering, if a frame is interlaced, as its rows belong to two
+    /// For settings out of range, planes smaller than a block, and a guide that does not
+    /// fit. Also, when rendering, if a frame is interlaced, as its rows belong to two
     /// moments.
     fn wnnm(self, settings: &WnnmSettings) -> Result<Clip>;
 }

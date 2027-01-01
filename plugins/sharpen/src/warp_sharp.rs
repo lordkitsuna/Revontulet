@@ -23,7 +23,7 @@ use crate::warp::Warp;
 const NAME: &str = "warp_sharp";
 
 /// Each takes two passes over the picture.
-const MAX_BLUR_PASSES: u8 = 32;
+const MAX_BLUR_PASSES: usize = 32;
 
 /// How to sharpen.
 #[derive(Clone, Debug)]
@@ -35,7 +35,7 @@ pub struct WarpSharpSettings {
     /// How to blur the edges before moving samples.
     pub blur: WarpBlur,
     /// How often to do that, up to 32. More sharpens less.
-    pub blur_passes: u8,
+    pub blur_passes: usize,
     /// How far to move samples. Below 0 it blurs instead. 0 leaves the plane
     /// alone.
     pub depth: i8,
@@ -163,7 +163,7 @@ impl Builder {
 
     /// Adds the steps that make the edge mask of a plane, and gives the number of
     /// its picture.
-    fn add_mask(&mut self, plane: usize, blur_passes: u8) -> usize {
+    fn add_mask(&mut self, plane: usize, blur_passes: usize) -> usize {
         let is_integer = self.is_integer();
         let mask = self.add_scratch(plane);
         let find = EdgeMask {

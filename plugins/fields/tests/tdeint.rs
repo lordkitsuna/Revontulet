@@ -15,11 +15,11 @@ use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
 use revontulet_api::SampleFormat;
-use revontulet_fields::Agreement;
 use revontulet_fields::CombMetric;
-use revontulet_fields::Contrast;
 use revontulet_fields::FieldsExt;
-use revontulet_fields::Neighbours;
+use revontulet_fields::TdeintAgreement;
+use revontulet_fields::TdeintContrast;
+use revontulet_fields::TdeintNeighbours;
 use revontulet_fields::TdeintSettings;
 use revontulet_testkit::Position;
 
@@ -83,19 +83,23 @@ fn all_settings_equal_the_original() {
         (|with| with.length = 7, 0xaef8_31ed),
         (|with| with.length = 9, 0xd91a_5e5b),
         (|with| with.length = 16, 0x6aa4_9bae),
-        (|with| with.agreement = Agreement::Never, 0xa959_a00e),
-        (|with| with.agreement = Agreement::Always, 0x94ea_ad70),
-        (|with| with.neighbours = Neighbours::Four, 0x0399_6d56),
+        (|with| with.agreement = TdeintAgreement::Never, 0xa959_a00e),
+        (|with| with.agreement = TdeintAgreement::Always, 0x94ea_ad70),
+        (|with| with.neighbours = TdeintNeighbours::Four, 0x0399_6d56),
         (
-            |with| (with.neighbours, with.contrast) = (Neighbours::Four, Contrast::Largest),
+            |with| {
+                (with.neighbours, with.contrast) = (TdeintNeighbours::Four, TdeintContrast::Largest)
+            },
             0x284e_a787,
         ),
-        (|with| with.contrast = Contrast::Largest, 0xe837_cdfa),
+        (|with| with.contrast = TdeintContrast::Largest, 0xe837_cdfa),
         (
-            |with| (with.neighbours, with.contrast) = (Neighbours::Four, Contrast::Range),
+            |with| {
+                (with.neighbours, with.contrast) = (TdeintNeighbours::Four, TdeintContrast::Range)
+            },
             0x6ed9_c8e6,
         ),
-        (|with| with.contrast = Contrast::Range, 0xb385_5131),
+        (|with| with.contrast = TdeintContrast::Range, 0xb385_5131),
         (|with| with.noise = 0.0, 0xdf48_5ea8),
         (|with| with.min_threshold = 9.0, 0xd4e1_8829),
         (|with| with.max_threshold = 8.0, 0x93a7_b3c0),
@@ -300,7 +304,7 @@ fn moving_samples_come_from_the_guide() {
     let numbered = |at: Position| at.frame as f32;
     let guide = revontulet_testkit::painted_clip(info, FrameProperties::default(), numbered);
     let mut settings = TdeintSettings::default();
-    settings.guide = Some(guide);
+    settings.fallback = Some(guide);
     let made = clip.tdeint(&settings).expect("valid");
     revontulet_testkit::check_gpu(&made, 0.0);
     // Frame 12 keeps the top field, so the odd rows are filled in.
@@ -393,8 +397,8 @@ fn wrong_settings_are_refused() {
         (|with| with.comb_threshold = Some(-1.0), "comb_threshold"),
         (|with| with.order = FieldOrder::Progressive, "order"),
         (
-            |with| with.guide = Some(patchy_clip(SampleFormat::U8, PlaneLayout::Grey, 4)),
-            "guide",
+            |with| with.fallback = Some(patchy_clip(SampleFormat::U8, PlaneLayout::Grey, 4)),
+            "fallback",
         ),
     ];
     for (change, name) in wrong {

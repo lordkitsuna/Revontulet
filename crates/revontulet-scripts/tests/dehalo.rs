@@ -157,8 +157,8 @@ fn fine_equals_the_original() {
 fn all_settings_of_fine_equal_the_original() {
     let made = grey().fine_dehalo(&fine_settings(|settings| {
         settings.radius = 1;
-        settings.strong_edges = [40.0, 200.0];
-        settings.all_edges = [150.0, 250.0];
+        settings.strong_edges = 40.0..200.0;
+        settings.all_edges = 150.0..250.0;
         settings.alpha.blur = 2.0;
         settings.alpha.enlargement = 1.0;
         settings.alpha.dark = 0.5;
@@ -167,8 +167,8 @@ fn all_settings_of_fine_equal_the_original() {
     check(made, &grey(), &expected, 0.0008);
     let made = grey().fine_dehalo(&fine_settings(|settings| {
         settings.radius = 4;
-        settings.strong_edges = [150.0, 240.0];
-        settings.all_edges = [60.0, 240.0];
+        settings.strong_edges = 150.0..240.0;
+        settings.all_edges = 60.0..240.0;
     }));
     let expected = floats(include_bytes!("data/dehalo_fine_wide.f32"));
     check(made, &grey(), &expected, 0.0008);
@@ -181,7 +181,7 @@ fn dering_equals_the_original() {
     check(made, &grey(), &expected, 0.0008);
     let mut settings = DeringSettings::default();
     settings.radius = 2;
-    settings.edges = 30.0;
+    settings.edge_strength = 30.0;
     settings.includes_edges = true;
     settings.sharpness = 0.0;
     settings.darker = 20.0;
@@ -208,9 +208,9 @@ fn what_moves_samples_equals_the_original() {
         0.0,
     );
     let mut settings = EdgeCleanerSettings::default();
-    settings.strength = 10;
+    settings.depth = 10;
     settings.spares_detail = true;
-    settings.holds = true;
+    settings.limits_change = true;
     let made = source.clone().edge_cleaner(&settings);
     let expected = numbers(include_bytes!("data/cleaner_changed.u8"));
     check(made, &source, &expected, 0.0);
@@ -219,7 +219,7 @@ fn what_moves_samples_equals_the_original() {
     check(made, &source, &numbers(include_bytes!("data/yahr.u8")), 2.0);
     let mut settings = YahrSettings::default();
     settings.depth = 16;
-    settings.blur = 2;
+    settings.blur_passes = 2;
     settings.expand = None;
     let made = source.clone().yahr(&settings);
     check(
@@ -265,8 +265,8 @@ fn dots_and_grain_equal_the_original() {
     let source = dots(SampleFormat::U8);
     let numbers = |bytes: &[u8]| -> Vec<f32> { bytes.iter().copied().map(f32::from).collect() };
     let mut settings = EdgeCleanerSettings::default();
-    settings.strength = 60;
-    settings.holds = true;
+    settings.depth = 60;
+    settings.limits_change = true;
     let made = source.clone().edge_cleaner(&settings);
     let expected = numbers(include_bytes!("data/dots_cleaner.u8"));
     check(made, &source, &expected, 1.0);
@@ -307,7 +307,7 @@ fn the_outermost_samples_stay() {
     let source = dots(SampleFormat::U8);
     let before = samples(&source);
     let mut cleaner = EdgeCleanerSettings::default();
-    cleaner.strength = 60;
+    cleaner.depth = 60;
     for made in [
         source.clone().dering(&DeringSettings::default()),
         source.clone().edge_cleaner(&cleaner),
@@ -336,7 +336,7 @@ fn dering_finds_the_same_edges_in_grain() {
         steps.min(255) as f32 / 255.0
     });
     let mut settings = DeringSettings::default();
-    settings.edges = 90.0;
+    settings.edge_strength = 90.0;
     // With it goes how much brighter samples may get.
     settings.darker = 40.0;
     let made = source.clone().dering(&settings);
@@ -349,7 +349,7 @@ fn dering_uses_the_clip_it_is_given() {
     let source = grey();
     let mut settings = DeringSettings::default();
     let own = samples(&source.clone().dering(&settings).expect("valid settings"));
-    settings.smooth = Some(source.clone().median(2).expect("a valid radius"));
+    settings.smoothed = Some(source.clone().median(2).expect("a valid radius"));
     let given = samples(&source.clone().dering(&settings).expect("valid settings"));
     assert!(own != given, "it is the same as without");
 
@@ -358,7 +358,7 @@ fn dering_uses_the_clip_it_is_given() {
         PlaneLayout::Grey,
         FrameProperties::default(),
     );
-    settings.smooth = Some(other);
+    settings.smoothed = Some(other);
     source.dering(&settings).expect_err("another format");
 }
 
@@ -428,11 +428,9 @@ fn what_cannot_be_done_is_refused() {
         ("radius", |settings| settings.radius = 0),
         ("radius", |settings| settings.radius = 17),
         ("strong_edges", |settings| {
-            settings.strong_edges = [80.0, 80.0]
+            settings.strong_edges = 80.0..80.0
         }),
-        ("all_edges", |settings| {
-            settings.all_edges = [f32::NAN, 80.0]
-        }),
+        ("all_edges", |settings| settings.all_edges = f32::NAN..80.0),
     ];
     for (name, change) in changes {
         let error = grey().fine_dehalo(&fine_settings(change)).expect_err(name);
@@ -440,7 +438,7 @@ fn what_cannot_be_done_is_refused() {
     }
     let changes: [(&str, DeringChange); 5] = [
         ("radius", |settings| settings.radius = 0),
-        ("edges", |settings| settings.edges = 256.0),
+        ("edge_strength", |settings| settings.edge_strength = 256.0),
         ("sharpness", |settings| settings.sharpness = -1.0),
         ("darker", |settings| settings.darker = f32::NAN),
         ("brighter", |settings| settings.brighter = Some(-1.0)),
@@ -453,7 +451,7 @@ fn what_cannot_be_done_is_refused() {
     }
     let changes: [(&str, YahrChange); 5] = [
         ("depth", |settings| settings.depth = 65),
-        ("blur", |settings| settings.blur = 17),
+        ("blur_passes", |settings| settings.blur_passes = 17),
         ("expand", |settings| settings.expand = Some(0)),
         ("expand", |settings| settings.expand = Some(33)),
         ("weakest", |settings| settings.weakest = f32::NAN),
@@ -465,9 +463,9 @@ fn what_cannot_be_done_is_refused() {
         assert!(error.to_string().contains(name), "{error}");
     }
     let mut settings = EdgeCleanerSettings::default();
-    settings.strength = 65;
-    let error = grey().edge_cleaner(&settings).expect_err("strength");
-    assert!(error.to_string().contains("strength"), "{error}");
+    settings.depth = 65;
+    let error = grey().edge_cleaner(&settings).expect_err("depth");
+    assert!(error.to_string().contains("depth"), "{error}");
 
     let rgb = clip(
         SampleFormat::U8,

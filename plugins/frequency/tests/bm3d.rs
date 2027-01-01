@@ -100,7 +100,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| with.step = 3,
+            |with| with.block_step = 3,
             false,
             [
                 65.525, 65.913, 111.108, 85.219, 113.376, 124.863, 63.577, 81.649, 129.221, 98.452,
@@ -108,7 +108,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| with.step = 3,
+            |with| with.block_step = 3,
             true,
             [
                 65.782, 66.379, 109.812, 83.629, 114.632, 115.726, 71.424, 83.841, 131.808, 96.208,
@@ -116,7 +116,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.step, with.range) = (1, 2),
+            |with| (with.block_step, with.radius) = (1, 2),
             false,
             [
                 65.605, 65.872, 110.707, 84.459, 112.63, 109.444, 71.137, 82.584, 130.093, 97.769,
@@ -124,7 +124,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.step, with.range) = (1, 2),
+            |with| (with.block_step, with.radius) = (1, 2),
             true,
             [
                 64.371, 66.676, 109.422, 83.239, 113.537, 113.649, 71.34, 84.29, 132.824, 95.29,
@@ -132,7 +132,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.step, with.range) = (5, 16),
+            |with| (with.block_step, with.radius) = (5, 16),
             false,
             [
                 62.059, 66.792, 112.295, 84.169, 113.98, 117.239, 76.512, 82.024, 129.476, 98.929,
@@ -140,7 +140,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.step, with.range) = (5, 16),
+            |with| (with.block_step, with.radius) = (5, 16),
             true,
             [
                 63.625, 67.432, 110.122, 84.151, 114.799, 114.344, 75.732, 83.443, 131.502, 96.266,
@@ -164,7 +164,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.frames, with.step) = (4, 6),
+            |with| (with.frames, with.block_step) = (4, 6),
             false,
             [
                 66.338, 66.716, 108.896, 82.333, 119.551, 117.946, 76.743, 81.394, 128.274, 98.956,
@@ -172,7 +172,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.frames, with.step) = (4, 6),
+            |with| (with.frames, with.block_step) = (4, 6),
             true,
             [
                 66.467, 66.873, 108.805, 81.788, 117.277, 116.028, 76.44, 83.895, 132.426, 95.503,
@@ -180,7 +180,14 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.frames, with.followed, with.followed_range, with.range) = (2, 5, 2, 3),
+            |with| {
+                (
+                    with.frames,
+                    with.followed,
+                    with.followed_radius,
+                    with.radius,
+                ) = (2, 5, 2, 3)
+            },
             false,
             [
                 66.338, 69.049, 105.692, 83.335, 119.49, 117.256, 72.909, 87.437, 128.043, 98.565,
@@ -188,7 +195,14 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.frames, with.followed, with.followed_range, with.range) = (2, 5, 2, 3),
+            |with| {
+                (
+                    with.frames,
+                    with.followed,
+                    with.followed_radius,
+                    with.radius,
+                ) = (2, 5, 2, 3)
+            },
             true,
             [
                 66.467, 68.183, 106.816, 81.85, 117.022, 116.009, 75.1, 85.487, 130.885, 94.837,
@@ -196,7 +210,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.frames, with.followed, with.followed_range) = (1, 8, 8),
+            |with| (with.frames, with.followed, with.followed_radius) = (1, 8, 8),
             false,
             [
                 66.338, 67.979, 110.379, 83.35, 119.551, 115.583, 73.293, 82.658, 132.246, 98.918,
@@ -204,7 +218,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.frames, with.followed, with.followed_range) = (1, 8, 8),
+            |with| (with.frames, with.followed, with.followed_radius) = (1, 8, 8),
             true,
             [
                 66.467, 68.144, 107.381, 82.304, 117.277, 115.258, 74.246, 84.424, 130.822, 97.281,
@@ -224,7 +238,7 @@ fn all_settings_equal_the_original() {
                 }
                 change(&mut settings);
                 let name = format!("{settings:?} {has_basic}");
-                settings.basic = has_basic.then(|| clean_clip(clip.info()));
+                settings.guide = has_basic.then(|| clean_clip(clip.info()));
                 let made = clip.bm3d(&settings).expect("valid");
                 check_samples(&made, 0, expected, &name);
                 check_gpu(&made, has_basic);
@@ -237,7 +251,7 @@ fn all_settings_equal_the_original() {
 fn shared_places_equal_the_original() {
     let clip = noisy_clip(SampleFormat::F32, PlaneLayout::Yuv444, (43, 29));
     let mut settings = Bm3dSettings::default();
-    (settings.sigma, settings.frames, settings.step) = ([10.0; 3], 1, 5);
+    (settings.sigma, settings.frames, settings.block_step) = ([10.0; 3], 1, 5);
     settings.shares_places = true;
     let made = clip.clone().bm3d(&settings).expect("valid");
     check_samples(
@@ -250,7 +264,7 @@ fn shared_places_equal_the_original() {
         "noisy",
     );
     check_gpu(&made, false);
-    settings.basic = Some(clean_clip(clip.info()));
+    settings.guide = Some(clean_clip(clip.info()));
     let made = clip.bm3d(&settings).expect("valid");
     check_samples(
         &made,
@@ -259,7 +273,7 @@ fn shared_places_equal_the_original() {
             78.76, 86.73, 131.734, 105.148, 135.184, 134.727, 98.303, 103.293, 66.428, 116.438,
             71.293, 66.056,
         ],
-        "basic",
+        "guide",
     );
     check_gpu(&made, true);
 }
@@ -270,9 +284,9 @@ fn shared_places_equal_the_original() {
 fn shared_places_come_from_the_first_plane() {
     let clip = noisy_clip(SampleFormat::F32, PlaneLayout::Yuv444, (43, 29));
     let mut settings = Bm3dSettings::default();
-    (settings.sigma, settings.frames, settings.step) = ([0.0, 10.0, 5.0], 1, 5);
+    (settings.sigma, settings.frames, settings.block_step) = ([0.0, 10.0, 5.0], 1, 5);
     settings.shares_places = true;
-    settings.basic = Some(clean_clip(clip.info()));
+    settings.guide = Some(clean_clip(clip.info()));
     let made = clip.bm3d(&settings).expect("valid");
     check_samples(
         &made,
@@ -304,7 +318,7 @@ fn strong_contrast_is_the_same_on_the_gpu() {
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     let mut settings = Bm3dSettings::default();
     (settings.sigma, settings.frames) = ([60.0; 3], 1);
-    settings.basic = Some(clip.clone());
+    settings.guide = Some(clip.clone());
     let made = clip.bm3d(&settings).expect("valid");
     revontulet_testkit::check_gpu(&made, 1.0);
 }
@@ -324,7 +338,7 @@ fn small_planes_work() {
     settings.followed = 8;
     for size in [(8, 8), (9, 8), (8, 11), (17, 9)] {
         for step in [1, 3, 8] {
-            settings.step = step;
+            settings.block_step = step;
             let clip = noisy_clip(SampleFormat::F32, PlaneLayout::Grey, size);
             let made = clip.bm3d(&settings).expect("valid");
             check_gpu(&made, false);
@@ -346,7 +360,7 @@ fn all_formats_are_the_same_on_the_gpu() {
             let mut settings = Bm3dSettings::default();
             settings.sigma = [6.0, 0.0, 9.0];
             settings.frames = 1;
-            settings.basic = Some(clean_clip(clip.info()));
+            settings.guide = Some(clean_clip(clip.info()));
             let made = clip.clone().bm3d(&settings).expect("valid");
             // Halves can be rounded to either side.
             let is_float = sample == SampleFormat::F32;
@@ -425,9 +439,9 @@ fn unlike_frames_are_left_out() {
     for has_basic in [false, true] {
         let mut settings = Bm3dSettings::default();
         (settings.sigma, settings.frames) = ([10.0; 3], 1);
-        settings.basic = has_basic.then(|| basic_alone.clone());
+        settings.guide = has_basic.then(|| basic_alone.clone());
         let alone = alone.clone().bm3d(&settings).expect("valid");
-        settings.basic = has_basic.then(|| clean_clip(clip.info()));
+        settings.guide = has_basic.then(|| clean_clip(clip.info()));
         let unlike = vec![coloured.clone(), plain.clone(), interlaced.clone()];
         let made = stated::stated(clip.clone(), unlike).bm3d(&settings);
         let made = made.expect("valid");
@@ -460,15 +474,15 @@ fn wrong_settings_are_refused() {
     let wrong: [Wrong; 12] = [
         (|with| with.sigma[1] = -1.0, "sigma"),
         (|with| with.sigma[2] = f32::NAN, "sigma"),
-        (|with| with.step = 0, "step"),
-        (|with| with.step = 9, "step"),
-        (|with| with.range = 0, "range"),
-        (|with| with.range = 17, "range"),
+        (|with| with.block_step = 0, "block_step"),
+        (|with| with.block_step = 9, "block_step"),
+        (|with| with.radius = 0, "radius"),
+        (|with| with.radius = 17, "radius"),
         (|with| with.frames = 5, "frames"),
         (|with| with.followed = 0, "followed"),
         (|with| with.followed = 9, "followed"),
-        (|with| with.followed_range = 0, "followed_range"),
-        (|with| with.followed_range = 9, "followed_range"),
+        (|with| with.followed_radius = 0, "followed_radius"),
+        (|with| with.followed_radius = 9, "followed_radius"),
         (|with| with.shares_places = true, "shares_places"),
     ];
     let refused = |clip: Clip, settings: &Bm3dSettings, name: &str| {
@@ -485,8 +499,8 @@ fn wrong_settings_are_refused() {
     }
     let mut settings = Bm3dSettings::default();
     let other = common::clip(SampleFormat::U8, PlaneLayout::Yuv420, (16, 16), 3);
-    settings.basic = Some(other);
-    refused(clip, &settings, "basic");
+    settings.guide = Some(other);
+    refused(clip, &settings, "guide");
     // The first plane is large enough, but the others are not.
     let small = common::clip(SampleFormat::U8, PlaneLayout::Yuv420, (14, 16), 1);
     refused(small.clone(), &Bm3dSettings::default(), "clip");

@@ -17,10 +17,10 @@ mod shimmer;
 
 pub(crate) use deinterlace::Work;
 pub(crate) use deinterlace::qtgmc;
-pub use settings::BackBlend;
-pub use settings::Lossless;
-pub use settings::NoiseRows;
+pub use settings::QtgmcBackBlend;
+pub use settings::QtgmcLossless;
 pub use settings::QtgmcNoise;
+pub use settings::QtgmcNoiseRows;
 pub use settings::QtgmcSettings;
-pub use settings::SharpenLimit;
-pub use settings::SourceMatch;
+pub use settings::QtgmcSharpenLimit;
+pub use settings::QtgmcSourceMatch;

@@ -49,28 +49,57 @@ impl Default for EdgeMaskSettings {
     }
 }
 
+/// How [`canny`](crate::EdgesExt::canny) finds edges.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct CannySettings {
+    /// How strong edges are. The operator cannot be [`EdgeOperator::Kirsch`], which gives no
+    /// direction.
+    pub edges: EdgeMaskSettings,
+    /// An edge starts where it is at least this strong, in steps of 8-bit video. 8 by default.
+    pub high: f32,
+    /// It goes on while it is at least this strong: above 0 and at most `high`. 1 by default.
+    pub low: f32,
+}
+
+impl Default for CannySettings {
+    fn default() -> Self {
+        Self {
+            edges: EdgeMaskSettings::default(),
+            high: 8.0,
+            low: 1.0,
+        }
+    }
+}
+
 fn invalid(filter: &'static str, argument: &'static str, reason: String) -> Error {
     Error::invalid_argument(filter, argument, reason)
 }
 
-fn check(filter: &'static str, settings: &EdgeMaskSettings) -> Result<()> {
+/// `names` are those of `blur` and `scale`.
+fn check(
+    filter: &'static str,
+    names: [&'static str; 2],
+    settings: &EdgeMaskSettings,
+) -> Result<()> {
+    let [blur, scale] = names;
     if !(0.0..=MAX_BLUR).contains(&settings.blur) {
         let reason = format!("it is {}, but must be from 0 to {MAX_BLUR}", settings.blur);
-        return Err(invalid(filter, "blur", reason));
+        return Err(invalid(filter, blur, reason));
     }
     if !(settings.scale > 0.0 && settings.scale <= MAX_SCALE) {
         let reason = format!(
             "it is {}, but must be above 0 and at most {MAX_SCALE}",
             settings.scale
         );
-        return Err(invalid(filter, "scale", reason));
+        return Err(invalid(filter, scale, reason));
     }
     Ok(())
 }
 
 pub(crate) fn edge_mask(clip: Clip, settings: &EdgeMaskSettings) -> Result<Clip> {
     const NAME: &str = "edge_mask";
-    check(NAME, settings)?;
+    check(NAME, ["blur", "scale"], settings)?;
     let mut builder = Builder::new(NAME, clip.info().clone(), settings);
     let most = clip.info().sample.is_float().then_some(1.0);
     for plane in 0..builder.parts.output.plane_count() {
@@ -80,12 +109,17 @@ pub(crate) fn edge_mask(clip: Clip, settings: &EdgeMaskSettings) -> Result<Clip>
     Ok(step_filter::apply(clip, builder.parts))
 }
 
-pub(crate) fn canny(clip: Clip, settings: &EdgeMaskSettings, high: f32, low: f32) -> Result<Clip> {
+pub(crate) fn canny(clip: Clip, settings: &CannySettings) -> Result<Clip> {
     const NAME: &str = "canny";
-    check(NAME, settings)?;
-    if settings.operator == EdgeOperator::Kirsch {
+    let &CannySettings {
+        ref edges,
+        high,
+        low,
+    } = settings;
+    check(NAME, ["edges.blur", "edges.scale"], edges)?;
+    if edges.operator == EdgeOperator::Kirsch {
         let reason = "Kirsch gives no direction, which this needs".to_owned();
-        return Err(invalid(NAME, "operator", reason));
+        return Err(invalid(NAME, "edges.operator", reason));
     }
     if !high.is_finite() {
         let reason = format!("it is {high}, but must be a finite number");
@@ -98,7 +132,7 @@ pub(crate) fn canny(clip: Clip, settings: &EdgeMaskSettings, high: f32, low: f32
     let sample = clip.info().sample;
     let mut slopes = clip.info().clone();
     slopes.sample = SampleFormat::F32;
-    let mut builder = Builder::new(NAME, slopes, settings);
+    let mut builder = Builder::new(NAME, slopes, edges);
     for plane in 0..builder.parts.output.plane_count() {
         let blurred = builder.add_blur(plane);
         let (slope, direction) = (builder.add_scratch(plane), builder.add_scratch(plane));

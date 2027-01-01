@@ -89,7 +89,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.sigma, with.step) = ([10.0; 3], 3),
+            |with| (with.sigma, with.block_step) = ([10.0; 3], 3),
             false,
             [
                 65.828, 66.788, 109.53, 129.926, 121.526, 89.313, 69.553, 83.043, 132.868, 67.426,
@@ -97,7 +97,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.sigma, with.range) = ([10.0; 3], 3),
+            |with| (with.sigma, with.radius) = ([10.0; 3], 3),
             false,
             [
                 65.828, 67.702, 107.785, 133.211, 121.468, 89.313, 69.361, 84.215, 135.473, 60.721,
@@ -142,7 +142,7 @@ fn all_settings_equal_the_original() {
         (
             |with| {
                 (with.sigma, with.frames) = ([10.0; 3], 2);
-                (with.followed, with.followed_range) = (4, 2);
+                (with.followed, with.followed_radius) = (4, 2);
             },
             false,
             [
@@ -153,7 +153,7 @@ fn all_settings_equal_the_original() {
         (
             |with| {
                 (with.sigma, with.frames) = ([10.0; 3], 2);
-                (with.keeps_mean, with.step) = (true, 5);
+                (with.keeps_mean, with.block_step) = (true, 5);
             },
             true,
             [
@@ -164,7 +164,7 @@ fn all_settings_equal_the_original() {
         (
             |with| {
                 (with.sigma, with.frames) = ([6.0; 3], 3);
-                (with.followed, with.followed_range) = (1, 6);
+                (with.followed, with.followed_radius) = (1, 6);
             },
             false,
             [
@@ -192,7 +192,7 @@ fn all_settings_equal_the_original() {
     for (number, (change, has_basic, expected)) in cases.into_iter().enumerate() {
         let mut settings = WnnmSettings::default();
         change(&mut settings);
-        settings.basic = has_basic.then(|| clean_clip(clip.info()));
+        settings.guide = has_basic.then(|| clean_clip(clip.info()));
         let made = clip.clone().wnnm(&settings).expect("valid");
         check_samples(&made, 0, expected, &format!("case {number}"));
         check_gpu(&made);
@@ -286,7 +286,7 @@ fn black_beside_noise_is_the_same_on_the_gpu() {
     let clip =
         revontulet_testkit::painted_clip(clip.info().clone(), FrameProperties::default(), paint);
     let mut settings = WnnmSettings::default();
-    settings.step = 6;
+    settings.block_step = 6;
     for sigma in [3.0, 10.0] {
         settings.sigma = [sigma; 3];
         let made = clip.clone().wnnm(&settings).expect("valid");
@@ -349,7 +349,7 @@ fn all_formats_are_the_same_on_the_gpu() {
             let mut settings = WnnmSettings::default();
             settings.sigma = [6.0, 0.0, 9.0];
             settings.frames = 1;
-            settings.basic = Some(clean_clip(clip.info()));
+            settings.guide = Some(clean_clip(clip.info()));
             let made = clip.clone().wnnm(&settings).expect("valid");
             // Halves can be rounded to either side, and 16 bits are more exact than the GPU.
             let tolerance = match sample {
@@ -454,7 +454,7 @@ fn small_planes_work() {
     (settings.sigma, settings.frames, settings.followed) = ([10.0; 3], 1, 8);
     for size in [(8, 8), (9, 8), (8, 11), (17, 9)] {
         for step in [1, 3, 8] {
-            settings.step = step;
+            settings.block_step = step;
             let clip = noisy_clip(SampleFormat::F32, PlaneLayout::Grey, size);
             check_gpu(&clip.wnnm(&settings).expect("valid"));
         }
@@ -494,12 +494,12 @@ fn wrong_settings_are_refused() {
     let clip = common::clip(SampleFormat::U8, PlaneLayout::Yuv420, (16, 16), 2);
     let wrong: [Wrong; 8] = [
         (|with| with.sigma[1] = f32::NAN, "sigma"),
-        (|with| with.step = 9, "step"),
-        (|with| with.range = 1, "range"),
-        (|with| with.range = 17, "range"),
+        (|with| with.block_step = 9, "block_step"),
+        (|with| with.radius = 1, "radius"),
+        (|with| with.radius = 17, "radius"),
         (|with| with.frames = 5, "frames"),
         (|with| with.followed = 0, "followed"),
-        (|with| with.followed_range = 9, "followed_range"),
+        (|with| with.followed_radius = 9, "followed_radius"),
         (|with| with.shares_places = true, "shares_places"),
     ];
     for (change, name) in wrong {

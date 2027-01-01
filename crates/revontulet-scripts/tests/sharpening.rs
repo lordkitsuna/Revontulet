@@ -11,9 +11,9 @@ use revontulet_api::SampleFormat;
 use revontulet_filters::FiltersExt;
 use revontulet_scripts::DarkenLinesSettings;
 use revontulet_scripts::FineSharpSettings;
+use revontulet_scripts::FineSharpSurroundings;
 use revontulet_scripts::ScriptsExt;
 use revontulet_scripts::SootheSettings;
-use revontulet_scripts::Surroundings;
 
 const WIDTH: usize = 96;
 const HEIGHT: usize = 64;
@@ -98,7 +98,7 @@ fn changed_sharpening() -> FineSharpSettings {
     let mut settings = FineSharpSettings::default();
     settings.strength = 3.0;
     settings.softening = Some(0.5);
-    settings.edges = 0.4;
+    settings.edge_sharpening = 0.4;
     settings.neutral_detail = 2.0;
     settings.unevenness = 1.6;
     settings.faint_damping = Some(1.0);
@@ -109,7 +109,7 @@ fn changed_sharpening() -> FineSharpSettings {
 #[test]
 fn fine_sharp_matches_the_original() {
     let mut median_first = FineSharpSettings::default();
-    median_first.surroundings = Surroundings::MedianThenBlur;
+    median_first.surroundings = FineSharpSurroundings::MedianThenBlur;
     let cases: [(&str, FineSharpSettings, &[u8]); 3] = [
         (
             "default",
@@ -422,7 +422,10 @@ fn what_cannot_be_done_is_refused() {
     };
     refused(sharp(|to| to.strength = -0.1), "invalid strength");
     refused(sharp(|to| to.softening = Some(1.6)), "invalid softening");
-    refused(sharp(|to| to.edges = 1.1), "invalid edges");
+    refused(
+        sharp(|to| to.edge_sharpening = 1.1),
+        "invalid edge_sharpening",
+    );
     refused(
         sharp(|to| to.neutral_detail = 0.0),
         "invalid neutral_detail",

@@ -81,7 +81,7 @@ pub struct FineSharpSettings {
     pub softening: Option<f32>,
     /// How much of a last sharpening of edges to mix in, from 0 to 1. It cannot make halos, as it
     /// stays within the samples around. 0.19 by default.
-    pub edges: f32,
+    pub edge_sharpening: f32,
     /// Detail of this many steps gets just `strength` more, but for the damping. Finer detail gains
     /// more in proportion, stronger detail less. From 0.001 to 255, 1.49 by default.
     pub neutral_detail: f32,
@@ -93,13 +93,13 @@ pub struct FineSharpSettings {
     /// The same for detail below this many steps, but milder. From 0 to 255, 0.01 by default.
     pub mild_damping: f32,
     /// What the surroundings are.
-    pub surroundings: Surroundings,
+    pub surroundings: FineSharpSurroundings,
 }
 
 /// What [`fine_sharp`](crate::ScriptsExt::fine_sharp) compares a sample with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Surroundings {
+pub enum FineSharpSurroundings {
     /// The median of a blur. Weaker.
     #[default]
     BlurThenMedian,
@@ -112,12 +112,12 @@ impl Default for FineSharpSettings {
         Self {
             strength: 2.0,
             softening: None,
-            edges: 0.19,
+            edge_sharpening: 0.19,
             neutral_detail: 1.49,
             unevenness: 1.272,
             faint_damping: None,
             mild_damping: 0.01,
-            surroundings: Surroundings::default(),
+            surroundings: FineSharpSurroundings::default(),
         }
     }
 }
@@ -128,7 +128,7 @@ impl FineSharpSettings {
         let checks = [
             ("strength", Some(self.strength), from_0(255.0)),
             ("softening", self.softening, from_0(1.5)),
-            ("edges", Some(self.edges), from_0(1.0)),
+            ("edge_sharpening", Some(self.edge_sharpening), from_0(1.0)),
             ("neutral_detail", Some(self.neutral_detail), 0.001..=255.0),
             ("unevenness", Some(self.unevenness), 1.0..=100.0),
             ("faint_damping", self.faint_damping, from_0(65025.0)),
@@ -167,8 +167,8 @@ pub(crate) fn fine_sharp(clip: Clip, settings: &FineSharpSettings) -> Result<Cli
     // Rounding in each step would hide the finest detail.
     let changing = floats::of(sharpened_planes::changing_planes(&clip)?)?;
     let surroundings = match settings.surroundings {
-        Surroundings::BlurThenMedian => blur(changing.clone())?.median(1)?,
-        Surroundings::MedianThenBlur => blur(changing.clone().median(1)?)?,
+        FineSharpSurroundings::BlurThenMedian => blur(changing.clone())?.median(1)?,
+        FineSharpSurroundings::MedianThenBlur => blur(changing.clone().median(1)?)?,
     };
     let added = PlaneFormulas::all(added(settings));
     let added = changing.clone().calculate([surroundings], &added)?;
@@ -179,9 +179,9 @@ pub(crate) fn fine_sharp(clip: Clip, settings: &FineSharpSettings) -> Result<Cli
     let sharper = sample + added_sample - soft_sample * softening;
     let soft = blur(added.clone())?;
     let sharper = changing.calculate([added, soft], &PlaneFormulas::all(sharper))?;
-    let result = if settings.edges > 0.0 {
+    let result = if settings.edge_sharpening > 0.0 {
         let blurred = sharper.clone().blur(Blur::Mean(1), Blur::Mean(1))?;
-        let edges = PlaneFormulas::all(with_sharper_edges(settings.edges));
+        let edges = PlaneFormulas::all(with_sharper_edges(settings.edge_sharpening));
         sharper.calculate([blurred], &edges)?
     } else {
         sharper

@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use crate::complex::Factor;
+use crate::settings::DfttestRule;
 use crate::settings::DfttestSettings;
-use crate::settings::Rule;
-use crate::settings::Sigma;
-use crate::settings::SigmaPoint;
+use crate::settings::DfttestSigma;
+use crate::settings::DfttestSigmaPoint;
 use crate::window;
 
 pub(crate) struct Plan {
@@ -33,7 +33,7 @@ pub(crate) struct Flat {
     pub time: Vec<Factor>,
 }
 
-/// A [`Rule`] whose powers are those of the transformed numbers.
+/// A [`DfttestRule`] whose powers are those of the transformed numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ScaledRule {
     Wiener { power: f32 },
@@ -94,10 +94,10 @@ impl Plan {
         let scale = squares(&time_weights) * squares(&weights).powi(2);
         let scaled = |power: f32| (f64::from(power) * scale) as f32;
         let rule = match settings.rule {
-            Rule::Wiener { power } => ScaledRule::Wiener { power },
-            Rule::Threshold => ScaledRule::Threshold,
-            Rule::Multiply => ScaledRule::Multiply,
-            Rule::MultiplyRange {
+            DfttestRule::Wiener { power } => ScaledRule::Wiener { power },
+            DfttestRule::Threshold => ScaledRule::Threshold,
+            DfttestRule::Multiply => ScaledRule::Multiply,
+            DfttestRule::MultiplyRange {
                 least,
                 most,
                 outside,
@@ -106,12 +106,15 @@ impl Plan {
                 most: scaled(most),
                 outside,
             },
-            Rule::Enhance { least, most } => ScaledRule::Enhance {
+            DfttestRule::Enhance { least, most } => ScaledRule::Enhance {
                 least: scaled(least),
                 most: scaled(most),
             },
         };
-        let is_power = matches!(settings.rule, Rule::Wiener { .. } | Rule::Threshold);
+        let is_power = matches!(
+            settings.rule,
+            DfttestRule::Wiener { .. } | DfttestRule::Threshold
+        );
         let sigma_scale = if is_power { scale } else { 1.0 };
         let sigmas = sigmas(&settings.sigma, size, frames);
         Self {
@@ -162,7 +165,7 @@ fn flat(weights: &[f64]) -> Vec<Factor> {
 }
 
 /// `sigma` for each frequency of the lower halves.
-fn sigmas(sigma: &Sigma, size: usize, frames: usize) -> Vec<f64> {
+fn sigmas(sigma: &DfttestSigma, size: usize, frames: usize) -> Vec<f64> {
     // How high a frequency is, from 0 to 1.
     // With the precision of the points, so that a frequency can be exactly at one.
     let height = |at: usize, size: usize| {
@@ -179,11 +182,11 @@ fn sigmas(sigma: &Sigma, size: usize, frames: usize) -> Vec<f64> {
             for x in 0..=size / 2 {
                 let (t, y, x) = (height(t, frames), height(y, size), height(x, size));
                 all.push(match sigma {
-                    Sigma::Same(sigma) => f64::from(*sigma),
-                    Sigma::Radial(points) => {
+                    DfttestSigma::Same(sigma) => f64::from(*sigma),
+                    DfttestSigma::Radial(points) => {
                         between(points, ((t * t + y * y + x * x) / axes).sqrt(), 1.0)
                     }
-                    Sigma::ByAxis {
+                    DfttestSigma::ByAxis {
                         horizontal,
                         vertical,
                         temporal,
@@ -205,9 +208,9 @@ fn sigmas(sigma: &Sigma, size: usize, frames: usize) -> Vec<f64> {
 
 /// The strength at a frequency, evenly between that of the points around it. They are taken
 /// to this power first.
-fn between(points: &[SigmaPoint], frequency: f32, power: f64) -> f64 {
-    let place = |point: &SigmaPoint| point.frequency;
-    let value = |point: &SigmaPoint| f64::from(point.sigma).powf(power);
+fn between(points: &[DfttestSigmaPoint], frequency: f32, power: f64) -> f64 {
+    let place = |point: &DfttestSigmaPoint| point.frequency;
+    let value = |point: &DfttestSigmaPoint| f64::from(point.sigma).powf(power);
     let below = points.iter().filter(|point| place(point) <= frequency);
     let above = points.iter().filter(|point| place(point) >= frequency);
     // Rounding can take a frequency just above 1, where there is no point.

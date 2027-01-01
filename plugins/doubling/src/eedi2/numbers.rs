@@ -29,7 +29,7 @@ pub(crate) struct Numbers {
     pub reach: i32,
     /// How far to look where there turns out to be none.
     pub near: i32,
-    /// [`Eedi2Settings::noise`] in steps of the format.
+    /// [`Eedi2Settings::tolerance`] in steps of the format.
     pub noise: i32,
     /// The square of [`Eedi2Settings::steepness`].
     pub steepness: i32,
@@ -50,9 +50,9 @@ impl Numbers {
             straight: 128 << shift,
             none: most.into(),
             limits: LIMITS.map(|limit| limit << shift),
-            reach: i32::from(settings.reach) >> half,
+            reach: settings.most_reach as i32 >> half,
             near: 4 >> half,
-            noise: i32::from(settings.noise) << shift,
+            noise: i32::from(settings.tolerance) << shift,
             steepness: i32::from(settings.steepness).pow(2),
             line_contrast: settings.line_contrast.into(),
             variance: i32::from(settings.variance) * 81,

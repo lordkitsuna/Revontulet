@@ -4,7 +4,7 @@ use revontulet_api::Error;
 use revontulet_api::Result;
 
 use crate::window;
-use crate::window::Window;
+use crate::window::DfttestWindow;
 
 pub(crate) const NAME: &str = "dfttest";
 
@@ -13,9 +13,9 @@ pub(crate) const NAME: &str = "dfttest";
 #[non_exhaustive]
 pub struct DfttestSettings {
     /// What to do with each frequency. `Wiener` with a power of 1 by default.
-    pub rule: Rule,
-    /// How strong the noise is, or a factor: see [`Rule`]. 8 by default.
-    pub sigma: Sigma,
+    pub rule: DfttestRule,
+    /// How strong the noise is, or a factor: see [`DfttestRule`]. 8 by default.
+    pub sigma: DfttestSigma,
     /// Rows and columns of a block, from 2 to 64. 16 by default.
     pub block_size: usize,
     /// How many rows and columns blocks share with the next one. 12 by default. If it is more
@@ -25,9 +25,9 @@ pub struct DfttestSettings {
     /// How many frames before and after to look at, up to 6. 1 by default.
     pub frames: usize,
     /// How much the samples of a block count by their row and column. `Hann` by default.
-    pub window: Window,
+    pub window: DfttestWindow,
     /// How much frames count by their distance. `Rectangular` by default.
-    pub time_window: Window,
+    pub time_window: DfttestWindow,
     /// Whether the mean of each block stays as it is. On by default.
     pub keeps_mean: bool,
     /// Which planes to filter. The others stay as they are. All by default.
@@ -40,7 +40,7 @@ pub struct DfttestSettings {
 /// is the power of noise that changes samples by about 3 steps.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
-pub enum Rule {
+pub enum DfttestRule {
     /// Weakens each frequency by how much of its power is noise: `sigma` is the power of the
     /// noise.
     #[non_exhaustive]
@@ -75,14 +75,14 @@ pub enum Rule {
     },
 }
 
-impl Rule {
-    /// [`Rule::Wiener`] with this power.
+impl DfttestRule {
+    /// [`DfttestRule::Wiener`] with this power.
     #[must_use]
     pub const fn wiener(power: f32) -> Self {
         Self::Wiener { power }
     }
 
-    /// [`Rule::MultiplyRange`] for powers from `least` to `most`, with the factor `outside`
+    /// [`DfttestRule::MultiplyRange`] for powers from `least` to `most`, with the factor `outside`
     /// for all others.
     #[must_use]
     pub const fn multiply_range(least: f32, most: f32, outside: f32) -> Self {
@@ -93,7 +93,7 @@ impl Rule {
         }
     }
 
-    /// [`Rule::Enhance`], where powers below `least` and above `most` lose strength.
+    /// [`DfttestRule::Enhance`], where powers below `least` and above `most` lose strength.
     #[must_use]
     pub const fn enhance(least: f32, most: f32) -> Self {
         Self::Enhance { least, most }
@@ -103,32 +103,32 @@ impl Rule {
 /// The strength for each frequency.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub enum Sigma {
+pub enum DfttestSigma {
     /// The same for all.
     Same(f32),
     /// By the distance from a flat and still picture.
-    Radial(Vec<SigmaPoint>),
+    Radial(Vec<DfttestSigmaPoint>),
     /// The product of what these three give, each to the power of 1/3. Without other frames
     /// it is two, and 1/2.
     #[non_exhaustive]
     ByAxis {
         /// Details from left to right.
-        horizontal: Vec<SigmaPoint>,
+        horizontal: Vec<DfttestSigmaPoint>,
         /// Details from top to bottom.
-        vertical: Vec<SigmaPoint>,
+        vertical: Vec<DfttestSigmaPoint>,
         /// Changes from frame to frame.
-        temporal: Vec<SigmaPoint>,
+        temporal: Vec<DfttestSigmaPoint>,
     },
 }
 
-impl Sigma {
-    /// [`Sigma::ByAxis`] with these points from left to right, from top to bottom and from
+impl DfttestSigma {
+    /// [`DfttestSigma::ByAxis`] with these points from left to right, from top to bottom and from
     /// frame to frame.
     #[must_use]
     pub fn by_axis(
-        horizontal: Vec<SigmaPoint>,
-        vertical: Vec<SigmaPoint>,
-        temporal: Vec<SigmaPoint>,
+        horizontal: Vec<DfttestSigmaPoint>,
+        vertical: Vec<DfttestSigmaPoint>,
+        temporal: Vec<DfttestSigmaPoint>,
     ) -> Self {
         Self::ByAxis {
             horizontal,
@@ -141,7 +141,7 @@ impl Sigma {
 /// The strength at one frequency. Between two points it changes evenly.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
-pub struct SigmaPoint {
+pub struct DfttestSigmaPoint {
     /// From 0 for what does not change to 1 for what changes with every sample. A list needs
     /// points at both.
     pub frequency: f32,
@@ -149,7 +149,7 @@ pub struct SigmaPoint {
     pub sigma: f32,
 }
 
-impl SigmaPoint {
+impl DfttestSigmaPoint {
     /// The strength `sigma` at a frequency from 0 to 1.
     #[must_use]
     pub fn new(frequency: f32, sigma: f32) -> Self {
@@ -160,13 +160,13 @@ impl SigmaPoint {
 impl Default for DfttestSettings {
     fn default() -> Self {
         Self {
-            rule: Rule::wiener(1.0),
-            sigma: Sigma::Same(8.0),
+            rule: DfttestRule::wiener(1.0),
+            sigma: DfttestSigma::Same(8.0),
             block_size: 16,
             overlap: 12,
             frames: 1,
-            window: Window::Hann,
-            time_window: Window::Rectangular,
+            window: DfttestWindow::Hann,
+            time_window: DfttestWindow::Rectangular,
             keeps_mean: true,
             planes: [true; 3],
         }
@@ -209,7 +209,7 @@ impl DfttestSettings {
             return invalid("frames", reason);
         }
         for (argument, window) in [("window", self.window), ("time_window", self.time_window)] {
-            if let Window::Kaiser { beta } = window
+            if let DfttestWindow::Kaiser { beta } = window
                 && !(0.0..=20.0).contains(&beta)
             {
                 let reason = format!("beta is {beta}, but must be from 0 to 20");
@@ -235,7 +235,7 @@ impl DfttestSettings {
 /// The largest power or strength that makes sense.
 const MAX_POWER: f32 = 1e9;
 
-impl Rule {
+impl DfttestRule {
     fn check(self) -> std::result::Result<(), String> {
         let check_range = |least: f32, most: f32| {
             if (0.0..=MAX_POWER).contains(&least) && (least..=MAX_POWER).contains(&most) {
@@ -259,7 +259,7 @@ impl Rule {
     }
 }
 
-impl Sigma {
+impl DfttestSigma {
     fn check(&self) -> std::result::Result<(), String> {
         let check_sigma = |sigma: f32| {
             if (0.0..=MAX_POWER).contains(&sigma) {
@@ -268,7 +268,7 @@ impl Sigma {
                 Err(format!("it is {sigma}, but must be from 0 to {MAX_POWER}"))
             }
         };
-        let check_points = |points: &[SigmaPoint]| {
+        let check_points = |points: &[DfttestSigmaPoint]| {
             if points.len() > MAX_POINTS {
                 return Err(format!("a list has more than {MAX_POINTS} points"));
             }

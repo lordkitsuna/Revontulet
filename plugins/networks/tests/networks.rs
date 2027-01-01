@@ -12,9 +12,9 @@ use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 use revontulet_networks::DpirSettings;
+use revontulet_networks::DpirTask;
+use revontulet_networks::NetworkWeights;
 use revontulet_networks::NetworksExt;
-use revontulet_networks::Removes;
-use revontulet_networks::Weights;
 
 const WIDTH: usize = 35;
 const HEIGHT: usize = 21;
@@ -33,11 +33,11 @@ fn floats(layout: PlaneLayout) -> Clip {
     clip(SampleFormat::F32, layout, FrameProperties::default())
 }
 
-fn weights(name: &str) -> Weights {
-    Weights::open(format!("tests/data/{name}.pth")).expect("the file is there")
+fn weights(name: &str) -> NetworkWeights {
+    NetworkWeights::open(format!("tests/data/{name}.pth")).expect("the file is there")
 }
 
-fn dpir(removes: Removes, strength: f32) -> DpirSettings {
+fn dpir(removes: DpirTask, strength: f32) -> DpirSettings {
     let mut settings = DpirSettings::default();
     settings.removes = removes;
     settings.strength = strength;
@@ -78,17 +78,17 @@ fn ffdnet_equals_the_reference() -> Result<()> {
 /// The strength of blocks counts from 0 to 100.
 #[test]
 fn dpir_equals_the_reference() -> Result<()> {
-    let noise = dpir(Removes::Noise, 20.0);
+    let noise = dpir(DpirTask::Noise, 20.0);
     let colour = floats(PlaneLayout::Rgb).dpir(&weights("drunet_color"), &noise)?;
     check(&colour, "drunet_color");
-    let blocks = dpir(Removes::Blocks, 20.0);
+    let blocks = dpir(DpirTask::Blocks, 20.0);
     let grey = floats(PlaneLayout::Grey).dpir(&weights("drunet_gray"), &blocks)?;
     check(&grey, "drunet_gray");
     Ok(())
 }
 
-fn artcnn_weights(name: &str) -> Weights {
-    Weights::open(format!("tests/data/{name}.onnx")).expect("the file is there")
+fn artcnn_weights(name: &str) -> NetworkWeights {
+    NetworkWeights::open(format!("tests/data/{name}.onnx")).expect("the file is there")
 }
 
 #[test]
@@ -134,9 +134,9 @@ fn weights_must_fit() {
     assert!(error.ends_with("it has no table m_head.weight"), "{error}");
     let error = message(floats(PlaneLayout::Grey).ffdnet(&weights("drunet_gray"), 5.0));
     assert!(error.ends_with("it has no table model.0.weight"), "{error}");
-    let missing = Weights::open("tests/data/missing.pth");
+    let missing = NetworkWeights::open("tests/data/missing.pth");
     assert!(matches!(missing, Err(Error::Io { .. })), "{missing:?}");
-    let other = Weights::open("tests/data/ffdnet_gray.f32");
+    let other = NetworkWeights::open("tests/data/ffdnet_gray.f32");
     assert!(matches!(other, Err(Error::Open { .. })), "{other:?}");
 }
 

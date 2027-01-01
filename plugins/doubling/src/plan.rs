@@ -7,8 +7,8 @@ use revontulet_api::FrameProperties;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 
-use crate::Field;
-use crate::Rows;
+use crate::FilledRows;
+use crate::KeptField;
 use crate::kept::Content;
 use crate::times;
 use crate::times::Moment;
@@ -18,23 +18,23 @@ pub(crate) struct Plan {
     name: &'static str,
     input: ClipInfo,
     pub output: ClipInfo,
-    rows: Rows,
+    rows: FilledRows,
 }
 
 /// What to do with a frame.
 pub(crate) struct Task {
     /// The rows that are there. `None` leaves the frame as it is.
-    pub kept: Option<Field>,
+    pub kept: Option<KeptField>,
     pub properties: FrameProperties,
 }
 
 impl Plan {
     /// Fails if the clip does not fit.
-    pub(crate) fn try_new(name: &'static str, input: &ClipInfo, rows: &Rows) -> Result<Self> {
+    pub(crate) fn try_new(name: &'static str, input: &ClipInfo, rows: &FilledRows) -> Result<Self> {
         let invalid = |argument, reason: String| Error::invalid_argument(name, argument, reason);
         input.validate()?;
         let mut output = input.clone();
-        if let Rows::Doubled(_) = rows {
+        if let FilledRows::Doubled(_) = rows {
             if input.layout == PlaneLayout::Yuv420 && !input.height.is_multiple_of(2) {
                 let reason = format!("its height is {}, which is odd in 4:2:0", input.height);
                 return Err(invalid("clip", reason));
@@ -42,7 +42,7 @@ impl Plan {
             // No overflow: the result is checked against the largest height.
             output.height = input.height.saturating_mul(2);
             output.validate()?;
-        } else if let Rows::DoubledWidth(_) = rows {
+        } else if let FilledRows::DoubledWidth(_) = rows {
             let is_narrow = matches!(input.layout, PlaneLayout::Yuv420 | PlaneLayout::Yuv422);
             if is_narrow && !input.width.is_multiple_of(2) {
                 let reason = format!(
@@ -56,7 +56,7 @@ impl Plan {
         } else {
             // The planes of 4:2:0 with half the height need an even one themselves.
             let changes_chroma = match rows {
-                Rows::Replaced { planes, .. } => planes[1] || planes[2],
+                FilledRows::Replaced { planes, .. } => planes[1] || planes[2],
                 _ => true,
             };
             let is_low = input.layout == PlaneLayout::Yuv420 && changes_chroma;
@@ -66,7 +66,7 @@ impl Plan {
                 return Err(invalid("clip", reason));
             }
         }
-        if let Rows::Deinterlaced { order, both_fields } = *rows {
+        if let FilledRows::Deinterlaced { order, both_fields } = *rows {
             if order == FieldOrder::Progressive {
                 let reason = "progressive frames have no fields to separate".to_owned();
                 return Err(invalid("rows", reason));
@@ -97,13 +97,13 @@ impl Plan {
     /// Whether a plane changes at all.
     pub(crate) fn changes(&self, plane: usize) -> bool {
         match self.rows {
-            Rows::Replaced { planes, .. } => planes[plane],
+            FilledRows::Replaced { planes, .. } => planes[plane],
             _ => true,
         }
     }
 
     fn has_both_fields(&self) -> bool {
-        let Rows::Deinterlaced { both_fields, .. } = self.rows else {
+        let FilledRows::Deinterlaced { both_fields, .. } = self.rows else {
             return false;
         };
         both_fields
@@ -119,8 +119,8 @@ impl Plan {
         let mut properties = found.clone();
         properties.field_order = FieldOrder::Progressive;
         let kept = match self.rows {
-            Rows::Replaced { kept, .. } => Some(kept),
-            Rows::Doubled(field) | Rows::DoubledWidth(field) => {
+            FilledRows::Replaced { kept, .. } => Some(kept),
+            FilledRows::Doubled(field) | FilledRows::DoubledWidth(field) => {
                 if matches!(
                     found.field_order,
                     FieldOrder::TopFirst | FieldOrder::BottomFirst
@@ -133,7 +133,7 @@ impl Plan {
                 }
                 Some(field)
             }
-            Rows::Deinterlaced { order, .. } => {
+            FilledRows::Deinterlaced { order, .. } => {
                 let mut moment = Moment::First;
                 if self.has_both_fields() && !n.is_multiple_of(2) {
                     moment = Moment::Second;
@@ -153,10 +153,10 @@ impl Plan {
             guide.field_order,
             FieldOrder::TopFirst | FieldOrder::BottomFirst
         );
-        if is_interlaced && !matches!(self.rows, Rows::Replaced { .. }) {
+        if is_interlaced && !matches!(self.rows, FilledRows::Replaced { .. }) {
             return Err(Error::invalid_argument(
                 self.name,
-                "guide",
+                "fallback",
                 "it is interlaced, but has to look like the result",
             ));
         }
@@ -170,7 +170,7 @@ impl Plan {
         order: FieldOrder,
         stated: FieldOrder,
         moment: Moment,
-    ) -> Result<Option<Field>> {
+    ) -> Result<Option<KeptField>> {
         let order = match order {
             FieldOrder::Unspecified => stated,
             order => order,
@@ -178,10 +178,10 @@ impl Plan {
         match (order, moment) {
             (FieldOrder::Progressive, _) => Ok(None),
             (FieldOrder::TopFirst, Moment::First) | (FieldOrder::BottomFirst, Moment::Second) => {
-                Ok(Some(Field::Top))
+                Ok(Some(KeptField::Top))
             }
             (FieldOrder::BottomFirst, Moment::First) | (FieldOrder::TopFirst, Moment::Second) => {
-                Ok(Some(Field::Bottom))
+                Ok(Some(KeptField::Bottom))
             }
             _ => Err(Error::invalid_argument(
                 self.name,

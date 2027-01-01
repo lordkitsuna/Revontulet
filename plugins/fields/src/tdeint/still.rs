@@ -17,8 +17,8 @@ use revontulet_api::Requests;
 use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 
-use super::settings::Contrast;
 use super::settings::NAME;
+use super::settings::TdeintContrast;
 use crate::levels;
 use crate::number::Exact;
 use crate::rows;
@@ -26,7 +26,7 @@ use crate::rows;
 /// From how much change on a sample moves. Numbers are those of [`levels`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
-    pub contrast: Contrast,
+    pub contrast: TdeintContrast,
     pub uses_diagonals: bool,
     pub noise: i32,
     pub least: i32,
@@ -137,7 +137,7 @@ fn contrast_text(frame: &str, limits: Limits, halvings: Halvings) -> String {
     let Halvings { rows, columns } = halvings;
     let diagonals = if limits.uses_diagonals { 1 } else { 0 };
     let result = match limits.contrast {
-        Contrast::Compensated => format!(
+        TdeintContrast::Compensated => format!(
             "
     let down = (reach(own, vertical) + {}) >> {rows}u;
     let across = (reach(own, horizontal) + {}) >> {columns}u;
@@ -145,10 +145,10 @@ fn contrast_text(frame: &str, limits: Limits, halvings: Halvings) -> String {
             half_of(rows),
             half_of(columns),
         ),
-        Contrast::Largest => "
+        TdeintContrast::Largest => "
     return Seen(own, max(reach(own, vertical), reach(own, horizontal)));"
             .to_owned(),
-        Contrast::Range => "
+        TdeintContrast::Range => "
     let least = min(own, min(vertical.x, horizontal.x));
     return Seen(own, max(own, max(vertical.y, horizontal.y)) - least);"
             .to_owned(),
@@ -246,13 +246,13 @@ impl<T: Exact> Around<'_, T> {
         }
         let reach = |(least, most): (i32, i32)| (own - least).abs().max((own - most).abs());
         match limits.contrast {
-            Contrast::Compensated => {
+            TdeintContrast::Compensated => {
                 let down = (reach(vertical) + half_of(halvings.rows)) >> halvings.rows;
                 let across = (reach(horizontal) + half_of(halvings.columns)) >> halvings.columns;
                 down.max(across)
             }
-            Contrast::Largest => reach(vertical).max(reach(horizontal)),
-            Contrast::Range => {
+            TdeintContrast::Largest => reach(vertical).max(reach(horizontal)),
+            TdeintContrast::Range => {
                 let least = own.min(vertical.0).min(horizontal.0);
                 own.max(vertical.1).max(horizontal.1) - least
             }

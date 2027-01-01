@@ -27,11 +27,11 @@ use crate::kept::Content;
 use crate::kept::Kept;
 use predictor::Predictor;
 use prescreener::Prescreener;
-pub use settings::Neurons;
+pub use settings::Nnedi3Neurons;
+pub use settings::Nnedi3Prescreen;
 pub use settings::Nnedi3Settings;
-pub use settings::Prescreen;
-pub use settings::TrainedFor;
-pub use settings::Window;
+pub use settings::Nnedi3TrainedFor;
+pub use settings::Nnedi3Window;
 use wide::Wide;
 
 struct Nnedi3 {

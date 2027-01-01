@@ -68,9 +68,9 @@ pub struct ColourNoiseSettings {
     /// the one in Y four times, and the sum has to be below a third of the square of this. So 25
     /// allows 14 steps in U alone, and 7 in Y alone. In RGB all planes count once.
     pub threshold: f32,
-    /// How far from each sample to look. By default [`near`](PlacesToCompare::near) and
-    /// [`middle`](PlacesToCompare::middle).
-    pub places: PlacesToCompare,
+    /// How far from each sample to look. By default [`near`](ColourNoisePlaces::near) and
+    /// [`middle`](ColourNoisePlaces::middle).
+    pub places: ColourNoisePlaces,
     /// Moves the places apart, from 1 to 100. `None`, the default, takes the rows of the plane that
     /// is cleaned divided by 240, but at least 1.
     pub scale: Option<f32>,
@@ -90,7 +90,7 @@ pub struct ColourNoiseSettings {
 /// a [`scale`](ColourNoiseSettings::scale) of 1. In colour planes of half the size they are half.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct PlacesToCompare {
+pub struct ColourNoisePlaces {
     /// Four places about 6 samples away.
     pub near: bool,
     /// Eight places 8 to 11 samples away.
@@ -99,7 +99,7 @@ pub struct PlacesToCompare {
     pub far: bool,
 }
 
-impl Default for PlacesToCompare {
+impl Default for ColourNoisePlaces {
     fn default() -> Self {
         Self {
             near: true,
@@ -113,7 +113,7 @@ impl Default for ColourNoiseSettings {
     fn default() -> Self {
         Self {
             threshold: 4.0,
-            places: PlacesToCompare::default(),
+            places: ColourNoisePlaces::default(),
             scale: None,
             frames: 0,
             guide: None,
@@ -142,7 +142,7 @@ impl ColourNoiseSettings {
             let reason = format!("it is {}, but must be 0 or 1", self.frames);
             return Err(invalid("frames", reason));
         }
-        let PlacesToCompare { near, middle, far } = self.places;
+        let ColourNoisePlaces { near, middle, far } = self.places;
         if !(near || middle || far) {
             return Err(invalid("places", "there are none".to_owned()));
         }
@@ -213,7 +213,7 @@ pub(crate) fn remove_colour_noise(clip: Clip, settings: &ColourNoiseSettings) ->
 }
 
 /// The places to compare, for planes that are smaller by `shrinks`.
-fn places(rings: &PlacesToCompare, shrinks: [usize; 2], scale: f32) -> Vec<[i32; 2]> {
+fn places(rings: &ColourNoisePlaces, shrinks: [usize; 2], scale: f32) -> Vec<[i32; 2]> {
     let mut all = Vec::new();
     for (is_used, ring) in [
         (rings.near, &NEAR[..]),

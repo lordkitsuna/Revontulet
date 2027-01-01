@@ -22,18 +22,18 @@ use revontulet_api::Error;
 use revontulet_api::Result;
 
 use crate::Motion;
+pub use between::InterpolateRate;
 pub use between::InterpolateSettings;
-pub use between::NewRate;
 pub use between::RebuildReason;
 pub use between::RebuildSettings;
 pub(crate) use between::interpolate;
 pub(crate) use between::rebuild_frames;
-pub use blurred::BlurSettings;
+pub use blurred::MotionBlurSettings;
 pub(crate) use blurred::motion_blur;
 use followed::Followed;
 use followed::Weighting;
-pub use mask::MaskKind;
-pub use mask::MaskSettings;
+pub use mask::MotionMaskKind;
+pub use mask::MotionMaskSettings;
 pub(crate) use mask::motion_mask;
 pub(crate) use samples::Number;
 pub use settings::CompensateSettings;
@@ -63,7 +63,7 @@ pub(crate) fn degrain(
         ));
     }
     let weighting = Weighting::Mean {
-        strength: settings.strength,
+        strength: settings.most_difference,
         shares: settings.shares,
     };
     let fields = motion.fields.iter();
@@ -74,7 +74,7 @@ pub(crate) fn degrain(
         &motion.blocks,
         fields.collect(),
         weighting,
-        settings.limit,
+        settings.most_change,
     ))
 }
 

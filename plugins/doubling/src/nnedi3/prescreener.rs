@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::settings::Prescreen;
+use super::settings::Nnedi3Prescreen;
 use super::weights;
 use super::wide;
 use super::wide::Wide;
@@ -77,9 +77,9 @@ fn sums<'numbers>(
 
 impl Prescreener {
     /// `most` is the largest sample of whole numbers.
-    pub(crate) fn new(prescreen: Prescreen, most: Option<u16>) -> Option<Self> {
+    pub(crate) fn new(prescreen: Nnedi3Prescreen, most: Option<u16>) -> Option<Self> {
         let numbers = weights::prescreener(prescreen)?;
-        let kind = if prescreen == Prescreen::Older {
+        let kind = if prescreen == Nnedi3Prescreen::Older {
             Kind::Older
         } else {
             Kind::Newer

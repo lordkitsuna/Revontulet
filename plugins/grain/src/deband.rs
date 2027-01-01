@@ -21,6 +21,8 @@ use crate::step_filter::Target;
 
 const NAME: &str = "deband";
 
+/// How far away samples can be.
+const MAX_RADIUS: usize = 255;
 /// In steps of 8-bit video.
 const MAX_THRESHOLD: f32 = 128.0;
 
@@ -48,11 +50,11 @@ const PATTERN: usize = 16;
 pub struct DebandSettings {
     /// How far away to look at most in each direction, in luma samples, from 1 to
     /// 255.
-    pub range: u8,
+    pub radius: usize,
     /// Differences below this are banding, in steps of 8-bit video, from 0 to
     /// 128. In floats a step is 1/255. f3kdb's `y` is 64 times this. In RGB it is for all planes. 0 leaves
     /// the plane alone.
-    pub luma_threshold: f32,
+    pub threshold: f32,
     /// The same for U and V.
     pub chroma_threshold: f32,
     /// Which samples to look at.
@@ -142,8 +144,8 @@ impl Default for DebandSlopes {
 impl Default for DebandSettings {
     fn default() -> Self {
         Self {
-            range: 15,
-            luma_threshold: 1.0,
+            radius: 15,
+            threshold: 1.0,
             chroma_threshold: 1.0,
             samples: DebandSamples::default(),
             compares_mean: true,
@@ -155,11 +157,13 @@ impl Default for DebandSettings {
 
 pub(crate) fn deband(clip: Clip, settings: &DebandSettings) -> Result<Clip> {
     let invalid = |argument, reason| Error::invalid_argument(NAME, argument, reason);
-    if settings.range == 0 {
-        return Err(invalid("range", "it must be at least 1".to_owned()));
+    if !(1..=MAX_RADIUS).contains(&settings.radius) {
+        let found = settings.radius;
+        let reason = format!("it is {found}, but must be from 1 to {MAX_RADIUS}");
+        return Err(invalid("radius", reason));
     }
     for (argument, threshold) in [
-        ("luma_threshold", settings.luma_threshold),
+        ("threshold", settings.threshold),
         ("chroma_threshold", settings.chroma_threshold),
     ] {
         if !(0.0..=MAX_THRESHOLD).contains(&threshold) {
@@ -193,7 +197,7 @@ pub(crate) fn deband(clip: Clip, settings: &DebandSettings) -> Result<Clip> {
     let mut steps = Vec::with_capacity(info.plane_count());
     for plane in 0..info.plane_count() {
         let threshold = if plane == 0 || info.layout == PlaneLayout::Rgb {
-            settings.luma_threshold
+            settings.threshold
         } else {
             settings.chroma_threshold
         };
@@ -515,7 +519,7 @@ impl Rule for Deband {
             DebandSamples::Row => across,
             _ => across.min(down),
         };
-        let range = room.clamp(0, i32::from(self.settings.range));
+        let range = room.clamp(0, self.settings.radius as i32);
         let bits = random::random(x, y, self.seed);
         let distance = |bits: u32| {
             let choices = 2 * range.cast_unsigned() + 1;
@@ -625,7 +629,7 @@ fn pixel(at: vec2<i32>) -> f32 {{
             self.threshold,
             self.luma.width,
             self.luma.height,
-            self.settings.range,
+            self.settings.radius,
             self.seed,
         )
     }

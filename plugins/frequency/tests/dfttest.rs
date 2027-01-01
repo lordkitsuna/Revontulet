@@ -11,25 +11,29 @@ use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::SampleFormat;
+use revontulet_frequency::DfttestRule;
 use revontulet_frequency::DfttestSettings;
+use revontulet_frequency::DfttestSigma;
+use revontulet_frequency::DfttestSigmaPoint;
+use revontulet_frequency::DfttestWindow;
 use revontulet_frequency::FrequencyExt;
-use revontulet_frequency::Rule;
-use revontulet_frequency::Sigma;
-use revontulet_frequency::SigmaPoint;
-use revontulet_frequency::Window;
 use revontulet_testkit::Position;
 
 const UNEVEN: [(f32, f32); 3] = [(0.0, 20.0), (0.4, 100.0), (1.0, 30.0)];
 
-fn points(points: &[(f32, f32)]) -> Vec<SigmaPoint> {
+fn points(points: &[(f32, f32)]) -> Vec<DfttestSigmaPoint> {
     let points = points.iter();
     points
-        .map(|&(frequency, sigma)| SigmaPoint::new(frequency, sigma))
+        .map(|&(frequency, sigma)| DfttestSigmaPoint::new(frequency, sigma))
         .collect()
 }
 
-fn by_axis(horizontal: &[(f32, f32)], vertical: &[(f32, f32)], temporal: &[(f32, f32)]) -> Sigma {
-    Sigma::by_axis(points(horizontal), points(vertical), points(temporal))
+fn by_axis(
+    horizontal: &[(f32, f32)],
+    vertical: &[(f32, f32)],
+    temporal: &[(f32, f32)],
+) -> DfttestSigma {
+    DfttestSigma::by_axis(points(horizontal), points(vertical), points(temporal))
 }
 
 /// A change to the settings, and the samples that the original makes with it.
@@ -47,35 +51,35 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| with.sigma = Sigma::Same(60.0),
+            |with| with.sigma = DfttestSigma::Same(60.0),
             [
                 64.6438, 64.504, 118.2777, 65.1819, 98.9848, 92.539, 85.484, 88.0667, 136.7307,
                 85.5166, 117.5297, 95.8736,
             ],
         ),
         (
-            |with| (with.sigma, with.rule) = (Sigma::Same(60.0), Rule::wiener(0.5)),
+            |with| (with.sigma, with.rule) = (DfttestSigma::Same(60.0), DfttestRule::wiener(0.5)),
             [
                 62.9049, 63.8903, 119.1208, 65.4115, 98.4744, 92.7287, 85.4534, 88.5164, 137.8914,
                 85.1056, 117.571, 94.9913,
             ],
         ),
         (
-            |with| (with.sigma, with.rule) = (Sigma::Same(60.0), Rule::wiener(1.7)),
+            |with| (with.sigma, with.rule) = (DfttestSigma::Same(60.0), DfttestRule::wiener(1.7)),
             [
                 66.2325, 65.0129, 117.5139, 65.0134, 99.3358, 92.3242, 85.4866, 87.5031, 135.533,
                 85.892, 117.4068, 96.4496,
             ],
         ),
         (
-            |with| (with.sigma, with.rule) = (Sigma::Same(60.0), Rule::Threshold),
+            |with| (with.sigma, with.rule) = (DfttestSigma::Same(60.0), DfttestRule::Threshold),
             [
                 59.9029, 62.8133, 120.5386, 65.6527, 97.4861, 93.1482, 85.1621, 88.8741, 139.5043,
                 84.578, 117.5161, 93.1029,
             ],
         ),
         (
-            |with| (with.sigma, with.rule) = (Sigma::Same(0.4), Rule::Multiply),
+            |with| (with.sigma, with.rule) = (DfttestSigma::Same(0.4), DfttestRule::Multiply),
             [
                 73.9172, 82.2854, 111.5814, 83.4445, 94.0601, 93.4236, 92.8725, 91.593, 117.9348,
                 87.931, 111.183, 87.1178,
@@ -83,8 +87,8 @@ fn all_settings_equal_the_original() {
         ),
         (
             |with| {
-                with.sigma = Sigma::Same(0.3);
-                with.rule = Rule::multiply_range(20.0, 900.0, 0.9);
+                with.sigma = DfttestSigma::Same(0.3);
+                with.rule = DfttestRule::multiply_range(20.0, 900.0, 0.9);
             },
             [
                 67.6788, 64.8751, 116.2775, 67.5083, 97.3995, 89.3319, 84.232, 85.6539, 130.7123,
@@ -93,8 +97,8 @@ fn all_settings_equal_the_original() {
         ),
         (
             |with| {
-                with.sigma = Sigma::Same(1.2);
-                with.rule = Rule::enhance(20.0, 900.0);
+                with.sigma = DfttestSigma::Same(1.2);
+                with.rule = DfttestRule::enhance(20.0, 900.0);
             },
             [
                 64.7837, 84.604, 113.6539, 86.474, 91.7523, 100.2556, 92.3041, 96.3465, 118.3218,
@@ -102,14 +106,14 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.sigma, with.keeps_mean) = (Sigma::Same(60.0), false),
+            |with| (with.sigma, with.keeps_mean) = (DfttestSigma::Same(60.0), false),
             [
                 64.494, 64.4833, 118.3327, 65.1142, 98.9839, 92.4377, 85.3149, 88.0417, 136.7662,
                 85.4629, 117.5593, 95.9131,
             ],
         ),
         (
-            |with| (with.sigma, with.frames) = (Sigma::Same(60.0), 0),
+            |with| (with.sigma, with.frames) = (DfttestSigma::Same(60.0), 0),
             [
                 64.0156, 65.543, 117.3714, 64.93, 96.3574, 92.5355, 85.7064, 87.0031, 136.6553,
                 85.8545, 116.7958, 95.3991,
@@ -117,7 +121,8 @@ fn all_settings_equal_the_original() {
         ),
         (
             |with| {
-                (with.sigma, with.frames, with.time_window) = (Sigma::Same(60.0), 2, Window::Hann)
+                (with.sigma, with.frames, with.time_window) =
+                    (DfttestSigma::Same(60.0), 2, DfttestWindow::Hann)
             },
             [
                 64.7559, 65.7423, 118.0951, 66.153, 98.0562, 92.2399, 85.7671, 86.7488, 135.2052,
@@ -125,42 +130,42 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.sigma, with.frames) = (Sigma::Same(60.0), 3),
+            |with| (with.sigma, with.frames) = (DfttestSigma::Same(60.0), 3),
             [
                 63.4794, 67.1021, 120.9771, 66.6801, 97.6397, 91.441, 87.1554, 86.8812, 135.6397,
                 85.2575, 118.1652, 94.9917,
             ],
         ),
         (
-            |with| (with.sigma, with.block_size, with.overlap) = (Sigma::Same(60.0), 12, 6),
+            |with| (with.sigma, with.block_size, with.overlap) = (DfttestSigma::Same(60.0), 12, 6),
             [
                 64.749, 62.8345, 119.4969, 67.3798, 99.2693, 93.9143, 84.6502, 88.6401, 138.191,
                 87.2438, 118.8474, 97.9935,
             ],
         ),
         (
-            |with| (with.sigma, with.overlap) = (Sigma::Same(60.0), 4),
+            |with| (with.sigma, with.overlap) = (DfttestSigma::Same(60.0), 4),
             [
                 63.0645, 64.9612, 119.585, 67.7725, 100.0844, 89.3537, 86.7132, 89.9925, 137.9621,
                 79.7536, 119.1943, 93.9234,
             ],
         ),
         (
-            |with| (with.sigma, with.overlap) = (Sigma::Same(60.0), 0),
+            |with| (with.sigma, with.overlap) = (DfttestSigma::Same(60.0), 0),
             [
                 60.3242, 66.1555, 117.3586, 62.3359, 96.566, 92.4028, 85.409, 89.4014, 135.6774,
                 81.7287, 118.5381, 95.6552,
             ],
         ),
         (
-            |with| (with.sigma, with.block_size, with.overlap) = (Sigma::Same(60.0), 9, 6),
+            |with| (with.sigma, with.block_size, with.overlap) = (DfttestSigma::Same(60.0), 9, 6),
             [
                 63.3593, 64.3549, 118.6217, 65.5579, 100.4049, 90.5911, 84.5636, 87.6168, 136.1562,
                 85.7762, 118.2054, 96.0777,
             ],
         ),
         (
-            |with| (with.sigma, with.block_size, with.overlap) = (Sigma::Same(60.0), 6, 5),
+            |with| (with.sigma, with.block_size, with.overlap) = (DfttestSigma::Same(60.0), 6, 5),
             [
                 63.5668, 64.4142, 118.8329, 67.5492, 99.8538, 88.4437, 83.5101, 85.5407, 135.6343,
                 85.6823, 117.2719, 94.0218,
@@ -174,7 +179,7 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| with.sigma = Sigma::Radial(points(&UNEVEN)),
+            |with| with.sigma = DfttestSigma::Radial(points(&UNEVEN)),
             [
                 65.986, 64.8581, 117.5584, 64.3926, 99.2965, 92.8649, 86.1915, 88.3156, 137.2035,
                 85.4413, 117.77, 95.9197,
@@ -194,77 +199,92 @@ fn all_settings_equal_the_original() {
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::Hamming),
+            |with| (with.sigma, with.window) = (DfttestSigma::Same(60.0), DfttestWindow::Hamming),
             [
                 64.7665, 64.655, 118.2525, 65.0279, 98.7402, 92.0329, 85.5682, 88.0378, 136.7849,
                 85.3577, 117.4364, 95.5213,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::Blackman),
+            |with| (with.sigma, with.window) = (DfttestSigma::Same(60.0), DfttestWindow::Blackman),
             [
                 64.0483, 64.186, 117.9664, 65.7019, 99.5297, 93.1672, 85.1634, 88.0458, 136.595,
                 86.0316, 117.9124, 97.2481,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::BlackmanHarris),
+            |with| {
+                (with.sigma, with.window) =
+                    (DfttestSigma::Same(60.0), DfttestWindow::BlackmanHarris)
+            },
             [
                 63.8191, 64.3608, 118.1345, 65.9125, 99.911, 93.4376, 84.5715, 87.6091, 136.5195,
                 86.5496, 118.3262, 97.8587,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::kaiser(2.5)),
+            |with| {
+                (with.sigma, with.window) = (DfttestSigma::Same(60.0), DfttestWindow::kaiser(2.5))
+            },
             [
                 64.1544, 64.2198, 117.9489, 65.5329, 99.3761, 92.9412, 85.2186, 87.9888, 136.5641,
                 85.855, 117.7493, 96.8922,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::BlackmanHarris7),
+            |with| {
+                (with.sigma, with.window) =
+                    (DfttestSigma::Same(60.0), DfttestWindow::BlackmanHarris7)
+            },
             [
                 63.2425, 64.7647, 118.4666, 65.9018, 99.9756, 90.351, 84.1978, 86.1871, 136.2585,
                 86.0248, 118.8049, 98.2957,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::FlatTop),
+            |with| (with.sigma, with.window) = (DfttestSigma::Same(60.0), DfttestWindow::FlatTop),
             [
                 62.9611, 64.2866, 118.9981, 66.0735, 99.7475, 91.4146, 83.7781, 86.9671, 136.6969,
                 86.4708, 118.3292, 98.0628,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::Rectangular),
+            |with| {
+                (with.sigma, with.window) = (DfttestSigma::Same(60.0), DfttestWindow::Rectangular)
+            },
             [
                 63.0221, 65.0101, 117.9895, 63.4667, 96.6427, 89.9541, 84.2071, 87.2332, 137.0166,
                 82.0868, 117.0701, 94.8513,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::Bartlett),
+            |with| (with.sigma, with.window) = (DfttestSigma::Same(60.0), DfttestWindow::Bartlett),
             [
                 64.3881, 65.0881, 119.1146, 65.1731, 98.3943, 92.0164, 85.1113, 88.1601, 136.4818,
                 85.3774, 117.6438, 94.8917,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::BartlettHann),
+            |with| {
+                (with.sigma, with.window) = (DfttestSigma::Same(60.0), DfttestWindow::BartlettHann)
+            },
             [
                 63.4956, 64.7812, 118.6367, 63.8337, 97.7049, 92.0525, 84.8861, 87.4674, 136.1949,
                 85.4894, 117.5779, 95.1993,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::Nuttall),
+            |with| (with.sigma, with.window) = (DfttestSigma::Same(60.0), DfttestWindow::Nuttall),
             [
                 63.8009, 64.3781, 118.1358, 65.9152, 99.9151, 93.4025, 84.543, 87.5773, 136.507,
                 86.5663, 118.3408, 97.8736,
             ],
         ),
         (
-            |with| (with.sigma, with.window) = (Sigma::Same(60.0), Window::BlackmanNuttall),
+            |with| {
+                (with.sigma, with.window) =
+                    (DfttestSigma::Same(60.0), DfttestWindow::BlackmanNuttall)
+            },
             [
                 63.8432, 64.3416, 118.1309, 65.9023, 99.903, 93.4672, 84.6188, 87.6624, 136.5344,
                 86.5109, 118.308, 97.8294,
@@ -285,7 +305,7 @@ fn all_settings_equal_the_original() {
         println!("{settings:?}");
         // In 40ths of a step. A frequency right at the limit can be kept on one side and
         // removed on the other.
-        let is_sharp = settings.rule == Rule::Threshold;
+        let is_sharp = settings.rule == DfttestRule::Threshold;
         revontulet_testkit::check_gpu(&made, if is_sharp { 1e-3 } else { 1e-4 });
     }
 }
@@ -293,7 +313,7 @@ fn all_settings_equal_the_original() {
 #[test]
 fn whole_numbers_equal_the_original() {
     let mut settings = DfttestSettings::default();
-    settings.sigma = Sigma::Same(60.0);
+    settings.sigma = DfttestSigma::Same(60.0);
     let made = |sample| {
         let clip = common::clip(sample, PlaneLayout::Grey, (41, 23), 9);
         clip.dfttest(&settings).expect("valid")
@@ -323,7 +343,7 @@ fn all_formats_are_the_same_on_the_gpu() {
         for layout in [PlaneLayout::Yuv420, PlaneLayout::Yuv422, PlaneLayout::Rgb] {
             let clip = common::clip(sample, layout, (54, 38), 3);
             let mut settings = DfttestSettings::default();
-            settings.sigma = Sigma::Same(40.0);
+            settings.sigma = DfttestSigma::Same(40.0);
             let made = clip.dfttest(&settings).expect("valid");
             // Halves can be rounded to either side.
             let is_float = sample == SampleFormat::F32;
@@ -340,7 +360,7 @@ fn no_strength_changes_nothing() {
         {
             let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, (width, height), 2);
             let mut settings = DfttestSettings::default();
-            settings.sigma = Sigma::Same(0.0);
+            settings.sigma = DfttestSigma::Same(0.0);
             (settings.block_size, settings.overlap) = (block_size, overlap);
             let made = clip.clone().dfttest(&settings).expect("valid");
             for n in 0..2 {
@@ -385,7 +405,7 @@ fn unlike_frames_are_left_out() {
     let properties = vec![coloured, FrameProperties::default(), interlaced];
     let unlike = stated::stated(clip.clone(), properties);
     let mut settings = DfttestSettings::default();
-    settings.sigma = Sigma::Same(60.0);
+    settings.sigma = DfttestSigma::Same(60.0);
     let made = unlike.dfttest(&settings).expect("valid");
     // A clip that repeats the middle frame.
     let mut info = clip.info().clone();
@@ -424,7 +444,7 @@ fn whole_numbers_stay_in_their_range() {
     };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     let mut settings = DfttestSettings::default();
-    settings.sigma = Sigma::Same(5000.0);
+    settings.sigma = DfttestSigma::Same(5000.0);
     let made = clip.dfttest(&settings).expect("valid");
     let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
     let rows = frame.rows::<u16>(0).expect("the right type");
@@ -462,7 +482,7 @@ fn wrong_settings_are_refused() {
     let clip = common::clip(SampleFormat::U8, PlaneLayout::Grey, (16, 16), 1);
     let wrong: [Wrong; 15] = [
         (
-            |with| (with.window, with.overlap) = (Window::FlatTop, 0),
+            |with| (with.window, with.overlap) = (DfttestWindow::FlatTop, 0),
             "window",
         ),
         (|with| with.block_size = 1, "block_size"),
@@ -471,26 +491,32 @@ fn wrong_settings_are_refused() {
         (|with| with.overlap = 11, "overlap"),
         (|with| (with.block_size, with.overlap) = (32, 31), "overlap"),
         (|with| with.frames = 7, "frames"),
-        (|with| with.window = Window::kaiser(f64::NAN), "window"),
         (
-            |with| with.time_window = Window::kaiser(-1.0),
+            |with| with.window = DfttestWindow::kaiser(f64::NAN),
+            "window",
+        ),
+        (
+            |with| with.time_window = DfttestWindow::kaiser(-1.0),
             "time_window",
         ),
-        (|with| with.rule = Rule::wiener(0.0), "rule"),
+        (|with| with.rule = DfttestRule::wiener(0.0), "rule"),
         (
             |with| {
-                with.rule = Rule::enhance(2.0, 1.0);
+                with.rule = DfttestRule::enhance(2.0, 1.0);
             },
             "rule",
         ),
-        (|with| with.sigma = Sigma::Same(-1.0), "sigma"),
-        (|with| with.sigma = Sigma::Radial(Vec::new()), "sigma"),
+        (|with| with.sigma = DfttestSigma::Same(-1.0), "sigma"),
         (
-            |with| with.sigma = Sigma::Radial(points(&[(0.0, 1.0)])),
+            |with| with.sigma = DfttestSigma::Radial(Vec::new()),
             "sigma",
         ),
         (
-            |with| with.sigma = Sigma::Radial(points(&[(0.0, 1.0), (1.5, 1.0), (1.0, 1.0)])),
+            |with| with.sigma = DfttestSigma::Radial(points(&[(0.0, 1.0)])),
+            "sigma",
+        ),
+        (
+            |with| with.sigma = DfttestSigma::Radial(points(&[(0.0, 1.0), (1.5, 1.0), (1.0, 1.0)])),
             "sigma",
         ),
     ];

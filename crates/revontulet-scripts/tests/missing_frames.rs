@@ -141,7 +141,7 @@ fn repeated_frames_are_made_anew() {
 fn a_picture_that_stands_still_stays() {
     let mut settings = ReplaceRepeatedSettings::default();
     check(&[15, 16, 17, 18, 19, 20, 23], &[23], &settings);
-    settings.longest = 2;
+    settings.most_frames = 2;
     check(&[3, 6, 7, 9, 10, 11], &[3, 6, 7], &settings);
 }
 
@@ -244,14 +244,14 @@ fn what_cannot_be_done_is_refused() {
     let clip = moving(SampleFormat::U8, 6);
     let repeated = |clip: &Clip, threshold: f32, longest: usize| {
         let mut settings = ReplaceRepeatedSettings::default();
-        (settings.threshold, settings.longest) = (threshold, longest);
+        (settings.threshold, settings.most_frames) = (threshold, longest);
         let error = clip.clone().replace_repeated(&settings);
         error.expect_err("it cannot be done").to_string()
     };
     assert!(repeated(&clip, -1.0, 5).contains("invalid threshold"));
     assert!(repeated(&clip, f32::NAN, 5).contains("invalid threshold"));
-    assert!(repeated(&clip, 1.0, 0).contains("invalid longest"));
-    assert!(repeated(&clip, 1.0, 6).contains("invalid longest"));
+    assert!(repeated(&clip, 1.0, 0).contains("invalid most_frames"));
+    assert!(repeated(&clip, 1.0, 6).contains("invalid most_frames"));
     let decimated = |clip: &Clip, cycle: usize, offset: usize| {
         let error = clip.clone().undo_decimation(cycle, offset);
         error.expect_err("it cannot be done").to_string()

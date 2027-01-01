@@ -7,13 +7,13 @@ use super::layer::Bend;
 use super::layer::Kind;
 use super::layer::Network;
 use super::layer::Packing;
-use crate::Weights;
+use crate::NetworkWeights;
 
 /// The original has 12 or 15.
 const MOST_LAYERS: usize = 64;
 
 /// `planes` is how many the clip has.
-pub(crate) fn network(weights: &Weights, planes: usize) -> Result<Network, Reason> {
+pub(crate) fn network(weights: &NetworkWeights, planes: usize) -> Result<Network, Reason> {
     let packing = Packing::Quarters;
     let mut builder = Builder::new(weights, packing.strength_plane(planes) + 1);
     // Between two layers is a step that has no numbers.

@@ -38,7 +38,7 @@ pub struct GrainSettings {
     /// How strong the grain is: its standard deviation in steps of 8-bit video,
     /// from 0 to 128. In floats a step is 1/255. AddGrain's `var` is the square of this. In RGB it is for
     /// all planes, which get the same grain.
-    pub luma_strength: f32,
+    pub strength: f32,
     /// The same for U and V, which get grain of their own.
     pub chroma_strength: f32,
     /// How much grain has in common with that to its left, from 0 to 0.9. More
@@ -59,7 +59,7 @@ pub struct GrainSettings {
 impl Default for GrainSettings {
     fn default() -> Self {
         Self {
-            luma_strength: 1.0,
+            strength: 1.0,
             chroma_strength: 0.0,
             horizontal_correlation: 0.0,
             vertical_correlation: 0.0,
@@ -97,7 +97,7 @@ pub(crate) fn check_luma_scaling(
 }
 
 pub(crate) fn add_grain(clip: Clip, settings: &GrainSettings) -> Result<Clip> {
-    check("luma_strength", settings.luma_strength, MAX_STRENGTH)?;
+    check("strength", settings.strength, MAX_STRENGTH)?;
     check("chroma_strength", settings.chroma_strength, MAX_STRENGTH)?;
     let across = settings.horizontal_correlation;
     check("horizontal_correlation", across, MAX_CORRELATION)?;
@@ -108,7 +108,7 @@ pub(crate) fn add_grain(clip: Clip, settings: &GrainSettings) -> Result<Clip> {
     if let Some(luma_scaling) = settings.luma_scaling {
         check_luma_scaling(NAME, &info, luma_scaling)?;
     }
-    if settings.luma_strength == 0.0 && settings.chroma_strength == 0.0 {
+    if settings.strength == 0.0 && settings.chroma_strength == 0.0 {
         return Ok(clip);
     }
     let (mut scratch, mut steps) = (Vec::new(), Vec::new());
@@ -124,7 +124,7 @@ pub(crate) fn add_grain(clip: Clip, settings: &GrainSettings) -> Result<Clip> {
     let is_rgb = info.layout == PlaneLayout::Rgb;
     for plane in 0..info.plane_count() {
         let strength = if plane == 0 || is_rgb {
-            settings.luma_strength
+            settings.strength
         } else {
             settings.chroma_strength
         };

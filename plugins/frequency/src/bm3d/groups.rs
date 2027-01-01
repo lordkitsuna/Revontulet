@@ -75,10 +75,10 @@ pub(crate) fn groups(clip: Clip, grouping: &Grouping) -> Result<Clip> {
                 0.0
             }
         }),
-        step: settings.step,
+        step: settings.block_step,
         reach: isize::try_from(settings.frames).expect("there are few"),
         search: Search::new(grouping),
-        has_basic: settings.basic.is_some(),
+        has_basic: settings.guide.is_some(),
         weakens_by_basic: grouping.weakens_by_basic(),
         removal: grouping.removal,
         shares_places: settings.shares_places,
@@ -86,7 +86,7 @@ pub(crate) fn groups(clip: Clip, grouping: &Grouping) -> Result<Clip> {
         shaders: Shaders::new(grouping, &waves),
     };
     let mut inputs = vec![clip];
-    inputs.extend(settings.basic.clone());
+    inputs.extend(settings.guide.clone());
     Ok(Clip::from_filter(inputs, filter))
 }
 

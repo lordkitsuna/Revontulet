@@ -124,7 +124,7 @@ fn check(made: &Errors, all: f32, banding: f32, lines: f32) {
 
 fn below_grain(threshold: f32, change: f32) -> RemoveBandingSettings {
     let mut settings = RemoveBandingSettings::below_grain();
-    settings.luma_threshold = threshold;
+    settings.threshold = threshold;
     settings.darker = change;
     settings.brighter = change;
     settings
@@ -197,7 +197,7 @@ fn a_threshold_of_none_leaves_its_planes_alone() {
             let mut settings = RemoveBandingSettings::default();
             settings.method = method;
             if is_luma {
-                settings.luma_threshold = 0.0;
+                settings.threshold = 0.0;
             } else {
                 settings.chroma_threshold = 0.0;
             }
@@ -243,8 +243,8 @@ fn settings_out_of_range_are_refused() {
     let changes: [(&str, Change); 7] = [
         ("radius", |settings| settings.radius = 0),
         ("radius", |settings| settings.radius = 192),
-        ("luma_threshold: it is 300", |settings| {
-            settings.luma_threshold = 300.0;
+        ("invalid threshold: it is 300", |settings| {
+            settings.threshold = 300.0;
         }),
         ("chroma_threshold", |settings| {
             settings.chroma_threshold = f32::NAN

@@ -29,7 +29,7 @@ const MAX_GUIDED_RADIUS: usize = 3;
 pub struct TemporalSmoothSettings {
     /// Frames to look at before and after each frame, from 1 to 6. With a guide,
     /// 3 are the most.
-    pub radius: usize,
+    pub frames: usize,
     /// Samples of the first plane, or of any RGB plane, have to differ by less
     /// than this from the current one, and from the one in the next frame towards
     /// it. 0 leaves the planes alone.
@@ -42,18 +42,22 @@ pub struct TemporalSmoothSettings {
     pub chroma_free: u8,
     /// Frames nearer than this have the full weight, from 1 to 8. Further ones
     /// have a half, a third and so on.
-    pub strength: usize,
+    pub full_weight_frames: usize,
+    /// Tells which samples stay alike, if given. With a clip that had its noise removed by other
+    /// means, noise does not stop the mean, and things that move still do. None by default.
+    pub guide: Option<Clip>,
 }
 
 impl Default for TemporalSmoothSettings {
     fn default() -> Self {
         Self {
-            radius: 3,
+            frames: 3,
             threshold: 4,
             chroma_threshold: 5,
             free: 2,
             chroma_free: 3,
-            strength: 2,
+            full_weight_frames: 2,
+            guide: None,
         }
     }
 }
@@ -73,41 +77,19 @@ struct TemporalSmooth {
 
 pub(crate) fn temporal_smooth(clip: Clip, settings: &TemporalSmoothSettings) -> Result<Clip> {
     const NAME: &str = "temporal_smooth";
-    temporal_median::check_radius(NAME, settings.radius)?;
-    smooth(NAME, clip, None, settings)
-}
-
-pub(crate) fn temporal_smooth_guided(
-    clip: Clip,
-    guide: Clip,
-    settings: &TemporalSmoothSettings,
-) -> Result<Clip> {
-    const NAME: &str = "temporal_smooth_guided";
-    if !(1..=MAX_GUIDED_RADIUS).contains(&settings.radius) {
-        return Err(Error::invalid_argument(
-            NAME,
-            "radius",
-            format!(
-                "it is {}, but must be from 1 to {MAX_GUIDED_RADIUS}",
-                settings.radius
-            ),
-        ));
-    }
-    smooth(NAME, clip, Some(guide), settings)
-}
-
-fn smooth(
-    name: &'static str,
-    clip: Clip,
-    guide: Option<Clip>,
-    settings: &TemporalSmoothSettings,
-) -> Result<Clip> {
-    if !(1..=8).contains(&settings.strength) {
-        return Err(Error::invalid_argument(
-            name,
-            "strength",
-            format!("it is {}, but must be from 1 to 8", settings.strength),
-        ));
+    let guide = settings.guide.clone();
+    let most_frames = match guide {
+        Some(_) => MAX_GUIDED_RADIUS,
+        None => temporal_median::MAX_RADIUS,
+    };
+    for (argument, value, most) in [
+        ("frames", settings.frames, most_frames),
+        ("full_weight_frames", settings.full_weight_frames, 8),
+    ] {
+        if !(1..=most).contains(&value) {
+            let reason = format!("it is {value}, but must be from 1 to {most}");
+            return Err(Error::invalid_argument(NAME, argument, reason));
+        }
     }
     let info = clip.info();
     // For integers as in the original: 255 steps in 8 bits are 1020 in 10, not
@@ -116,7 +98,7 @@ fn smooth(
         Some(most) => 256.0 / (f32::from(most) + 1.0),
         None => 255.0,
     };
-    let mut sources = temporal_median::sources(settings.radius);
+    let mut sources = temporal_median::sources(settings.frames);
     let mut compared = 0;
     if guide.is_some() {
         compared = sources.len();
@@ -134,7 +116,7 @@ fn smooth(
         rules.push(match threshold {
             0 => None,
             _ => Some(Box::new(TemporalSmooth {
-                radius: settings.radius,
+                radius: settings.frames,
                 compared,
                 threshold: f32::from(threshold),
                 scale,
@@ -143,7 +125,7 @@ fn smooth(
         });
     }
     let parts = Parts {
-        name,
+        name: NAME,
         others: &["guide"],
         sources,
         margin: Margin::default(),
@@ -157,7 +139,7 @@ fn smooth(
 fn weights(settings: &TemporalSmoothSettings, threshold: u8, free: u8) -> Arc<[f32]> {
     let threshold = usize::from(threshold);
     let free = usize::from(free).min(threshold - 1);
-    let by_distance = |distance: usize| match distance.checked_sub(settings.strength) {
+    let by_distance = |distance: usize| match distance.checked_sub(settings.full_weight_frames) {
         None => 1.0,
         Some(beyond) => 1.0 / (beyond as f32 + 2.0),
     };
@@ -167,7 +149,7 @@ fn weights(settings: &TemporalSmoothSettings, threshold: u8, free: u8) -> Arc<[f
     };
     let mut weights = vec![1.0];
     let mut sum = 1.0;
-    for distance in 1..=settings.radius {
+    for distance in 1..=settings.frames {
         sum += 2.0 * by_distance(distance);
         for steps in 0..STEPS {
             weights.push(by_distance(distance) * by_steps(steps));

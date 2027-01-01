@@ -42,11 +42,11 @@ pub trait DoublingExt: Sealed + Sized {
     fn eedi2(self, settings: &Eedi2Settings) -> Result<Clip>;
 
     /// Fills in rows along the cheapest path of directions through each row. The best at long and
-    /// nearly flat edges, and slow. `nnedi3` makes a good [`guide`](Eedi3Settings::guide) for the
+    /// nearly flat edges, and slow. `nnedi3` makes a good [`fallback`](Eedi3Settings::fallback) for the
     /// places without edges.
     ///
     /// # Errors
-    /// If a setting is out of range, or the guide has another format, size or length than the
+    /// If a setting is out of range, or `fallback` has another format, size or length than the
     /// result. Otherwise as for [`sangnom`](Self::sangnom).
     fn eedi3(self, settings: &Eedi3Settings) -> Result<Clip>;
 

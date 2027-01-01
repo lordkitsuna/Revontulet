@@ -4,11 +4,11 @@
 //! ```no_run
 //! use revontulet_frequency::DfttestSettings;
 //! use revontulet_frequency::FrequencyExt;
-//! use revontulet_frequency::Sigma;
+//! use revontulet_frequency::DfttestSigma;
 //!
 //! # fn clean(clip: revontulet_api::Clip) -> revontulet_api::Result<()> {
 //! let mut settings = DfttestSettings::default();
-//! settings.sigma = Sigma::Same(4.0);
+//! settings.sigma = DfttestSigma::Same(4.0);
 //! let clean = clip.dfttest(&settings)?;
 //! # Ok(())
 //! # }
@@ -38,9 +38,9 @@ pub use block_codec::CompressBlocksSettings;
 pub use bm3d::Bm3dSettings;
 pub use dct_filter::DctFilterSettings;
 pub use frequency_ext::FrequencyExt;
+pub use settings::DfttestRule;
 pub use settings::DfttestSettings;
-pub use settings::Rule;
-pub use settings::Sigma;
-pub use settings::SigmaPoint;
-pub use window::Window;
+pub use settings::DfttestSigma;
+pub use settings::DfttestSigmaPoint;
+pub use window::DfttestWindow;
 pub use wnnm::WnnmSettings;

@@ -12,7 +12,7 @@ use revontulet_filters::PlaneFormulas;
 use revontulet_filters::ResizeKernel;
 use revontulet_nl_means::NlMeansExt;
 use revontulet_nl_means::NlMeansSettings;
-use revontulet_nl_means::Weights;
+use revontulet_nl_means::NlMeansWeighting;
 
 use super::settings;
 use crate::floats;
@@ -60,7 +60,7 @@ pub(crate) fn vine_dehalo(clip: Clip, settings: &VineDehaloSettings) -> Result<C
     // One version is cleaned at the size it has, and one at twice that.
     let by_sample = alike(settings.strength, 0);
     let mut enlarge = EnlargeSettings::default();
-    enlarge.method = Enlarger::Nnedi3(linear_light::strong_network());
+    enlarge.doubler = Enlarger::Nnedi3(linear_light::strong_network());
     let detailed = brightness.clone().enlarge(&enlarge)?;
     let detailed = detailed.nl_means(&by_sample)?;
     let detailed = detailed.resize(width, height, CATROM)?;
@@ -79,19 +79,20 @@ pub(crate) fn vine_dehalo(clip: Clip, settings: &VineDehaloSettings) -> Result<C
     // What was taken away comes back where it repeats in patches that are alike.
     let removed = &first - &second;
     let removed = brightness.calculate([cleaned.clone()], &PlaneFormulas::all(removed))?;
-    let repeated =
-        removed.nl_means_guided(cleaned.clone(), &alike(refined(settings.strength), 4))?;
+    let mut by_patch = alike(refined(settings.strength), 4);
+    by_patch.guide = Some(cleaned.clone());
+    let repeated = removed.nl_means(&by_patch)?;
     let made = Formula::clip(1) + Formula::clip(2);
     clip.calculate([cleaned, repeated], &PlaneFormulas::first(made))
 }
 
 /// Averages samples within one frame whose patches of this size are alike.
-fn alike(strength: f32, patch: u8) -> NlMeansSettings {
+fn alike(strength: f32, patch_radius: usize) -> NlMeansSettings {
     let mut settings = NlMeansSettings::default();
     settings.strength = strength;
     settings.frames = 0;
-    settings.patch = patch;
-    settings.weights = Weights::Gaussian;
+    settings.patch_radius = patch_radius;
+    settings.weights = NlMeansWeighting::Gaussian;
     settings
 }
 

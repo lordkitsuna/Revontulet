@@ -3,10 +3,10 @@
 use revontulet_api::ColourRange;
 use revontulet_api::Error;
 use revontulet_api::Result;
-use revontulet_doubling::Neurons;
+use revontulet_doubling::Nnedi3Neurons;
+use revontulet_doubling::Nnedi3Prescreen;
 use revontulet_doubling::Nnedi3Settings;
-use revontulet_doubling::Prescreen;
-use revontulet_doubling::Window;
+use revontulet_doubling::Nnedi3Window;
 use revontulet_frequency::DfttestSettings;
 
 /// How [`qtgmc`](crate::ScriptsExt::qtgmc),
@@ -28,13 +28,13 @@ pub struct QtgmcSettings {
     /// More remove more shimmer, and can blur. 2 by default. The weights are those of a binomial
     /// blur.
     pub smooth_frames: usize,
-    /// The `strength` of that mean, as for `degrain`. 320 by default, which does what 640 does in
+    /// The `most_difference` of that mean, as for `degrain`. 320 by default, which does what 640 does in
     /// the original: that counts differences about twice.
-    pub smooth_strength: f32,
+    pub smooth_difference: f32,
     /// How often to bring the result back to what the source shows.
-    pub source_match: SourceMatch,
+    pub source_match: QtgmcSourceMatch,
     /// Where to put the rows of the source back.
-    pub lossless: Lossless,
+    pub lossless: QtgmcLossless,
     /// How much to sharpen what the means have blurred, from 0 to 10. `None`, the default, is 1,
     /// or 0 with a `source_match`.
     pub sharpness: Option<f32>,
@@ -44,10 +44,10 @@ pub struct QtgmcSettings {
     /// How much thinner to make horizontal edges, from 0 to 1. 0 by default.
     pub thinning: f32,
     /// When to take large, soft changes by sharpening back.
-    pub back_blend: BackBlend,
+    pub back_blend: QtgmcBackBlend,
     /// How to keep sharpening from going too far. Without sharpening it does nothing. `None`, the
-    /// default, is [`SharpenLimit::OverTime`], or [`SharpenLimit::Off`] with a `source_match`.
-    pub limit: Option<SharpenLimit>,
+    /// default, is [`QtgmcSharpenLimit::OverTime`], or [`QtgmcSharpenLimit::Off`] with a `source_match`.
+    pub limit: Option<QtgmcSharpenLimit>,
     /// Whether to limit after the last mean instead of before it. That is sharper, but can show
     /// more faults. Off by default.
     pub limits_last: bool,
@@ -59,12 +59,12 @@ pub struct QtgmcSettings {
     /// How many frames before and after to use for the last mean, from 0 to 3. More clean more,
     /// and can blur. 1 by default.
     pub final_frames: usize,
-    /// The `strength` of that mean. 128 by default, for 256 in the original.
-    pub final_strength: f32,
+    /// The `most_difference` of that mean. 128 by default, for 256 in the original.
+    pub final_difference: f32,
     /// Only for [`repair_deinterlaced`](crate::ScriptsExt::repair_deinterlaced): how much a frame
     /// has to differ from the next one (the one before, at the end of a scene), along the motion, for the rows that are filled in to take
     /// the place of its own completely. Below that they are mixed. In the measure of
-    /// [`MaskKind::Difference`](revontulet_motion::MaskKind::Difference), 0 or from
+    /// [`MotionMaskKind::Difference`](revontulet_motion::MotionMaskKind::Difference), 0 or from
     /// 0.001 to 16384. 0 always takes the filled in ones. 80 by default, which does about what 10
     /// does in the original.
     pub repair_difference: f32,
@@ -85,16 +85,16 @@ pub struct QtgmcNoise {
     pub cleans_source: bool,
     /// Where the noise of the missing rows comes from. Only for [`qtgmc`](crate::ScriptsExt::qtgmc),
     /// as full frames have noise in all rows.
-    pub rows: NoiseRows,
+    pub rows: QtgmcNoiseRows,
     /// Whether to mix the noise with that of the next frame, so it flickers less. On by default.
     pub is_steady: bool,
     /// How much of the noise to give back before the last mean, from 0 to 2. That keeps what is
-    /// the same in frames in a row. 0 by default. [`Lossless::AtTheEnd`] takes it out of the
+    /// the same in frames in a row. 0 by default. [`QtgmcLossless::AtTheEnd`] takes it out of the
     /// source's rows again.
     pub part_before_last_mean: f32,
     /// How much of it to give back at the end, from 0 to 2. 0.3 by default, with which grain is about
     /// as strong as in the source. With `cleans_source` it takes 1 for that.
-    /// Without that, [`Lossless::AtTheEnd`] leaves the source's rows as they are: they have all
+    /// Without that, [`QtgmcLossless::AtTheEnd`] leaves the source's rows as they are: they have all
     /// their noise.
     pub part_at_the_end: f32,
 }
@@ -102,7 +102,7 @@ pub struct QtgmcNoise {
 /// Where the noise of the rows comes from that a field does not have.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum NoiseRows {
+pub enum QtgmcNoiseRows {
     /// It is new, and about 70 % as strong as in the rows around.
     #[default]
     Generated,
@@ -121,7 +121,7 @@ impl Default for QtgmcNoise {
             denoiser,
             is_along_motion: true,
             cleans_source: false,
-            rows: NoiseRows::default(),
+            rows: QtgmcNoiseRows::default(),
             is_steady: true,
             part_before_last_mean: 0.0,
             part_at_the_end: 0.3,
@@ -168,7 +168,7 @@ impl QtgmcNoise {
 /// back, and needs `smooth_frames` above 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum SourceMatch {
+pub enum QtgmcSourceMatch {
     /// Not at all.
     #[default]
     Off,
@@ -183,7 +183,7 @@ pub enum SourceMatch {
 /// Where the rows of the source take the place of those that were smoothed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Lossless {
+pub enum QtgmcLossless {
     /// Nowhere.
     #[default]
     Off,
@@ -200,7 +200,7 @@ pub enum Lossless {
 /// Sharpening changes narrow and wide things. This takes the wide changes back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum BackBlend {
+pub enum QtgmcBackBlend {
     /// Never.
     Off,
     /// Before the limit. The weakest.
@@ -216,7 +216,7 @@ pub enum BackBlend {
 /// What a sharpened sample is held to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum SharpenLimit {
+pub enum QtgmcSharpenLimit {
     /// Nothing.
     Off,
     /// The smallest and the largest sample around it.
@@ -228,28 +228,28 @@ pub enum SharpenLimit {
 impl Default for QtgmcSettings {
     fn default() -> Self {
         let mut interpolation = Nnedi3Settings::default();
-        interpolation.window = Window::W16H6;
-        interpolation.neurons = Neurons::N256;
+        interpolation.window = Nnedi3Window::W16H6;
+        interpolation.neurons = Nnedi3Neurons::N256;
         interpolation.both_networks = true;
-        interpolation.prescreen = Prescreen::Level2;
+        interpolation.prescreen = Nnedi3Prescreen::Level2;
         Self {
             range: ColourRange::Limited,
             interpolation,
             noise: None,
             smooth_frames: 2,
-            smooth_strength: 320.0,
-            source_match: SourceMatch::default(),
-            lossless: Lossless::default(),
+            smooth_difference: 320.0,
+            source_match: QtgmcSourceMatch::default(),
+            lossless: QtgmcLossless::default(),
             sharpness: None,
             sharpness_margin: Some(1.0),
             thinning: 0.0,
-            back_blend: BackBlend::default(),
+            back_blend: QtgmcBackBlend::default(),
             limit: None,
             limits_last: false,
             limit_radius: 1,
             limit_margin: 0.0,
             final_frames: 1,
-            final_strength: 128.0,
+            final_difference: 128.0,
             repair_difference: 80.0,
         }
     }
@@ -289,8 +289,8 @@ impl QtgmcSettings {
             ),
             ("thinning", self.thinning, 1.0),
             ("limit_margin", self.limit_margin, 255.0),
-            ("smooth_strength", self.smooth_strength, MOST_STRENGTH),
-            ("final_strength", self.final_strength, MOST_STRENGTH),
+            ("smooth_difference", self.smooth_difference, MOST_STRENGTH),
+            ("final_difference", self.final_difference, MOST_STRENGTH),
             ("repair_difference", self.repair_difference, MOST_STRENGTH),
         ];
         for (argument, found, most) in numbers {
@@ -310,7 +310,7 @@ impl QtgmcSettings {
         if let Some(noise) = &self.noise {
             noise.validate(name)?;
         }
-        if self.source_match != SourceMatch::Off && self.smooth_frames == 0 {
+        if self.source_match != QtgmcSourceMatch::Off && self.smooth_frames == 0 {
             let reason = "it needs `smooth_frames` above 0".to_owned();
             return Err(invalid(name, "source_match", reason));
         }
@@ -318,7 +318,7 @@ impl QtgmcSettings {
     }
 
     fn matches_source(&self) -> bool {
-        self.source_match != SourceMatch::Off
+        self.source_match != QtgmcSourceMatch::Off
     }
 
     pub(super) fn sharpness(&self) -> f32 {
@@ -326,15 +326,15 @@ impl QtgmcSettings {
         self.sharpness.unwrap_or(default)
     }
 
-    /// [`SharpenLimit::Off`] if nothing is sharpened.
-    pub(super) fn limit(&self) -> SharpenLimit {
+    /// [`QtgmcSharpenLimit::Off`] if nothing is sharpened.
+    pub(super) fn limit(&self) -> QtgmcSharpenLimit {
         if self.sharpness() == 0.0 || self.blur() == 0.0 {
-            return SharpenLimit::Off;
+            return QtgmcSharpenLimit::Off;
         }
         let default = if self.matches_source() {
-            SharpenLimit::Off
+            QtgmcSharpenLimit::Off
         } else {
-            SharpenLimit::OverTime
+            QtgmcSharpenLimit::OverTime
         };
         self.limit.unwrap_or(default)
     }

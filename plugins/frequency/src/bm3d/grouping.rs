@@ -37,7 +37,7 @@ pub(crate) struct Grouping {
 impl Grouping {
     /// Whether the basic clip tells how much is noise, and not only which blocks are alike.
     pub(crate) fn weakens_by_basic(&self) -> bool {
-        self.removal == Removal::Frequencies && self.settings.basic.is_some()
+        self.removal == Removal::Frequencies && self.settings.guide.is_some()
     }
 
     pub(crate) fn filter(&self, clip: Clip) -> Result<Clip> {

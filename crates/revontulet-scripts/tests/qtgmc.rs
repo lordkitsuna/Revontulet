@@ -11,22 +11,22 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
 use revontulet_api::SampleFormat;
 use revontulet_doubling::DoublingExt;
-use revontulet_doubling::Neurons;
-use revontulet_doubling::Rows;
-use revontulet_doubling::Window;
+use revontulet_doubling::FilledRows;
+use revontulet_doubling::Nnedi3Neurons;
+use revontulet_doubling::Nnedi3Window;
 use revontulet_fields::FieldsExt;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::Shape;
-use revontulet_scripts::BackBlend;
-use revontulet_scripts::Lossless;
-use revontulet_scripts::NoiseRows;
+use revontulet_scripts::QtgmcBackBlend;
+use revontulet_scripts::QtgmcLossless;
 use revontulet_scripts::QtgmcNoise;
+use revontulet_scripts::QtgmcNoiseRows;
 use revontulet_scripts::QtgmcSettings;
+use revontulet_scripts::QtgmcSharpenLimit;
+use revontulet_scripts::QtgmcSourceMatch;
 use revontulet_scripts::ScriptsExt;
-use revontulet_scripts::SharpenLimit;
-use revontulet_scripts::SourceMatch;
 use revontulet_testkit::Position;
 
 const WIDTH: usize = 64;
@@ -37,8 +37,8 @@ type Change = fn(&mut QtgmcSettings);
 /// With a small network, as the default one takes long on the CPU.
 fn settings(change: Change) -> QtgmcSettings {
     let mut settings = QtgmcSettings::default();
-    settings.interpolation.neurons = Neurons::N16;
-    settings.interpolation.window = Window::W8H4;
+    settings.interpolation.neurons = Nnedi3Neurons::N16;
+    settings.interpolation.window = Nnedi3Window::W8H4;
     settings.interpolation.both_networks = false;
     change(&mut settings);
     settings
@@ -113,7 +113,7 @@ fn distance(a: &Frame, b: &Frame) -> f32 {
 
 fn bobbed(clip: Clip, order: FieldOrder) -> Clip {
     let mut settings = settings(|_| ()).interpolation;
-    settings.rows = Rows::of_both_fields(order);
+    settings.rows = FilledRows::of_both_fields(order);
     let bobbed = clip.set_field_order(order).nnedi3(&settings);
     bobbed.expect("valid settings")
 }
@@ -149,8 +149,8 @@ fn moving_things_stay_in_their_place() {
     let source = interlaced(truth.clone(), order);
     let changes: [Change; 3] = [
         |_| (),
-        |settings| settings.source_match = SourceMatch::Twice,
-        |settings| settings.lossless = Lossless::AtTheEnd,
+        |settings| settings.source_match = QtgmcSourceMatch::Twice,
+        |settings| settings.lossless = QtgmcLossless::AtTheEnd,
     ];
     for change in changes {
         let settings = settings(change);
@@ -188,9 +188,9 @@ fn every_field_becomes_a_frame() {
 #[test]
 fn lossless_keeps_the_rows_of_the_source() {
     let changes: [Change; 2] = [
-        |settings| settings.lossless = Lossless::AtTheEnd,
+        |settings| settings.lossless = QtgmcLossless::AtTheEnd,
         |settings| {
-            settings.lossless = Lossless::AtTheEnd;
+            settings.lossless = QtgmcLossless::AtTheEnd;
             noise(settings, |noise| noise.part_at_the_end = 1.0);
         },
     ];
@@ -263,7 +263,7 @@ fn flicker_of_whole_areas_stays() {
     let made = interlaced(truth.clone(), FieldOrder::TopFirst);
     let made = made.qtgmc(
         FieldOrder::TopFirst,
-        &settings(|settings| settings.smooth_strength = 5000.0),
+        &settings(|settings| settings.smooth_difference = 5000.0),
     );
     let made = made.expect("valid settings");
     for n in 2..6 {
@@ -285,9 +285,9 @@ fn the_last_limit_holds_the_result() {
         order,
         &settings(|settings| {
             settings.sharpness = Some(2.0);
-            settings.limit = Some(SharpenLimit::Around);
+            settings.limit = Some(QtgmcSharpenLimit::Around);
             settings.limits_last = true;
-            settings.back_blend = BackBlend::Off;
+            settings.back_blend = QtgmcBackBlend::Off;
         }),
     );
     let made = render(&made.expect("valid settings"), 4);
@@ -323,9 +323,9 @@ fn every_setting_does_something() {
             |settings| settings.smooth_frames = 1,
         ),
         (
-            "smooth_strength",
+            "smooth_difference",
             |_| (),
-            |settings| settings.smooth_strength = 50.0,
+            |settings| settings.smooth_difference = 50.0,
         ),
         (
             "sharpness",
@@ -341,12 +341,12 @@ fn every_setting_does_something() {
         (
             "back_blend",
             |_| (),
-            |settings| settings.back_blend = BackBlend::Off,
+            |settings| settings.back_blend = QtgmcBackBlend::Off,
         ),
         (
             "limit",
             |_| (),
-            |settings| settings.limit = Some(SharpenLimit::Off),
+            |settings| settings.limit = Some(QtgmcSharpenLimit::Off),
         ),
         (
             "limits_last",
@@ -356,9 +356,9 @@ fn every_setting_does_something() {
         ("limit_radius", |_| (), |settings| settings.limit_radius = 2),
         ("final_frames", |_| (), |settings| settings.final_frames = 0),
         (
-            "final_strength",
+            "final_difference",
             |_| (),
-            |settings| settings.final_strength = 1000.0,
+            |settings| settings.final_difference = 1000.0,
         ),
         ("noise", |_| (), |settings| noise(settings, |_| ())),
         (
@@ -374,12 +374,12 @@ fn every_setting_does_something() {
         (
             "from the next field",
             |settings| noise(settings, |_| ()),
-            |settings| noise(settings, |noise| noise.rows = NoiseRows::FromNextField),
+            |settings| noise(settings, |noise| noise.rows = QtgmcNoiseRows::FromNextField),
         ),
         (
             "interpolated",
             |settings| noise(settings, |_| ()),
-            |settings| noise(settings, |noise| noise.rows = NoiseRows::Interpolated),
+            |settings| noise(settings, |noise| noise.rows = QtgmcNoiseRows::Interpolated),
         ),
         (
             "is_steady",
@@ -394,17 +394,17 @@ fn every_setting_does_something() {
         (
             "matched",
             |_| (),
-            |settings| settings.source_match = SourceMatch::Once,
+            |settings| settings.source_match = QtgmcSourceMatch::Once,
         ),
         (
             "matched twice",
-            |settings| settings.source_match = SourceMatch::Once,
-            |settings| settings.source_match = SourceMatch::Twice,
+            |settings| settings.source_match = QtgmcSourceMatch::Once,
+            |settings| settings.source_match = QtgmcSourceMatch::Twice,
         ),
         (
             "matched three times",
-            |settings| settings.source_match = SourceMatch::Twice,
-            |settings| settings.source_match = SourceMatch::ThreeTimes,
+            |settings| settings.source_match = QtgmcSourceMatch::Twice,
+            |settings| settings.source_match = QtgmcSourceMatch::ThreeTimes,
         ),
     ];
     let order = FieldOrder::TopFirst;
@@ -432,7 +432,7 @@ fn a_cleaned_source_keeps_its_rows_and_times() {
         });
         let source = interlaced(truth, order);
         let [plain, cleaned] = [false, true].map(|cleans| {
-            let mut settings = settings(|settings| settings.lossless = Lossless::AtTheEnd);
+            let mut settings = settings(|settings| settings.lossless = QtgmcLossless::AtTheEnd);
             if cleans {
                 noise(&mut settings, |noise| noise.cleans_source = true);
             }
@@ -511,7 +511,7 @@ fn lossless_changes_nothing_if_nothing_was_smoothed() {
         &settings(|settings| {
             settings.smooth_frames = 0;
             settings.final_frames = 0;
-            settings.lossless = Lossless::AtTheEnd;
+            settings.lossless = QtgmcLossless::AtTheEnd;
         }),
     );
     let made = render(&made.expect("valid settings"), 3);
@@ -527,7 +527,7 @@ fn lossless_before_sharpening_is_closer_to_the_source() {
     let order = FieldOrder::TopFirst;
     let truth = grainy(8);
     let source = interlaced(truth.clone(), order);
-    let [before, after] = [Lossless::Off, Lossless::BeforeSharpening].map(|lossless| {
+    let [before, after] = [QtgmcLossless::Off, QtgmcLossless::BeforeSharpening].map(|lossless| {
         let mut settings = settings(|_| ());
         settings.lossless = lossless;
         let made = source.clone().qtgmc(order, &settings);
@@ -645,8 +645,8 @@ fn matching_brings_full_frames_closer_to_the_source() {
         distance(&render(&made, 4), &render(&source, 4))
     };
     let without = far(|settings| settings.sharpness = Some(0.0));
-    let once = far(|settings| settings.source_match = SourceMatch::Once);
-    let twice = far(|settings| settings.source_match = SourceMatch::Twice);
+    let once = far(|settings| settings.source_match = QtgmcSourceMatch::Once);
+    let twice = far(|settings| settings.source_match = QtgmcSourceMatch::Twice);
     // Grain that is new in each frame only comes back in part.
     assert!(once < 0.99 * without, "{once}, {without} without");
     assert!(twice < 0.98 * once, "{twice}, {once} the first time");
@@ -750,11 +750,11 @@ fn repair_keeps_the_good_rows() {
     let bad = doubled_rows(clip(SampleFormat::U8, PlaneLayout::Grey, 8, 1.0), order);
     let changes: [(&str, Change); 2] = [
         ("lossless", |settings| {
-            settings.lossless = Lossless::AtTheEnd
+            settings.lossless = QtgmcLossless::AtTheEnd
         }),
         ("matched as well", |settings| {
-            settings.lossless = Lossless::AtTheEnd;
-            settings.source_match = SourceMatch::Twice;
+            settings.lossless = QtgmcLossless::AtTheEnd;
+            settings.source_match = QtgmcSourceMatch::Twice;
         }),
     ];
     for (name, change) in changes {
@@ -840,29 +840,29 @@ fn the_gpu_does_the_same() {
         |settings| {
             noise(settings, |noise| {
                 noise.cleans_source = true;
-                noise.rows = NoiseRows::FromNextField;
+                noise.rows = QtgmcNoiseRows::FromNextField;
             });
         },
         |settings| {
             noise(settings, |noise| {
-                noise.rows = NoiseRows::Interpolated;
+                noise.rows = QtgmcNoiseRows::Interpolated;
                 noise.is_steady = false;
                 noise.is_along_motion = false;
             });
         },
-        |settings| settings.source_match = SourceMatch::ThreeTimes,
-        |settings| settings.lossless = Lossless::BeforeSharpening,
-        |settings| settings.lossless = Lossless::AtTheEnd,
+        |settings| settings.source_match = QtgmcSourceMatch::ThreeTimes,
+        |settings| settings.lossless = QtgmcLossless::BeforeSharpening,
+        |settings| settings.lossless = QtgmcLossless::AtTheEnd,
         |settings| {
-            settings.limit = Some(SharpenLimit::Around);
+            settings.limit = Some(QtgmcSharpenLimit::Around);
             settings.limit_radius = 2;
             settings.limit_margin = 1.0;
-            settings.back_blend = BackBlend::AfterLimit;
+            settings.back_blend = QtgmcBackBlend::AfterLimit;
         },
         |settings| {
             settings.limits_last = true;
             settings.limit_radius = 3;
-            settings.back_blend = BackBlend::BeforeLimit;
+            settings.back_blend = QtgmcBackBlend::BeforeLimit;
         },
         |settings| {
             settings.thinning = 0.5;
@@ -873,8 +873,8 @@ fn the_gpu_does_the_same() {
         |settings| {
             settings.smooth_frames = 0;
             settings.final_frames = 0;
-            settings.limit = Some(SharpenLimit::Off);
-            settings.back_blend = BackBlend::Off;
+            settings.limit = Some(QtgmcSharpenLimit::Off);
+            settings.back_blend = QtgmcBackBlend::Off;
         },
     ];
     let formats = [
@@ -915,11 +915,11 @@ fn what_cannot_be_done_is_refused() {
             settings.sharpness_margin = Some(256.0)
         }),
         ("thinning", |settings| settings.thinning = 1.5),
-        ("smooth_strength", |settings| {
-            settings.smooth_strength = -1.0
+        ("smooth_difference", |settings| {
+            settings.smooth_difference = -1.0
         }),
-        ("final_strength", |settings| {
-            settings.final_strength = f32::NAN
+        ("final_difference", |settings| {
+            settings.final_difference = f32::NAN
         }),
         ("repair_difference", |settings| {
             settings.repair_difference = 0.0005
@@ -931,7 +931,7 @@ fn what_cannot_be_done_is_refused() {
             settings.range = ColourRange::Unspecified;
         }),
         ("source_match", |settings| {
-            settings.source_match = SourceMatch::Once;
+            settings.source_match = QtgmcSourceMatch::Once;
             settings.smooth_frames = 0;
         }),
         ("part_before_last_mean", |settings| {

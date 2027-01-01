@@ -31,16 +31,16 @@ const NAME: &str = "motion_mask";
 /// What [`motion_mask`](crate::MotionExt::motion_mask) shows.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct MaskSettings {
+pub struct MotionMaskSettings {
     /// `Length(100.0)` by default.
-    pub kind: MaskKind,
+    pub kind: MotionMaskKind,
     /// The motion to which frame, counted from this one. -1, the default, is the one before.
     pub offset: isize,
     /// A curve: below 1 small numbers get brighter, and above 1 darker. From 0.01 to 100, and
     /// 1 by default.
     pub gamma: f32,
     /// How bright the mask is if the other frame shows another scene or is not there, from 0
-    /// to 1. 0 by default. [`MaskKind::OtherScene`] does not use it.
+    /// to 1. 0 by default. [`MotionMaskKind::OtherScene`] does not use it.
     pub other_scene: f32,
 }
 
@@ -48,7 +48,7 @@ pub struct MaskSettings {
 /// black.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
-pub enum MaskKind {
+pub enum MotionMaskKind {
     /// How far things move, in samples.
     Length(f32),
     /// How much blocks differ from where they were found. This is a sum over 64 samples of all
@@ -63,10 +63,10 @@ pub enum MaskKind {
     OtherScene,
 }
 
-impl Default for MaskSettings {
+impl Default for MotionMaskSettings {
     fn default() -> Self {
         Self {
-            kind: MaskKind::Length(100.0),
+            kind: MotionMaskKind::Length(100.0),
             offset: -1,
             gamma: 1.0,
             other_scene: 0.0,
@@ -74,7 +74,7 @@ impl Default for MaskSettings {
     }
 }
 
-impl MaskSettings {
+impl MotionMaskSettings {
     fn validate(&self) -> Result<()> {
         let check = |argument, is_valid: bool, reason: &str| {
             if is_valid {
@@ -83,10 +83,10 @@ impl MaskSettings {
             Err(Error::invalid_argument(NAME, argument, reason))
         };
         let is_valid = match self.kind {
-            MaskKind::Length(white) | MaskKind::Difference(white) | MaskKind::Covered(white) => {
-                (0.001..=100_000.0).contains(&white)
-            }
-            MaskKind::OtherScene => true,
+            MotionMaskKind::Length(white)
+            | MotionMaskKind::Difference(white)
+            | MotionMaskKind::Covered(white) => (0.001..=100_000.0).contains(&white),
+            MotionMaskKind::OtherScene => true,
         };
         check("kind", is_valid, "its number must be from 0.001 to 100000")?;
         let is_valid = (0.01..=100.0).contains(&self.gamma);
@@ -97,7 +97,7 @@ impl MaskSettings {
 
     /// The brightness for another scene.
     fn missing(&self) -> f32 {
-        if self.kind == MaskKind::OtherScene {
+        if self.kind == MotionMaskKind::OtherScene {
             1.0
         } else {
             self.other_scene
@@ -108,14 +108,18 @@ impl MaskSettings {
 /// Input 0 is the clip, and 1 the vectors.
 struct Mask {
     info: ClipInfo,
-    settings: MaskSettings,
+    settings: MotionMaskSettings,
     blocks: Blocks,
     sides: [Spread; 2],
     level: GpuShader,
     enlarged: GpuShader,
 }
 
-pub(crate) fn motion_mask(clip: Clip, motion: &Motion, settings: &MaskSettings) -> Result<Clip> {
+pub(crate) fn motion_mask(
+    clip: Clip,
+    motion: &Motion,
+    settings: &MotionMaskSettings,
+) -> Result<Clip> {
     settings.validate()?;
     motion.check(&clip, NAME, "motion")?;
     let field = motion.field(settings.offset, NAME)?;
@@ -148,12 +152,12 @@ impl Mask {
                 return self.settings.missing();
             }
             let part = match self.settings.kind {
-                MaskKind::Length(white) => {
+                MotionMaskKind::Length(white) => {
                     let length = (right[at] * right[at] + down[at] * down[at]).sqrt();
                     length * (0.25 / white)
                 }
-                MaskKind::Difference(white) => differences[at] * (1.0 / white),
-                MaskKind::Covered(white) => {
+                MotionMaskKind::Difference(white) => differences[at] * (1.0 / white),
+                MotionMaskKind::Covered(white) => {
                     let column = at % across;
                     let left = if column > 0 { at - 1 } else { at };
                     let next = if column + 1 < across { at + 1 } else { at };
@@ -164,7 +168,7 @@ impl Mask {
                     let nearer = nearer.max(down[at] - down[below]);
                     nearer.max(0.0) * (0.25 / (white * self.blocks.step as f32))
                 }
-                MaskKind::OtherScene => 0.0,
+                MotionMaskKind::OtherScene => 0.0,
             };
             if self.settings.gamma == 1.0 {
                 part.min(1.0)
@@ -247,18 +251,18 @@ impl GpuFilter for Mask {
 }
 
 /// As `Mask::levels`.
-fn level_shader(settings: &MaskSettings, blocks: &Blocks) -> GpuShader {
+fn level_shader(settings: &MotionMaskSettings, blocks: &Blocks) -> GpuShader {
     let part = match settings.kind {
-        MaskKind::Length(white) => {
+        MotionMaskKind::Length(white) => {
             let scale = 0.25 / white;
             format!("sqrt(right(at) * right(at) + down(at) * down(at)) * {scale:?}")
         }
-        MaskKind::Difference(white) => format!("difference(at) * {:?}", 1.0 / white),
-        MaskKind::Covered(white) => {
+        MotionMaskKind::Difference(white) => format!("difference(at) * {:?}", 1.0 / white),
+        MotionMaskKind::Covered(white) => {
             let scale = 0.25 / (white * blocks.step as f32);
             format!("nearer(at) * {scale:?}")
         }
-        MaskKind::OtherScene => "0.0".to_owned(),
+        MotionMaskKind::OtherScene => "0.0".to_owned(),
     };
     let level = if settings.gamma == 1.0 {
         "part".to_owned()
@@ -318,7 +322,7 @@ mod tests {
 
     /// The first sample of a mask of blocks of 16 samples that share 8. Those in the first
     /// two columns move by 4 samples to the right, and the others stay.
-    fn first_sample(settings: &MaskSettings, difference: f32) -> f32 {
+    fn first_sample(settings: &MotionMaskSettings, difference: f32) -> f32 {
         let blocks = Blocks::new(16, 8, 48, 32);
         let motion = Motion::painted(blocks, [48, 32], 1, move |_, at| match at.plane {
             0 if at.x < 2 => 16.0,
@@ -339,18 +343,18 @@ mod tests {
     #[test]
     fn numbers_say_what_gives_white() {
         for (kind, gamma, expected) in [
-            (MaskKind::Length(8.0), 1.0, 0.5),
-            (MaskKind::Length(8.0), 2.0, 0.25),
+            (MotionMaskKind::Length(8.0), 1.0, 0.5),
+            (MotionMaskKind::Length(8.0), 2.0, 0.25),
             // White is the most, whatever the curve.
-            (MaskKind::Length(1.0), 0.5, 1.0),
-            (MaskKind::Difference(400.0), 1.0, 0.25),
+            (MotionMaskKind::Length(1.0), 0.5, 1.0),
+            (MotionMaskKind::Difference(400.0), 1.0, 0.25),
             // Four samples of the eight between blocks.
-            (MaskKind::Covered(1.0), 1.0, 0.5),
+            (MotionMaskKind::Covered(1.0), 1.0, 0.5),
         ] {
-            let settings = MaskSettings {
+            let settings = MotionMaskSettings {
                 kind,
                 gamma,
-                ..MaskSettings::default()
+                ..MotionMaskSettings::default()
             };
             let found = first_sample(&settings, 100.0);
             // The next block has another number for some, and counts a 32nd.
@@ -360,10 +364,10 @@ mod tests {
 
     #[test]
     fn the_curve_leaves_other_scenes_alone() {
-        let settings = MaskSettings {
+        let settings = MotionMaskSettings {
             other_scene: 0.4,
             gamma: 2.0,
-            ..MaskSettings::default()
+            ..MotionMaskSettings::default()
         };
         let found = first_sample(&settings, NOTHING_THERE);
         assert!((found - 0.4).abs() < 1e-5, "{found}");
@@ -379,7 +383,7 @@ mod tests {
         let clip = revontulet_testkit::painted_clip(info, stated.clone(), |_| 0.0);
         let blocks = Blocks::new(8, 4, 32, 32);
         let motion = Motion::painted(blocks, [32, 32], 1, |_, _| 0.0);
-        let made = motion_mask(clip, &motion, &MaskSettings::default()).expect("valid");
+        let made = motion_mask(clip, &motion, &MotionMaskSettings::default()).expect("valid");
         assert_eq!(made.info().frame_rate, Some(Rational::new(25, 1)));
         let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
         assert_eq!(frame.properties(), &stated);
@@ -388,8 +392,8 @@ mod tests {
 
     #[test]
     fn the_defaults_are_those_of_the_original() {
-        let settings = MaskSettings::default();
-        assert_eq!(settings.kind, MaskKind::Length(100.0));
+        let settings = MotionMaskSettings::default();
+        assert_eq!(settings.kind, MotionMaskKind::Length(100.0));
         assert_eq!((settings.offset, settings.gamma), (-1, 1.0));
         assert_eq!(settings.other_scene, 0.0);
     }

@@ -15,8 +15,8 @@ use revontulet_filters::Read;
 use revontulet_filters::ResizeKernel;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
-use revontulet_motion::RefineSettings;
-use revontulet_motion::SearchSettings;
+use revontulet_motion::MotionRefineSettings;
+use revontulet_motion::MotionSearchSettings;
 
 use super::own_rows;
 use super::shimmer;
@@ -47,14 +47,14 @@ const DARK_PART: f32 = 0.0625;
 /// `draft` comes from [`draft`], and whole numbers are in `range`.
 pub(super) fn motion(draft: Clip, range: ColourRange, frames: usize) -> Result<Motion> {
     let soft = soft(draft, range)?;
-    let mut search = SearchSettings::default();
+    let mut search = MotionSearchSettings::default();
     search.frames = frames;
     search.block_size = 16;
     search.overlap = 8;
     search.scene_difference = SCENE_DIFFERENCE;
     search.scene_share = SCENE_SHARE;
     let motion = soft.clone().find_motion(&search)?;
-    let mut refine = RefineSettings::default();
+    let mut refine = MotionRefineSettings::default();
     refine.block_size = 8;
     refine.overlap = 4;
     refine.scene_difference = SCENE_DIFFERENCE;

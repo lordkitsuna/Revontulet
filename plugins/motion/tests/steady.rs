@@ -1,4 +1,4 @@
-//! `steady`, on pictures that shake in a known way.
+//! `steady_camera`, on pictures that shake in a known way.
 
 use std::ops::Range;
 
@@ -14,7 +14,7 @@ use revontulet_motion::Camera;
 use revontulet_motion::CameraEdges;
 use revontulet_motion::CameraSettings;
 use revontulet_motion::MotionExt;
-use revontulet_motion::SearchSettings;
+use revontulet_motion::MotionSearchSettings;
 use revontulet_motion::SteadySettings;
 use revontulet_testkit::Position;
 
@@ -77,7 +77,7 @@ fn filmed(path: Path) -> Clip {
 }
 
 fn camera(clip: &Clip) -> Camera {
-    let mut search = SearchSettings::default();
+    let mut search = MotionSearchSettings::default();
     (search.block_size, search.overlap) = (16, 0);
     let motion = clip.clone().find_motion(&search).expect("valid");
     let camera = clip
@@ -89,7 +89,7 @@ fn camera(clip: &Clip) -> Camera {
 fn steadied(clip: &Clip, change: impl FnOnce(&mut SteadySettings)) -> Clip {
     let mut settings = SteadySettings::default();
     change(&mut settings);
-    let made = clip.clone().steady(&camera(clip), &settings);
+    let made = clip.clone().steady_camera(&camera(clip), &settings);
     made.expect("the settings are valid")
 }
 
@@ -210,7 +210,7 @@ fn a_large_thing_that_passes_does_not_drag_the_picture_along() {
 #[test]
 fn no_place_moves_farther_than_allowed() {
     let clip = filmed(shaking);
-    let same = steadied(&clip, |settings| settings.most = 0.0);
+    let same = steadied(&clip, |settings| settings.most_shift = 0.0);
     let source = frames(&clip);
     for (n, (made, source)) in frames(&same).iter().zip(&source).enumerate() {
         assert_eq!(
@@ -220,7 +220,7 @@ fn no_place_moves_farther_than_allowed() {
         );
     }
     let change = |most| {
-        let made = steadied(&clip, |settings| settings.most = most);
+        let made = steadied(&clip, |settings| settings.most_shift = most);
         change(&frames(&made), 18..23, 0)
     };
     let [little, much] = [1.0, 32.0].map(change);
@@ -236,7 +236,7 @@ fn edges_are_filled_as_asked() {
     let clip = filmed(shaking);
     let source = frames(&clip);
     let [repeated, current] = [CameraEdges::Repeat, CameraEdges::Current]
-        .map(|edges| frames(&steadied(&clip, |settings| settings.edges = edges)));
+        .map(|edges| frames(&steadied(&clip, |settings| settings.beyond_edges = edges)));
     let corner = |frame: &Frame| frame.rows::<u8>(0).expect("8 bits").next().expect("a row")[0];
     let mut differing = 0;
     for n in 0..FRAMES {
@@ -255,7 +255,7 @@ fn edges_are_filled_as_asked() {
 #[test]
 fn the_gpu_steadies_as_the_cpu_does() {
     for edges in [CameraEdges::Repeat, CameraEdges::Current] {
-        let made = steadied(&filmed(shaking), |settings| settings.edges = edges);
+        let made = steadied(&filmed(shaking), |settings| settings.beyond_edges = edges);
         revontulet_testkit::check_gpu(&made, 1.0);
     }
 }
@@ -276,40 +276,40 @@ fn what_cannot_be_done_is_refused() {
     let refused = |clip: &Clip, change: fn(&mut SteadySettings), part: &str| {
         let mut settings = SteadySettings::default();
         change(&mut settings);
-        let error = clip.clone().steady(&camera, &settings);
+        let error = clip.clone().steady_camera(&camera, &settings);
         let error = error.expect_err("it cannot be done").to_string();
         assert!(error.contains(part), "{error}");
     };
     refused(
         &clip,
         |settings| settings.frames = 0,
-        "steady: invalid frames",
+        "steady_camera: invalid frames",
     );
     refused(
         &clip,
         |settings| settings.frames = 61,
-        "steady: invalid frames",
+        "steady_camera: invalid frames",
     );
     refused(
         &clip,
-        |settings| settings.most = -1.0,
-        "steady: invalid most",
+        |settings| settings.most_shift = -1.0,
+        "steady_camera: invalid most_shift",
     );
     refused(
         &clip,
-        |settings| settings.most = f32::NAN,
-        "steady: invalid most",
+        |settings| settings.most_shift = f32::NAN,
+        "steady_camera: invalid most_shift",
     );
     let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 32, 32);
     let other = ClipInfo::try_new(shape, FRAMES).expect("a valid clip");
     let other = revontulet_testkit::generated_clip(other);
-    refused(&other, |_| {}, "steady: invalid camera");
+    refused(&other, |_| {}, "steady_camera: invalid camera");
 
     let mut properties = FrameProperties::default();
     properties.field_order = FieldOrder::TopFirst;
     let info = clip.info().clone();
     let interlaced = revontulet_testkit::painted_clip(info, properties, |_| 9.0);
-    let made = interlaced.steady(&camera, &SteadySettings::default());
+    let made = interlaced.steady_camera(&camera, &SteadySettings::default());
     let made = made.expect("the size fits");
     let error = revontulet_testkit::render_frame(&made, 3).expect_err("it holds two moments");
     assert!(error.to_string().contains("steady") && error.to_string().contains("interlaced"));

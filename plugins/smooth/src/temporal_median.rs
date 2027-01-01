@@ -21,14 +21,14 @@ struct TemporalMedian {
 }
 
 /// Fails if a number of frames on each side is not from 1 to [`MAX_RADIUS`].
-pub(crate) fn check_radius(filter: &'static str, radius: usize) -> Result<()> {
-    if (1..=MAX_RADIUS).contains(&radius) {
+fn check_frames(filter: &'static str, frames: usize) -> Result<()> {
+    if (1..=MAX_RADIUS).contains(&frames) {
         return Ok(());
     }
     Err(Error::invalid_argument(
         filter,
-        "radius",
-        format!("it is {radius}, but must be from 1 to {MAX_RADIUS}"),
+        "frames",
+        format!("it is {frames}, but must be from 1 to {MAX_RADIUS}"),
     ))
 }
 
@@ -42,17 +42,17 @@ pub(crate) fn sources(radius: usize) -> Vec<SourceFrame> {
     sources
 }
 
-pub(crate) fn temporal_median(clip: Clip, radius: usize) -> Result<Clip> {
+pub(crate) fn temporal_median(clip: Clip, frames: usize) -> Result<Clip> {
     const NAME: &str = "temporal_median";
-    check_radius(NAME, radius)?;
+    check_frames(NAME, frames)?;
     let mut rules: Vec<Option<Box<dyn Rule>>> = Vec::new();
     for _ in 0..clip.info().plane_count() {
-        rules.push(Some(Box::new(TemporalMedian { radius })));
+        rules.push(Some(Box::new(TemporalMedian { radius: frames })));
     }
     let parts = Parts {
         name: NAME,
         others: &[],
-        sources: sources(radius),
+        sources: sources(frames),
         margin: Margin::default(),
         rows: Rows::Apart,
         rules,

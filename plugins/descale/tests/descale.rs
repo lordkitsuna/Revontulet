@@ -59,7 +59,7 @@ fn enlarged(at: Position) -> f32 {
 fn it_finds_the_picture_that_was_enlarged() {
     let clip = painted(SampleFormat::F32, PlaneLayout::Grey, LARGE, enlarged);
     let mut settings = DescaleSettings::default();
-    settings.edges = DescaleEdges::Repeated;
+    settings.beyond_edges = DescaleEdges::Repeated;
     let small = clip.descale(SMALL.0, SMALL.1, &settings).expect("valid");
     let frame = revontulet_testkit::render_frame(&small, 0).expect("the frame renders");
     for (y, row) in frame.rows::<f32>(0).expect("floats").enumerate() {
@@ -103,7 +103,7 @@ fn formats_and_areas_do_the_same_on_the_gpu() {
         DescaleEdges::Repeated,
         DescaleEdges::Black,
     ] {
-        settings.edges = edges;
+        settings.beyond_edges = edges;
         let yuv = match edges {
             DescaleEdges::Black => SampleFormat::F32,
             _ => SampleFormat::U10,
@@ -209,9 +209,9 @@ fn what_makes_no_sense_is_refused() {
         refused(PlaneLayout::Grey, SMALL, &settings, "kernel");
     }
     let mut black = usual.clone();
-    black.edges = DescaleEdges::Black;
-    refused(PlaneLayout::Grey, SMALL, &black, "edges");
-    refused(PlaneLayout::Yuv444, SMALL, &black, "edges");
+    black.beyond_edges = DescaleEdges::Black;
+    refused(PlaneLayout::Grey, SMALL, &black, "beyond_edges");
+    refused(PlaneLayout::Yuv444, SMALL, &black, "beyond_edges");
     for area in [
         DescaleArea::new(0.0, 0.0, 1.0, 30.0),
         DescaleArea::new(0.0, 0.0, 40.0, f64::INFINITY),

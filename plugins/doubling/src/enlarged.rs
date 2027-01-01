@@ -5,9 +5,9 @@ use revontulet_api::Error;
 use revontulet_api::Result;
 
 use crate::Eedi2Settings;
-use crate::Field;
+use crate::FilledRows;
+use crate::KeptField;
 use crate::Nnedi3Settings;
-use crate::Rows;
 use crate::SangnomSettings;
 use crate::centred;
 use crate::eedi2;
@@ -21,15 +21,15 @@ pub struct EnlargeSettings {
     /// How many times as wide and as high the picture gets: 2, 4 or 8. By default 2.
     pub times: usize,
     /// Which sides get longer.
-    pub sides: Sides,
+    pub sides: EnlargeSides,
     /// What makes the new samples. By default `nnedi3` with its default settings.
-    pub method: Enlarger,
+    pub doubler: Enlarger,
 }
 
 /// The sides of a picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Sides {
+pub enum EnlargeSides {
     /// The width and the height.
     #[default]
     Both,
@@ -55,14 +55,14 @@ impl Default for EnlargeSettings {
     fn default() -> Self {
         Self {
             times: 2,
-            sides: Sides::Both,
-            method: Enlarger::Nnedi3(Nnedi3Settings::default()),
+            sides: EnlargeSides::Both,
+            doubler: Enlarger::Nnedi3(Nnedi3Settings::default()),
         }
     }
 }
 
 impl Enlarger {
-    fn doubled(&mut self, clip: Clip, to: Rows) -> Result<Clip> {
+    fn doubled(&mut self, clip: Clip, to: FilledRows) -> Result<Clip> {
         match self {
             Self::Nnedi3(settings) => {
                 settings.rows = to;
@@ -89,24 +89,24 @@ pub(crate) fn enlarge(mut clip: Clip, settings: &EnlargeSettings) -> Result<Clip
             format!("it is {times}, but must be 2, 4 or 8"),
         ));
     }
-    let mut method = settings.method.clone();
-    let ways: &[fn(Field) -> Rows] = match settings.sides {
-        Sides::Both => &[Rows::DoubledWidth, Rows::Doubled],
-        Sides::Width => &[Rows::DoubledWidth],
-        Sides::Height => &[Rows::Doubled],
+    let mut method = settings.doubler.clone();
+    let ways: &[fn(KeptField) -> FilledRows] = match settings.sides {
+        EnlargeSides::Both => &[FilledRows::DoubledWidth, FilledRows::Doubled],
+        EnlargeSides::Width => &[FilledRows::DoubledWidth],
+        EnlargeSides::Height => &[FilledRows::Doubled],
     };
     for to in ways {
         // The first moves the picture one way, and the others move it back in part. So it is
         // always half a new sample off.
-        clip = method.doubled(clip, to(Field::Top))?;
+        clip = method.doubled(clip, to(KeptField::Top))?;
         for _ in 1..times.ilog2() {
-            clip = method.doubled(clip, to(Field::Bottom))?;
+            clip = method.doubled(clip, to(KeptField::Bottom))?;
         }
     }
     let (across, down) = match settings.sides {
-        Sides::Both => (times, times),
-        Sides::Width => (times, 1),
-        Sides::Height => (1, times),
+        EnlargeSides::Both => (times, times),
+        EnlargeSides::Width => (times, 1),
+        EnlargeSides::Height => (1, times),
     };
     Ok(centred::centred(clip, across, down))
 }

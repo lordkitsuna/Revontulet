@@ -17,7 +17,7 @@ use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_nl_means::NlMeansExt;
 use revontulet_nl_means::NlMeansSettings;
-use revontulet_nl_means::Weights;
+use revontulet_nl_means::NlMeansWeighting;
 use revontulet_testkit::Position;
 
 const WIDTH: usize = 64;
@@ -45,11 +45,11 @@ fn clip(picture: usize) -> Clip {
     painted(picture, FrameProperties::default(), |_, sample| sample)
 }
 
-fn settings(strength: f32, patch: u8) -> NlMeansSettings {
+fn settings(strength: f32, patch: usize) -> NlMeansSettings {
     let mut settings = NlMeansSettings::default();
     (settings.strength, settings.chroma_strength) = (strength, strength);
-    (settings.frames, settings.patch) = (0, patch);
-    settings.weights = Weights::Gaussian;
+    (settings.frames, settings.patch_radius) = (0, patch);
+    settings.weights = NlMeansWeighting::Gaussian;
     settings
 }
 
@@ -76,6 +76,13 @@ fn check(made: &Clip, expected: &[u8]) {
     revontulet_testkit::check_gpu(made, 0.00002);
 }
 
+/// The same settings with a guide.
+fn with_guide(guide: Clip, settings: &NlMeansSettings) -> NlMeansSettings {
+    let mut settings = settings.clone();
+    settings.guide = Some(guide);
+    settings
+}
+
 #[test]
 fn bell_curves_match_the_original() {
     let made = clip(NOISY).nl_means(&settings(8.0, 4));
@@ -88,16 +95,16 @@ fn bell_curves_match_the_original() {
 #[test]
 fn the_default_weights_match_the_original() {
     let mut settings = settings(12.0, 4);
-    settings.weights = Weights::Compact;
+    settings.weights = NlMeansWeighting::Compact;
     let made = clip(NOISY).nl_means(&settings).expect("valid");
     check(&made, include_bytes!("data/nlg_compact.f32"));
 }
 
 #[test]
 fn a_guide_matches_the_original() {
-    let made = clip(NOISY).nl_means_guided(clip(GUIDE), &settings(8.0, 4));
+    let made = clip(NOISY).nl_means(&with_guide(clip(GUIDE), &settings(8.0, 4)));
     check(&made.expect("valid"), include_bytes!("data/nlg_guided.f32"));
-    let made = clip(NOISY).nl_means_guided(clip(GUIDE), &settings(6.0, 0));
+    let made = clip(NOISY).nl_means(&with_guide(clip(GUIDE), &settings(6.0, 0)));
     let expected = include_bytes!("data/nlg_single_guided.f32");
     check(&made.expect("valid"), expected);
 }
@@ -115,11 +122,13 @@ fn a_clip_as_its_own_guide_changes_nothing() {
             FrameProperties::default(),
             |at| (100 + (at.x * 7 + at.y * 13 + at.frame * 5 + at.plane) % 23) as f32,
         );
-        for weights in [Weights::Compact, Weights::Gaussian] {
+        for weights in [NlMeansWeighting::Compact, NlMeansWeighting::Gaussian] {
             let mut settings = settings(6.0, 1);
             (settings.weights, settings.frames) = (weights, 1);
             let plain = source.clone().nl_means(&settings).expect("valid");
-            let guided = source.clone().nl_means_guided(source.clone(), &settings);
+            let guided = source
+                .clone()
+                .nl_means(&with_guide(source.clone(), &settings));
             let guided = guided.expect("valid");
             let [plain, made] = [&plain, &guided]
                 .map(|clip| revontulet_testkit::render_frame(clip, 1).expect("it renders"));
@@ -171,12 +180,12 @@ fn what_is_no_number_does_not_spread() {
         (40, 20) => f32::NEG_INFINITY,
         _ => sample,
     };
-    for weights in [Weights::Compact, Weights::Gaussian] {
+    for weights in [NlMeansWeighting::Compact, NlMeansWeighting::Gaussian] {
         let mut settings = settings(30.0, 1);
         settings.weights = weights;
         let source = painted(NOISY, FrameProperties::default(), broken);
         let made = source
-            .nl_means_guided(clip(GUIDE), &settings)
+            .nl_means(&with_guide(clip(GUIDE), &settings))
             .expect("valid");
         let made_samples = samples(&made, 0);
         for (n, sample) in made_samples.iter().enumerate() {
@@ -219,7 +228,7 @@ fn frames_with_other_guides_are_left_out() {
     let mut nearby = settings(8.0, 1);
     nearby.frames = 1;
     let result = |guide: Clip, settings: &NlMeansSettings| {
-        let made = source.clone().nl_means_guided(guide, settings);
+        let made = source.clone().nl_means(&with_guide(guide, settings));
         let made = made.expect("valid");
         revontulet_testkit::check_gpu(&made, 0.0001);
         samples(&made, 0)
@@ -235,7 +244,7 @@ fn frames_with_other_guides_are_left_out() {
         };
         let other = painted(GUIDE, properties.clone(), |_, sample| sample);
         let changing = Clip::from_filter(vec![clip(GUIDE), other], changing);
-        let made = source.clone().nl_means_guided(changing, &nearby);
+        let made = source.clone().nl_means(&with_guide(changing, &nearby));
         // Frames after the first are interlaced in one case, so only that one can be made.
         assert_eq!(samples(&made.expect("valid"), 0), alone, "{properties:?}");
     }
@@ -267,7 +276,7 @@ fn wrong_guides_are_refused() {
     for (shape, frames) in others {
         let info = ClipInfo::try_new(shape, frames).expect("a valid clip");
         let guide = revontulet_testkit::painted_clip(info, FrameProperties::default(), |_| 0.0);
-        let error = clip(NOISY).nl_means_guided(guide, &settings(8.0, 1));
+        let error = clip(NOISY).nl_means(&with_guide(guide, &settings(8.0, 1)));
         let error = error.expect_err("another clip").to_string();
         assert!(error.contains("invalid guide"), "{error}");
     }
@@ -275,7 +284,7 @@ fn wrong_guides_are_refused() {
     properties.field_order = FieldOrder::TopFirst;
     let guide = painted(GUIDE, properties, |_, sample| sample);
     let made = clip(NOISY)
-        .nl_means_guided(guide, &settings(8.0, 1))
+        .nl_means(&with_guide(guide, &settings(8.0, 1)))
         .expect("valid settings");
     revontulet_testkit::check_gpu_refuses(&made, 0, "interlaced");
     let error = revontulet_testkit::render_frame(&made, 0).expect_err("two moments");

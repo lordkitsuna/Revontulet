@@ -28,10 +28,10 @@ pub struct CameraCompensateSettings {
     /// The frame to show, counted from this one. -1, the default, is the one before.
     pub offset: isize,
     /// What to show where that frame has nothing. `Repeat` by default.
-    pub edges: CameraEdges,
+    pub beyond_edges: CameraEdges,
 }
 
-/// How [`steady`](crate::MotionExt::steady) works.
+/// How [`steady_camera`](crate::MotionExt::steady_camera) works.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SteadySettings {
@@ -41,9 +41,9 @@ pub struct SteadySettings {
     pub frames: usize,
     /// How many samples any place of the picture is moved at most, from 0 to 1000. 16 by default.
     /// Where more is needed, some of the shaking stays.
-    pub most: f32,
+    pub most_shift: f32,
     /// What to show where a moved frame has nothing. `Repeat` by default.
-    pub edges: CameraEdges,
+    pub beyond_edges: CameraEdges,
 }
 
 /// What to show beyond the edges of a moved frame.
@@ -52,7 +52,7 @@ pub struct SteadySettings {
 pub enum CameraEdges {
     /// Its last samples again.
     Repeat,
-    /// The current frame, in `steady` as it was.
+    /// The current frame, in `steady_camera` as it was.
     Current,
 }
 
@@ -69,8 +69,8 @@ impl Default for SteadySettings {
     fn default() -> Self {
         Self {
             frames: 7,
-            most: 16.0,
-            edges: CameraEdges::Repeat,
+            most_shift: 16.0,
+            beyond_edges: CameraEdges::Repeat,
         }
     }
 }
@@ -79,7 +79,7 @@ impl Default for CameraCompensateSettings {
     fn default() -> Self {
         Self {
             offset: -1,
-            edges: CameraEdges::Repeat,
+            beyond_edges: CameraEdges::Repeat,
         }
     }
 }

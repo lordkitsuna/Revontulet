@@ -17,7 +17,7 @@ use revontulet_filters::PlaneFormulas;
 use revontulet_filters::Read;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
-use revontulet_motion::SearchSettings;
+use revontulet_motion::MotionSearchSettings;
 use revontulet_scripts::ScriptsExt;
 use revontulet_smooth::SmoothExt;
 use revontulet_testkit::Position;
@@ -92,7 +92,7 @@ fn painted(
 }
 
 fn motion(clip: &Clip, frames: usize) -> Motion {
-    let mut search = SearchSettings::default();
+    let mut search = MotionSearchSettings::default();
     (search.frames, search.block_size, search.overlap) = (frames, 16, 8);
     clip.clone().find_motion(&search).expect("valid")
 }

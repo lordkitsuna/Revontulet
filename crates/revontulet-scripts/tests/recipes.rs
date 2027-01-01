@@ -27,9 +27,9 @@ use revontulet_grain::DebandSettings;
 use revontulet_grain::GrainExt;
 use revontulet_motion::CompensateSettings;
 use revontulet_motion::MotionExt;
-use revontulet_motion::SearchSettings;
+use revontulet_motion::MotionSearchSettings;
+use revontulet_networks::NetworkWeights;
 use revontulet_networks::NetworksExt;
-use revontulet_networks::Weights;
 use revontulet_scripts::ScriptsExt;
 use revontulet_testkit::Position;
 
@@ -85,7 +85,9 @@ fn detail_comes_from_one_clip_and_the_rest_from_the_other() {
 }
 
 fn held_to_motion(source: Clip, filtered: Clip) -> Result<Clip> {
-    let motion = source.clone().find_motion(&SearchSettings::default())?;
+    let motion = source
+        .clone()
+        .find_motion(&MotionSearchSettings::default())?;
     let moved = |offset| {
         let mut settings = CompensateSettings::default();
         settings.offset = offset;
@@ -125,7 +127,7 @@ fn a_filter_is_held_to_what_moves() {
 
 fn without_banding(clip: Clip) -> Result<Clip> {
     let mut settings = DebandSettings::default();
-    settings.luma_threshold = 1.5;
+    settings.threshold = 1.5;
     settings.chroma_threshold = 1.5;
     let is_edge = Formula::clip(0).is_above(31.0).choose(255.0, 0.0);
     let edges = clip.clone().dark_edge_mask(1.0)?;
@@ -176,11 +178,11 @@ fn bands_go_and_edges_stay() {
 
 fn smoothed_in_passes(clip: Clip) -> Result<Clip> {
     let mut smooth = clip;
-    for pass in 1..=3 {
+    for pass in 1..=3_u8 {
         let mut settings = DebandSettings::default();
-        settings.range = 16 * pass;
-        settings.luma_threshold = 0.77 / f32::from(pass);
-        settings.chroma_threshold = settings.luma_threshold;
+        settings.radius = 16 * usize::from(pass);
+        settings.threshold = 0.77 / f32::from(pass);
+        settings.chroma_threshold = settings.threshold;
         settings.seed = u32::from(pass);
         smooth = smooth.deband(&settings)?;
     }
@@ -210,8 +212,8 @@ fn more_passes_leave_less_banding() {
         (sum / count).sqrt()
     };
     let mut once = DebandSettings::default();
-    once.range = 16;
-    once.luma_threshold = 0.77;
+    once.radius = 16;
+    once.threshold = 0.77;
     let once = clip.clone().deband(&once).expect("valid settings");
     let made = smoothed_in_passes(clip.clone()).expect("valid settings");
     let (before, once, after) = (error(&clip), error(&once), error(&made));
@@ -296,7 +298,7 @@ fn all_lines(clip: Clip) -> Result<Clip> {
         masks.push(found.calculate([], &PlaneFormulas::all(thin.clone()))?);
     }
     for threshold in [0.011, 0.013] {
-        masks.push(brightness.clone().multi_detail_mask(255.0 * threshold)?);
+        masks.push(brightness.clone().line_mask(255.0 * threshold)?);
     }
     edges.blur = 0.0;
     edges.operator = EdgeOperator::Kirsch;
@@ -351,7 +353,7 @@ fn dark_places_are_white() {
     });
 }
 
-fn twice_as_large(clip: Clip, weights: &Weights) -> Result<Clip> {
+fn twice_as_large(clip: Clip, weights: &NetworkWeights) -> Result<Clip> {
     let (width, height) = (2 * clip.info().width, 2 * clip.info().height);
     let layout = clip.info().layout;
     let mut floats = Conversion::default();
@@ -365,7 +367,7 @@ fn twice_as_large(clip: Clip, weights: &Weights) -> Result<Clip> {
 
 #[test]
 fn colours_follow_the_enlarged_brightness() -> Result<()> {
-    let weights = Weights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
+    let weights = NetworkWeights::open("../../plugins/networks/tests/data/artcnn_small.onnx")?;
     let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Yuv420, SIDE, SIDE);
     let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
     let mut stated = FrameProperties::default();

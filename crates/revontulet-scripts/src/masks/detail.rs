@@ -35,15 +35,15 @@ const AROUND: [(i32, i32); 8] = [
 pub struct DetailMaskSettings {
     /// Where the samples in a circle span this much or more, there is texture: `brz_mm`. In steps
     /// of 8-bit video from 0 to 255. 6.375 by default.
-    pub range: f32,
+    pub contrast: f32,
     /// How far that circle reaches, from 1 to 64 samples: `rady` of `minmax`. 3 by default.
     pub radius: usize,
-    /// From this strength on there is an edge: `brz_ed`, times 255. 11.475 by default. See `edges`
+    /// From this strength on there is an edge: `brz_ed`, times 255. 11.475 by default. See `edge_method`
     /// for how strong edges are: with the defaults, a step of 1 is one, so banding of 8-bit video
     /// is too.
     pub edge_strength: f32,
     /// How edges are found.
-    pub edges: DetailEdges,
+    pub edge_method: DetailEdges,
     /// How much to blur before looking, so that noise is no detail: the standard deviation of the
     /// bell curve, from 0 to 64 samples. 0, which is not at all, by default.
     pub blur: f32,
@@ -63,10 +63,10 @@ pub enum DetailEdges {
 impl Default for DetailMaskSettings {
     fn default() -> Self {
         Self {
-            range: 0.025 * 255.0,
+            contrast: 0.025 * 255.0,
             radius: 3,
             edge_strength: 0.045 * 255.0,
-            edges: DetailEdges::Kirsch,
+            edge_method: DetailEdges::Kirsch,
             blur: 0.0,
         }
     }
@@ -84,7 +84,7 @@ pub(crate) fn detail_mask(clip: Clip, settings: &DetailMaskSettings) -> Result<C
             ),
         ));
     }
-    check(name, "range", settings.range, 255.0)?;
+    check(name, "contrast", settings.contrast, 255.0)?;
     check(name, "edge_strength", settings.edge_strength, f32::MAX)?;
     check(name, "blur", settings.blur, 64.0)?;
     let mut clip = brightness(name, clip)?;
@@ -95,17 +95,17 @@ pub(crate) fn detail_mask(clip: Clip, settings: &DetailMaskSettings) -> Result<C
     detail(&clip, settings)
 }
 
-pub(crate) fn multi_detail_mask(clip: Clip, threshold: f32) -> Result<Clip> {
-    let name = "multi_detail_mask";
+pub(crate) fn line_mask(clip: Clip, threshold: f32) -> Result<Clip> {
+    let name = "line_mask";
     check(name, "threshold", threshold, 255.0)?;
     let clip = brightness(name, clip)?;
     let of = |radius, edge_strength| {
         let settings = DetailMaskSettings {
             // Only black beside white spans so much.
-            range: 255.0,
+            contrast: 255.0,
             radius,
             edge_strength,
-            edges: DetailEdges::Prewitt,
+            edge_method: DetailEdges::Prewitt,
             blur: 0.0,
         };
         detail(&clip, &settings)
@@ -152,13 +152,13 @@ pub(super) fn extremes(clip: &Clip, radius: usize) -> Result<[Clip; 2]> {
 fn detail(clip: &Clip, settings: &DetailMaskSettings) -> Result<Clip> {
     let [largest, smallest] = extremes(clip, settings.radius)?;
     let range = Formula::clip(1) - Formula::clip(2);
-    let edge = match settings.edges {
+    let edge = match settings.edge_method {
         DetailEdges::Kirsch => kirsch(),
         DetailEdges::Prewitt => prewitt(),
     };
     let white = levels::mask_white(clip.info().sample);
     let is_flat = |strength: Formula, least: f32| strength.is_below(least).choose(0.0, white);
-    let found = is_flat(range, settings.range).max(is_flat(edge, settings.edge_strength));
+    let found = is_flat(range, settings.contrast).max(is_flat(edge, settings.edge_strength));
     let found = clip
         .clone()
         .calculate([largest, smallest], &PlaneFormulas::all(found))?;

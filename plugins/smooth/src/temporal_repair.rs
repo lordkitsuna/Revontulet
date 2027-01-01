@@ -12,28 +12,28 @@ use crate::point_filter::Rows;
 use crate::point_filter::Rule;
 use crate::point_filter::SourceFrame;
 
-/// The frames of the reference in the order of the sources, after those of the clip.
+/// The frames of the original in the order of the sources, after those of the clip.
 const BEFORE: usize = 3;
 const MIDDLE: usize = 4;
 const AFTER: usize = 5;
 
-/// To what samples are held, by the reference in the current frame and those before and after it.
+/// To what samples are held, by the original in the current frame and those before and after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TemporalRepairMode {
-    /// Near the sample of the reference: no farther away than any of the nine around it changes from
+    /// Near the sample of the original: no farther away than any of the nine around it changes from
     /// the frame before, or to the one after. Brings back the least, and only what stands quite
     /// still, such as after deinterlacing.
     LargestChange,
     /// The same, but the frame before and the one after are looked at apart, and the smaller change
     /// counts. So it also brings back what stands still only before or only after.
     SmallerChange,
-    /// The range of the sample of the reference in the three frames, wider where those around it
+    /// The range of the sample of the original in the three frames, wider where those around it
     /// change more.
     AreaRange,
-    /// The range of the sample of the reference in the three frames.
+    /// The range of the sample of the original in the three frames.
     Range,
-    /// A narrower range. Where the sample of the reference is the darkest or the brightest of the
+    /// A narrower range. Where the sample of the original is the darkest or the brightest of the
     /// three frames, it comes back as it is, with its noise. Brings back the most.
     Near,
 }
@@ -44,25 +44,25 @@ struct TemporalRepair {
 
 pub(crate) fn temporal_repair(
     clip: Clip,
-    reference: Clip,
+    original: Clip,
     mode: TemporalRepairMode,
 ) -> Result<Clip> {
     let mut rules: Vec<Option<Box<dyn Rule>>> = Vec::new();
     for _ in 0..clip.info().plane_count() {
         rules.push(Some(Box::new(TemporalRepair { mode })));
     }
-    let of_reference = |offset| SourceFrame { input: 1, offset };
+    let of_original = |offset| SourceFrame { input: 1, offset };
     let parts = Parts {
         name: "temporal_repair",
-        others: &["reference"],
+        others: &["original"],
         sources: vec![
             SourceFrame::CURRENT,
             // Only to compare what the two clips state.
             SourceFrame::later(-1),
             SourceFrame::later(1),
-            of_reference(-1),
-            of_reference(0),
-            of_reference(1),
+            of_original(-1),
+            of_original(0),
+            of_original(1),
         ],
         margin: Margin::default(),
         rows: match mode {
@@ -71,7 +71,7 @@ pub(crate) fn temporal_repair(
         },
         rules,
     };
-    point_filter::apply_where_complete(vec![clip, reference], parts)
+    point_filter::apply_where_complete(vec![clip, original], parts)
 }
 
 /// The largest differences in the nine samples around one.

@@ -35,6 +35,7 @@ mod temporal_repair;
 mod temporal_smooth;
 mod vertical_cleaner;
 
+pub use bilateral::BilateralSettings;
 pub use clense::ClenseFrames;
 pub use degrain_median::DegrainMedianSettings;
 pub use dot_crawl::DotCrawlSettings;

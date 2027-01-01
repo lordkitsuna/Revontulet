@@ -183,9 +183,9 @@ mod tests {
     use revontulet_testkit::Position;
 
     use super::*;
+    use crate::InterpolateRate;
     use crate::MotionExt;
-    use crate::NewRate;
-    use crate::SearchSettings;
+    use crate::MotionSearchSettings;
     use crate::blocks::Blocks;
     use crate::motion::Field;
     use crate::motion::NOTHING_THERE;
@@ -255,7 +255,7 @@ mod tests {
 
     fn times(times: i64) -> InterpolateSettings {
         InterpolateSettings {
-            rate: NewRate::Times(Rational::new(times, 1)),
+            rate: InterpolateRate::Times(Rational::new(times, 1)),
         }
     }
 
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn a_hundred_times_is_the_most() {
         let clip = two([|_| {}, |_| {}]);
-        let motion = clip.clone().find_motion(&SearchSettings::default());
+        let motion = clip.clone().find_motion(&MotionSearchSettings::default());
         let motion = motion.expect("valid");
         let made = clip
             .clone()

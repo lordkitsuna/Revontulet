@@ -4,14 +4,14 @@ use revontulet_api::Error;
 use revontulet_api::Result;
 
 /// How [`degrain`](crate::MotionExt::degrain) and
-/// [`degrain_with`](crate::MotionExt::degrain_with) remove noise.
+/// [`degrain_from`](crate::MotionExt::degrain_from) remove noise.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct DegrainSettings {
     /// For each plane: a block that differs this much does not count, and one that differs
     /// less counts more. This is a sum over 64 samples of all planes, in steps of 8-bit video.
     /// From 0 to 16384, and 400 by default. 0 leaves a plane as it is.
-    pub strength: [f32; 3],
+    pub most_difference: [f32; 3],
     /// How many frames before and after each one to use at most, of those that the motion is
     /// known for. 6 by default, so all of them.
     pub frames: usize,
@@ -23,7 +23,7 @@ pub struct DegrainSettings {
     pub shares: [f32; 6],
     /// How much a sample may change at most, in steps of 8-bit video. 255, the default, allows
     /// everything.
-    pub limit: f32,
+    pub most_change: f32,
 }
 
 /// What [`compensate`](crate::MotionExt::compensate) shows.
@@ -46,10 +46,10 @@ const MOST_SHARE: f32 = 100.0;
 impl Default for DegrainSettings {
     fn default() -> Self {
         Self {
-            strength: [400.0; 3],
+            most_difference: [400.0; 3],
             frames: 6,
             shares: [1.0; 6],
-            limit: NO_LIMIT,
+            most_change: NO_LIMIT,
         }
     }
 }
@@ -65,8 +65,8 @@ impl Default for CompensateSettings {
 
 impl DegrainSettings {
     pub(super) fn validate(&self, filter: &'static str) -> Result<()> {
-        for strength in self.strength {
-            check_sum(filter, "strength", strength)?;
+        for strength in self.most_difference {
+            check_sum(filter, "most_difference", strength)?;
         }
         if !(1..=6).contains(&self.frames) {
             return Err(Error::invalid_argument(
@@ -84,11 +84,11 @@ impl DegrainSettings {
                 ));
             }
         }
-        if !(0.0..=NO_LIMIT).contains(&self.limit) {
+        if !(0.0..=NO_LIMIT).contains(&self.most_change) {
             return Err(Error::invalid_argument(
                 filter,
-                "limit",
-                format!("it is {}, but must be from 0 to 255", self.limit),
+                "most_change",
+                format!("it is {}, but must be from 0 to 255", self.most_change),
             ));
         }
         Ok(())

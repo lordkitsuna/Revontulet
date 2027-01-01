@@ -12,7 +12,7 @@ use super::costs::WEIGHT_BITS;
 use super::costs::WINDOW_BITS;
 use super::paths::BLOCK;
 use super::paths::MARGIN;
-use super::settings::Strictness;
+use super::settings::Eedi3Strictness;
 use crate::kept;
 use crate::kept::Content;
 
@@ -293,9 +293,9 @@ pub(super) fn checked(
         (true, _) => "guide(vec2(at.x, 2 * at.y + 1 - i32(is_bottom())))",
     };
     let both = match limits.strictness {
-        Strictness::Least => "min(sides.x, sides.y)",
-        Strictness::Mean => "(sides.x + sides.y) * 0.5",
-        Strictness::Most => "max(sides.x, sides.y)",
+        Eedi3Strictness::Least => "min(sides.x, sides.y)",
+        Eedi3Strictness::Mean => "(sides.x + sides.y) * 0.5",
+        Eedi3Strictness::Most => "max(sides.x, sides.y)",
     };
     let steep = (0..=distance).map(|reach| limits.steep(reach));
     let mix = if most.is_some() {

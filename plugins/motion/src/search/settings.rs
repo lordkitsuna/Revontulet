@@ -9,7 +9,7 @@ pub(crate) const MOST_FRAMES: usize = 6;
 /// How [`find_motion`](crate::MotionExt::find_motion) looks for motion.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct SearchSettings {
+pub struct MotionSearchSettings {
     /// How many frames before and after each one to look at, from 1 to 6. 1 by default.
     pub frames: usize,
     /// How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. Large ones
@@ -19,7 +19,7 @@ pub struct SearchSettings {
     /// by default. More hides the borders between blocks, and takes longer.
     pub overlap: usize,
     /// How exact the vectors are. `Half` by default.
-    pub precision: Precision,
+    pub precision: MotionPrecision,
     /// How much a block should move as those around it, from 0 to 256. 16 by default: a vector
     /// that is one sample off costs as much as a difference of 16 steps of 8-bit video, added
     /// up over 64 samples.
@@ -33,10 +33,10 @@ pub struct SearchSettings {
 }
 
 /// How [`refine_motion`](crate::MotionExt::refine_motion) improves motion. The settings are those
-/// of [`SearchSettings`].
+/// of [`MotionSearchSettings`].
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct RefineSettings {
+pub struct MotionRefineSettings {
     /// How many samples a block has along each side: 4, 8, 16 or 32. 8 by default. It can be
     /// smaller or larger than before.
     pub block_size: usize,
@@ -44,7 +44,7 @@ pub struct RefineSettings {
     /// by default.
     pub overlap: usize,
     /// How exact the vectors are. `Half` by default.
-    pub precision: Precision,
+    pub precision: MotionPrecision,
     /// How much a block should move as was known, from 0 to 256. 16 by default.
     pub smoothness: u16,
     /// Blocks that differ by more than this count as changed, up to 16384. 400 by default.
@@ -58,7 +58,7 @@ pub struct RefineSettings {
 /// How exact vectors are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Precision {
+pub enum MotionPrecision {
     /// Whole samples. The fastest.
     Whole,
     /// Halves of a sample.
@@ -67,7 +67,7 @@ pub enum Precision {
     Quarter,
 }
 
-impl Precision {
+impl MotionPrecision {
     /// How far to look around a vector, in quarters of a sample, one step after the other.
     pub(super) fn steps(self) -> &'static [i32] {
         match self {
@@ -78,13 +78,13 @@ impl Precision {
     }
 }
 
-impl Default for SearchSettings {
+impl Default for MotionSearchSettings {
     fn default() -> Self {
         Self {
             frames: 1,
             block_size: 8,
             overlap: 4,
-            precision: Precision::Half,
+            precision: MotionPrecision::Half,
             smoothness: 16,
             scene_difference: 400,
             scene_share: 0.5,
@@ -92,9 +92,9 @@ impl Default for SearchSettings {
     }
 }
 
-impl Default for RefineSettings {
+impl Default for MotionRefineSettings {
     fn default() -> Self {
-        let SearchSettings {
+        let MotionSearchSettings {
             block_size,
             overlap,
             precision,
@@ -102,7 +102,7 @@ impl Default for RefineSettings {
             scene_difference,
             scene_share,
             ..
-        } = SearchSettings::default();
+        } = MotionSearchSettings::default();
         Self {
             block_size,
             overlap,
@@ -114,10 +114,10 @@ impl Default for RefineSettings {
     }
 }
 
-impl RefineSettings {
+impl MotionRefineSettings {
     /// For motion that is known for so many frames before and after.
-    pub(super) fn search(&self, frames: usize) -> SearchSettings {
-        SearchSettings {
+    pub(super) fn search(&self, frames: usize) -> MotionSearchSettings {
+        MotionSearchSettings {
             frames,
             block_size: self.block_size,
             overlap: self.overlap,
@@ -129,7 +129,7 @@ impl RefineSettings {
     }
 }
 
-impl SearchSettings {
+impl MotionSearchSettings {
     pub(super) fn validate(&self, filter: &'static str) -> Result<()> {
         let invalid =
             |argument, reason: String| Err(Error::invalid_argument(filter, argument, reason));

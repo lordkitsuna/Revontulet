@@ -6,9 +6,9 @@ mod filter;
 mod settings;
 mod still;
 
-pub use settings::Agreement;
 pub use settings::CombMetric;
-pub use settings::Contrast;
-pub use settings::Neighbours;
+pub use settings::TdeintAgreement;
+pub use settings::TdeintContrast;
+pub use settings::TdeintNeighbours;
 pub use settings::TdeintSettings;
 pub(crate) use settings::tdeint;

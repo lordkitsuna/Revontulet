@@ -4,7 +4,7 @@ use super::layer::Bend;
 use super::layer::FOUR;
 use super::layer::Kind;
 use super::layer::Layer;
-use crate::Weights;
+use crate::NetworkWeights;
 use crate::weights::Tensor;
 
 /// More planes than any network here has.
@@ -17,7 +17,7 @@ const MOST_FOURS: usize = 1 << 24;
 pub(crate) type Reason = String;
 
 pub(super) struct Builder<'weights> {
-    file: &'weights Weights,
+    file: &'weights NetworkWeights,
     used: usize,
     pub layers: Vec<Layer>,
     pub numbers: Vec<f32>,
@@ -49,7 +49,7 @@ impl Step {
 
 impl<'weights> Builder<'weights> {
     /// `planes` is how many the network gets.
-    pub(super) fn new(file: &'weights Weights, planes: usize) -> Self {
+    pub(super) fn new(file: &'weights NetworkWeights, planes: usize) -> Self {
         Self {
             file,
             used: 0,

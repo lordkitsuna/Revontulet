@@ -152,7 +152,7 @@ fn floats_and_guides_are_the_same_on_the_gpu() {
     for (clip, tolerance) in [(floats, 1e-5), (bytes, 0.0)] {
         let guide = clip.clone().yadif(&settings).expect("valid");
         let mut guided = settings.clone();
-        guided.guide = Some(guide.clone());
+        guided.fallback = Some(guide.clone());
         for made in [
             clip.clone().bwdif(&settings),
             clip.clone().bwdif(&guided),
@@ -242,7 +242,7 @@ fn a_guide_gives_the_guesses() {
         let info = ClipInfo::try_new(shape, 6).expect("a valid clip");
         let paint = move |at: Position| if at.frame == 2 { first } else { second } as f32;
         let guide = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-        settings.guide = Some(guide);
+        settings.fallback = Some(guide);
         for made in [clip.clone().yadif(&settings), clip.clone().bwdif(&settings)] {
             let made = made.expect("valid");
             assert_eq!(rows(&made, 2)[4..6], [14, expected[0]]);
@@ -261,7 +261,7 @@ fn neighbours_of_other_colours_are_left_out() {
     let info = ClipInfo::try_new(shape, 6).expect("a valid clip");
     let white = |_| 255.0;
     let white = revontulet_testkit::painted_clip(info, FrameProperties::default(), white);
-    settings.guide = Some(white);
+    settings.fallback = Some(white);
     let made = clip.yadif(&settings).expect("valid");
     revontulet_testkit::check_gpu(&made, 0.0);
     // Even rows may be 10 above their own, as much as frame 0 differs. With frame 2 they
@@ -459,8 +459,8 @@ fn wrong_settings_are_refused() {
     assert_eq!(wrong_argument(clip.clone().yadif(&settings)), "order");
     settings.order = FieldOrder::TopFirst;
     // The result has twice as many frames.
-    settings.guide = Some(clip.clone());
-    assert_eq!(wrong_argument(clip.clone().bwdif(&settings)), "guide");
+    settings.fallback = Some(clip.clone());
+    assert_eq!(wrong_argument(clip.clone().bwdif(&settings)), "fallback");
     assert_eq!(
         wrong_argument(clip.clone().weave_fields(FieldOrder::TopFirst)),
         "clip"

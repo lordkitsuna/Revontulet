@@ -59,7 +59,7 @@ fn scores_are_those_of_the_original() {
 fn brighter_screens_show_more() {
     for (brightness, expected) in [(30.0, 1.560414), (250.0, 2.405995), (4000.0, 3.489148)] {
         let mut settings = settings(ButteraugliResult::Mean);
-        settings.brightness = brightness;
+        settings.white_brightness = brightness;
         let found = common::score(&compared(Change::Noise, [150, 111], settings), 0.002);
         assert!(
             (found - expected).abs() <= expected * 1e-5,
@@ -156,7 +156,7 @@ fn a_result_has_the_time_of_its_frame() {
 #[test]
 fn black_against_white_is_in_range() {
     let mut settings = settings(ButteraugliResult::Mean);
-    settings.brightness = 10_000.0;
+    settings.white_brightness = 10_000.0;
     let clip = flat(0.0, common::stated()).butteraugli(flat(1.0, common::stated()), &settings);
     let clip = clip.expect("valid");
     let found = common::score(&clip, 0.5);
@@ -168,10 +168,10 @@ fn what_cannot_be_compared_is_refused() {
     let clip = |properties: FrameProperties| common::picture(Change::Same, [16, 16], properties);
     for brightness in [0.0, 10_001.0, f32::NAN] {
         let mut settings = ButteraugliSettings::default();
-        settings.brightness = brightness;
+        settings.white_brightness = brightness;
         let error = clip(common::stated()).butteraugli(clip(common::stated()), &settings);
         let error = error.expect_err("out of range").to_string();
-        assert!(error.contains("brightness"), "{error}");
+        assert!(error.contains("white_brightness"), "{error}");
     }
     let mut other = common::stated();
     other.colour.transfer = TransferFunction::Srgb;

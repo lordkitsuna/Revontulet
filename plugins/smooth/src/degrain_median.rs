@@ -32,25 +32,25 @@ pub struct DegrainMedianSettings {
     pub mode: u8,
     /// How far a sample may change, from 0 to 255 in steps of 8-bit video. 4 by default. Rounded down in
     /// whole numbers. 0 leaves the plane alone.
-    pub limit: f32,
+    pub most_change: f32,
     /// The same for U and V.
-    pub chroma_limit: f32,
+    pub chroma_most_change: f32,
     /// Whether the samples to the left and right in the current frame are a pair too. True by
     /// default. False also removes noise that runs along rows, and with it thin level lines that move.
     pub same_row: bool,
     /// Takes the rows above and below from the same field, for interlaced frames. False by
     /// default, and then interlaced frames are refused.
-    pub interlaced: bool,
+    pub is_interlaced: bool,
 }
 
 impl Default for DegrainMedianSettings {
     fn default() -> Self {
         Self {
             mode: 1,
-            limit: 4.0,
-            chroma_limit: 4.0,
+            most_change: 4.0,
+            chroma_most_change: 4.0,
             same_row: true,
-            interlaced: false,
+            is_interlaced: false,
         }
     }
 }
@@ -68,7 +68,7 @@ struct DegrainMedian {
 }
 
 fn pairs(settings: &DegrainMedianSettings) -> Vec<Pair> {
-    let far = if settings.interlaced { 2 } else { 1 };
+    let far = if settings.is_interlaced { 2 } else { 1 };
     let within = |place: [i32; 2]| [(CURRENT, place), (CURRENT, place.map(|number| -number))];
     let across = |place: [i32; 2]| [(AFTER, place), (BEFORE, place.map(|number| -number))];
     let mut pairs_within = vec![within([-1, -far]), within([1, -far]), within([0, -far])];
@@ -101,8 +101,8 @@ pub(crate) fn degrain_median(clip: Clip, settings: &DegrainMedianSettings) -> Re
         return invalid("mode", reason);
     }
     for (argument, limit) in [
-        ("limit", settings.limit),
-        ("chroma_limit", settings.chroma_limit),
+        ("most_change", settings.most_change),
+        ("chroma_most_change", settings.chroma_most_change),
     ] {
         if !(0.0..=255.0).contains(&limit) {
             let reason = format!("it is {limit}, but must be from 0 to 255");
@@ -115,9 +115,9 @@ pub(crate) fn degrain_median(clip: Clip, settings: &DegrainMedianSettings) -> Re
     for plane in 0..clip.info().plane_count() {
         let is_chroma = point_filter::is_chroma(clip.info(), plane);
         let limit = if is_chroma {
-            settings.chroma_limit
+            settings.chroma_most_change
         } else {
-            settings.limit
+            settings.most_change
         };
         // Multiplied first, so that whole numbers stay exact.
         let limit = limit * most / 255.0;
@@ -147,9 +147,9 @@ pub(crate) fn degrain_median(clip: Clip, settings: &DegrainMedianSettings) -> Re
         ],
         margin: Margin {
             columns: 1,
-            rows: if settings.interlaced { 2 } else { 1 },
+            rows: if settings.is_interlaced { 2 } else { 1 },
         },
-        rows: if settings.interlaced {
+        rows: if settings.is_interlaced {
             Rows::Apart
         } else {
             Rows::Mixed

@@ -28,7 +28,7 @@ pub struct DescaleSettings {
     /// The curve that was used. A wrong one gives halos or a blurred picture.
     pub kernel: DescaleKernel,
     /// What was taken for samples beyond the edges.
-    pub edges: DescaleEdges,
+    pub beyond_edges: DescaleEdges,
     /// Which part of the small picture was enlarged. `None` for all of it.
     pub area: Option<DescaleArea>,
 }
@@ -67,7 +67,7 @@ impl Default for DescaleSettings {
     fn default() -> Self {
         Self {
             kernel: DescaleKernel::Bilinear,
-            edges: DescaleEdges::default(),
+            beyond_edges: DescaleEdges::default(),
             area: None,
         }
     }
@@ -94,9 +94,9 @@ pub(crate) fn descale(
         return Err(invalid("kernel", reason));
     }
     let is_dark_at_0 = input.sample.is_float() || input.layout == PlaneLayout::Rgb;
-    if settings.edges == DescaleEdges::Black && !is_dark_at_0 {
+    if settings.beyond_edges == DescaleEdges::Black && !is_dark_at_0 {
         let reason = "0 is not black in integer YUV and grey: convert it to floats first";
-        return Err(invalid("edges", reason.to_owned()));
+        return Err(invalid("beyond_edges", reason.to_owned()));
     }
     let area = settings.area;
     let across = undo(
@@ -175,7 +175,7 @@ fn undo(
     }
     let enlargement = Enlargement {
         kernel: settings.kernel,
-        edges: settings.edges,
+        edges: settings.beyond_edges,
         small,
         large,
         start,

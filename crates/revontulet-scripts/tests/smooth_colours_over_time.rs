@@ -8,9 +8,9 @@ use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::SampleFormat;
 use revontulet_filters::FiltersExt;
+use revontulet_scripts::ColourDistanceWeight;
+use revontulet_scripts::ColourFalloff;
 use revontulet_scripts::ColoursOverTimeSettings;
-use revontulet_scripts::DistanceWeight;
-use revontulet_scripts::Falloff;
 use revontulet_scripts::ScriptsExt;
 
 type Change = fn(&mut ColoursOverTimeSettings);
@@ -87,10 +87,10 @@ const CASES: [Case; 6] = [
         name: "root",
         change: |settings| {
             settings.frames = 3;
-            settings.brightness.falloff = Falloff::Even;
-            settings.u.falloff = Falloff::Late;
-            settings.v.falloff = Falloff::Late;
-            settings.distance = DistanceWeight::Root;
+            settings.brightness.falloff = ColourFalloff::Even;
+            settings.u.falloff = ColourFalloff::Late;
+            settings.v.falloff = ColourFalloff::Late;
+            settings.distance = ColourDistanceWeight::Root;
         },
         whole: include_bytes!("data/cnr_root_444.u8"),
         fine: include_bytes!("data/cnr_root_444.u16"),
@@ -100,10 +100,10 @@ const CASES: [Case; 6] = [
         name: "fraction",
         change: |settings| {
             settings.frames = 1;
-            settings.distance = DistanceWeight::Fraction;
-            settings.brightness.limit = 40.0;
+            settings.distance = ColourDistanceWeight::Fraction;
+            settings.brightness.most_difference = 40.0;
             settings.brightness.strength = 150.0 / 256.0;
-            settings.u.limit = 60.0;
+            settings.u.most_difference = 60.0;
             settings.u.strength = 120.0 / 256.0;
         },
         whole: include_bytes!("data/cnr_fraction_444.u8"),
@@ -121,9 +121,9 @@ const CASES: [Case; 6] = [
         name: "sine",
         change: |settings| {
             settings.frames = 3;
-            settings.u.falloff = Falloff::Late;
-            settings.v.falloff = Falloff::Late;
-            settings.distance = DistanceWeight::Sine;
+            settings.u.falloff = ColourFalloff::Late;
+            settings.v.falloff = ColourFalloff::Late;
+            settings.distance = ColourDistanceWeight::Sine;
         },
         whole: include_bytes!("data/cnr_sine_444.u8"),
         fine: include_bytes!("data/cnr_sine_444.u16"),
@@ -260,7 +260,7 @@ fn what_differs_by_more_than_the_limit_does_not_count() {
         [70.0, 110.0, 128.0],
         [50.0, 100.0, 128.0],
     ];
-    let narrow: Change = |settings| settings.brightness.limit = 20.0;
+    let narrow: Change = |settings| settings.brightness.most_difference = 20.0;
     check(&smoothed(brighter, narrow), &[100.0, 110.0, 100.0]);
 }
 
@@ -273,11 +273,11 @@ fn alike_colours_are_mixed_by_their_difference() {
         [50.0, 120.0, 128.0],
         [50.0, 100.0, 128.0],
     ];
-    let even: Change = |settings| settings.u.limit = 40.0;
+    let even: Change = |settings| settings.u.most_difference = 40.0;
     check(&smoothed(colours, even), &[105.0, 110.0, 105.0]);
     let late: Change = |settings| {
-        settings.u.limit = 40.0;
-        settings.u.falloff = Falloff::Late;
+        settings.u.most_difference = 40.0;
+        settings.u.falloff = ColourFalloff::Late;
     };
     check(&smoothed(colours, late), &[108.536, 102.929, 108.536]);
 }
@@ -293,12 +293,12 @@ fn scenes_are_not_mixed() {
     ];
     let wide: Change = |settings| {
         settings.frames = 3;
-        settings.brightness.limit = 255.0;
+        settings.brightness.most_difference = 255.0;
     };
     check(&smoothed(scenes, wide), &[100.0, 100.0, 110.0, 110.0]);
     let one_scene: Change = |settings| {
         settings.frames = 3;
-        settings.brightness.limit = 255.0;
+        settings.brightness.most_difference = 255.0;
         settings.scene_threshold = None;
     };
     let found = smoothed(scenes, one_scene);
@@ -315,9 +315,9 @@ fn frames_count_by_their_distance() {
     let colours = &[OTHER, OTHER, OTHER, THIS, OTHER, OTHER, OTHER];
     let found = smoothed(colours, |settings| {
         settings.frames = 3;
-        settings.u.limit = 40.0;
-        settings.u.falloff = Falloff::Late;
-        settings.distance = DistanceWeight::Fraction;
+        settings.u.most_difference = 40.0;
+        settings.u.falloff = ColourFalloff::Late;
+        settings.distance = ColourDistanceWeight::Fraction;
     });
     check(&found[3..4], &[106.165]);
 }
@@ -334,7 +334,7 @@ fn ten_frames_are_mixed() {
         let mut settings = ColoursOverTimeSettings::default();
         settings.brightness.strength = 1.0;
         settings.frames = 10;
-        settings.u.limit = 40.0;
+        settings.u.most_difference = 40.0;
         settings.guide = guided.then(|| flat(colours));
         let made = flat(colours).smooth_colours_over_time(&settings);
         let made = made.expect("valid settings");
@@ -394,11 +394,14 @@ fn what_cannot_be_done_is_refused() {
         (|settings| settings.frames = 0, "invalid frames"),
         (|settings| settings.frames = 11, "invalid frames"),
         (
-            |settings| settings.brightness.limit = 0.0,
+            |settings| settings.brightness.most_difference = 0.0,
             "invalid brightness",
         ),
-        (|settings| settings.u.limit = f32::NAN, "invalid u"),
-        (|settings| settings.v.limit = 256.0, "invalid v"),
+        (
+            |settings| settings.u.most_difference = f32::NAN,
+            "invalid u",
+        ),
+        (|settings| settings.v.most_difference = 256.0, "invalid v"),
         (|settings| settings.v.strength = 1.1, "invalid v"),
         (|settings| settings.u.strength = -0.1, "invalid u"),
         (

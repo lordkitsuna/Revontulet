@@ -9,7 +9,7 @@ use super::levels::Colours;
 use super::levels::Level;
 use super::levels::Plan;
 use super::levels::REACH;
-use super::settings::SearchSettings;
+use super::settings::MotionSearchSettings;
 use crate::blocks;
 use crate::blocks::Blocks;
 use crate::motion::NOTHING_THERE;
@@ -70,7 +70,7 @@ impl Found {
 }
 
 pub(super) struct Finder<'plan> {
-    settings: &'plan SearchSettings,
+    settings: &'plan MotionSearchSettings,
     plan: &'plan Plan,
     /// How many samples a block has in all planes.
     samples: usize,
@@ -206,7 +206,7 @@ impl Block<'_> {
 
 impl<'plan> Finder<'plan> {
     pub(super) fn new(
-        settings: &'plan SearchSettings,
+        settings: &'plan MotionSearchSettings,
         plan: &'plan Plan,
         layout: PlaneLayout,
     ) -> Self {
@@ -379,7 +379,7 @@ impl<'plan> Finder<'plan> {
 }
 
 /// How many samples a block has in all planes together.
-pub(super) fn samples(settings: &SearchSettings, layout: PlaneLayout) -> usize {
+pub(super) fn samples(settings: &MotionSearchSettings, layout: PlaneLayout) -> usize {
     let planes = 0..layout.plane_count();
     let ratios = planes.map(|plane| blocks::ratios(layout, plane));
     let area = settings.block_size * settings.block_size;
@@ -392,8 +392,8 @@ pub(super) fn scale(samples: usize) -> f32 {
     4.0 / samples as f32
 }
 
-/// [`SearchSettings::scene_difference`] for a whole block of so many samples, in 12 bits.
-pub(super) fn scene_limit(settings: &SearchSettings, samples: usize) -> i32 {
+/// [`MotionSearchSettings::scene_difference`] for a whole block of so many samples, in 12 bits.
+pub(super) fn scene_limit(settings: &MotionSearchSettings, samples: usize) -> i32 {
     i32::from(settings.scene_difference) * samples as i32 / 4
 }
 

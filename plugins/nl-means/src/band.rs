@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use crate::NlMeansSettings;
-use crate::Weights;
+use crate::NlMeansWeighting;
 
 /// One plane of one frame.
 pub(crate) struct Source<'frame, T> {
@@ -46,16 +46,16 @@ impl Rows {
 /// One divided by the summed squared difference at which two patches differ by
 /// the strength.
 pub(crate) fn scale(settings: &NlMeansSettings, strength: f32) -> f32 {
-    let side = 2.0 * f32::from(settings.patch) + 1.0;
+    let side = 2.0 * settings.patch_radius as f32 + 1.0;
     1.0 / (strength * strength * side * side)
 }
 
 /// What each sample itself counts at least, in proportion to an equal patch. Bell curves never
 /// quite reach 0, and without this the samples around would win where nothing is alike.
-pub(crate) fn least_own_weight(weights: Weights) -> f32 {
+pub(crate) fn least_own_weight(weights: NlMeansWeighting) -> f32 {
     match weights {
-        Weights::Compact => 0.0,
-        Weights::Gaussian => f32::EPSILON,
+        NlMeansWeighting::Compact => 0.0,
+        NlMeansWeighting::Gaussian => f32::EPSILON,
     }
 }
 
@@ -65,7 +65,7 @@ pub(crate) struct Band {
     patch: usize,
     /// See [`scale`].
     scale: f32,
-    kind: Weights,
+    kind: NlMeansWeighting,
     /// The current frame's samples, with `margin` more on every side.
     current: Rows,
     /// The same for the frame being compared.
@@ -93,8 +93,8 @@ impl Band {
         width: usize,
         is_guided: bool,
     ) -> Self {
-        let search = usize::from(settings.search);
-        let patch = usize::from(settings.patch);
+        let search = settings.search_radius;
+        let patch = settings.patch_radius;
         let padded = width + 2 * (search + patch);
         Self {
             search,
@@ -202,11 +202,11 @@ impl Band {
         // From 1 for equal patches down to 0. The larger of 0 and what is not a number is 0.
         let differences = self.sums.iter().map(|sum| sum * self.scale);
         match self.kind {
-            Weights::Compact => sums.add(samples, differences, |difference| {
+            NlMeansWeighting::Compact => sums.add(samples, differences, |difference| {
                 let likeness = (1.0 - difference).max(0.0);
                 likeness * likeness
             }),
-            Weights::Gaussian => sums.add(samples, differences, |difference| {
+            NlMeansWeighting::Gaussian => sums.add(samples, differences, |difference| {
                 (-difference).exp().max(0.0)
             }),
         }

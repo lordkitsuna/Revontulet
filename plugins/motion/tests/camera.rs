@@ -21,7 +21,7 @@ use revontulet_motion::CameraEdges;
 use revontulet_motion::CameraMoves;
 use revontulet_motion::CameraSettings;
 use revontulet_motion::MotionExt;
-use revontulet_motion::SearchSettings;
+use revontulet_motion::MotionSearchSettings;
 use revontulet_testkit::Position;
 
 const WIDTH: usize = 320;
@@ -164,7 +164,7 @@ fn grey(sample: SampleFormat) -> FrameShape {
 }
 
 fn camera(clip: &Clip, moves: CameraMoves, share: f32) -> Camera {
-    let mut search = SearchSettings::default();
+    let mut search = MotionSearchSettings::default();
     (search.block_size, search.overlap) = (16, 0);
     let motion = clip.clone().find_motion(&search).expect("valid");
     let mut settings = CameraSettings::default();
@@ -175,7 +175,7 @@ fn camera(clip: &Clip, moves: CameraMoves, share: f32) -> Camera {
 
 fn compensated(clip: &Clip, moves: CameraMoves, offset: isize, edges: CameraEdges) -> Clip {
     let mut settings = CameraCompensateSettings::default();
-    (settings.offset, settings.edges) = (offset, edges);
+    (settings.offset, settings.beyond_edges) = (offset, edges);
     let camera = camera(clip, moves, 0.25);
     let made = clip.clone().compensate_camera(&camera, &settings);
     made.expect("the clip is the one that was searched")
@@ -463,7 +463,7 @@ fn without_a_known_movement_the_frame_stays() {
 #[test]
 fn what_cannot_be_done_is_refused() {
     let clip = filmed(SampleFormat::U8, PlaneLayout::Grey, SHAKING);
-    let motion = clip.clone().find_motion(&SearchSettings::default());
+    let motion = clip.clone().find_motion(&MotionSearchSettings::default());
     let motion = motion.expect("valid");
     for share in [-0.1, 1.1, f32::NAN] {
         let mut settings = CameraSettings::default();

@@ -13,9 +13,9 @@ use revontulet_filters::Read;
 use revontulet_motion::InterpolateSettings;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
+use revontulet_motion::MotionSearchSettings;
 use revontulet_motion::RebuildReason;
 use revontulet_motion::RebuildSettings;
-use revontulet_motion::SearchSettings;
 
 use crate::floats;
 
@@ -39,14 +39,14 @@ pub struct ReplaceRepeatedSettings {
     pub threshold: f32,
     /// How many repetitions in a row to replace at most, from 1 to 5, which is the default. If
     /// there are more, the picture is taken to stand still, and all of them stay.
-    pub longest: usize,
+    pub most_frames: usize,
 }
 
 impl Default for ReplaceRepeatedSettings {
     fn default() -> Self {
         Self {
             threshold: 0.13,
-            longest: MOST_IN_A_ROW,
+            most_frames: MOST_IN_A_ROW,
         }
     }
 }
@@ -58,17 +58,17 @@ pub(crate) fn replace_repeated(clip: Clip, settings: &ReplaceRepeatedSettings) -
         let reason = format!("it is {}, but must be from 0 to 255", settings.threshold);
         return invalid("threshold", reason);
     }
-    if !(1..=MOST_IN_A_ROW).contains(&settings.longest) {
+    if !(1..=MOST_IN_A_ROW).contains(&settings.most_frames) {
         let reason = format!(
             "it is {}, but must be from 1 to {MOST_IN_A_ROW}",
-            settings.longest
+            settings.most_frames
         );
-        return invalid("longest", reason);
+        return invalid("most_frames", reason);
     }
     refuse_rgb(NAME, &clip)?;
     let count = clip.info().frame_count;
     // One frame has to be there on each side.
-    let longest = settings.longest.min(count.saturating_sub(2));
+    let longest = settings.most_frames.min(count.saturating_sub(2));
     if longest == 0 {
         return Ok(clip);
     }
@@ -79,7 +79,7 @@ pub(crate) fn replace_repeated(clip: Clip, settings: &ReplaceRepeatedSettings) -
         for kept in 0..=length {
             let mut settings = RebuildSettings::default();
             settings.reason = RebuildReason::Repeated;
-            settings.frames = (0..count)
+            settings.numbers = (0..count)
                 .filter(|frame| frame % (length + 1) != kept)
                 .collect();
             made.push(clip.clone().rebuild_frames(&motion, &settings)?);
@@ -98,7 +98,7 @@ pub(crate) fn refuse_rgb(name: &'static str, clip: &Clip) -> Result<()> {
 
 /// Frames that are far apart need large blocks.
 fn motion(clip: &Clip, frames: usize) -> Result<Motion> {
-    let mut search = SearchSettings::default();
+    let mut search = MotionSearchSettings::default();
     (search.frames, search.block_size, search.overlap) = (frames, 16, 8);
     clip.clone().find_motion(&search)
 }

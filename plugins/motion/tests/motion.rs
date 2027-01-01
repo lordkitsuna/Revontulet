@@ -11,16 +11,16 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
-use revontulet_motion::BlurSettings;
 use revontulet_motion::CompensateSettings;
 use revontulet_motion::DegrainSettings;
+use revontulet_motion::InterpolateRate;
 use revontulet_motion::InterpolateSettings;
-use revontulet_motion::MaskKind;
-use revontulet_motion::MaskSettings;
+use revontulet_motion::MotionBlurSettings;
 use revontulet_motion::MotionExt;
-use revontulet_motion::NewRate;
-use revontulet_motion::Precision;
-use revontulet_motion::SearchSettings;
+use revontulet_motion::MotionMaskKind;
+use revontulet_motion::MotionMaskSettings;
+use revontulet_motion::MotionPrecision;
+use revontulet_motion::MotionSearchSettings;
 use revontulet_testkit::Position;
 
 /// How far the picture moves from frame to frame.
@@ -80,12 +80,12 @@ fn grey(width: usize, height: usize) -> FrameShape {
     FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, width, height)
 }
 
-type Change = fn(&mut SearchSettings);
+type Change = fn(&mut MotionSearchSettings);
 type DegrainChange = fn(&mut DegrainSettings);
 type Statement = fn(&mut FrameProperties);
 
-fn search(change: impl FnOnce(&mut SearchSettings)) -> SearchSettings {
-    let mut settings = SearchSettings::default();
+fn search(change: impl FnOnce(&mut MotionSearchSettings)) -> MotionSearchSettings {
+    let mut settings = MotionSearchSettings::default();
     change(&mut settings);
     settings
 }
@@ -116,7 +116,11 @@ fn distance_of<T: Sample + Into<f32>>(a: &Frame, b: &Frame, plane: usize, edge: 
 fn an_earlier_frame_is_moved_to_its_place() {
     let clip = moving(grey(192, 128), 4, 0.0);
     for block_size in [4, 8, 16, 32] {
-        for precision in [Precision::Whole, Precision::Half, Precision::Quarter] {
+        for precision in [
+            MotionPrecision::Whole,
+            MotionPrecision::Half,
+            MotionPrecision::Quarter,
+        ] {
             let settings = search(|settings| {
                 settings.frames = 2;
                 settings.block_size = block_size;
@@ -152,7 +156,7 @@ fn colours_move_with_the_picture() {
                 2,
                 0.0,
             );
-            let motion = clip.clone().find_motion(&SearchSettings::default());
+            let motion = clip.clone().find_motion(&MotionSearchSettings::default());
             let motion = motion.expect("valid");
             let made = clip
                 .clone()
@@ -183,7 +187,7 @@ fn settings_choose_planes_blocks_and_frames() {
     let motion = clip.clone().find_motion(&settings).expect("valid");
     let own = render(&clip, 6);
     let mut settings = DegrainSettings::default();
-    settings.strength = [0.0, 400.0, 300.0];
+    settings.most_difference = [0.0, 400.0, 300.0];
     let made = clip.clone().degrain(&motion, &settings).expect("valid");
     revontulet_testkit::check_gpu(&made, 1.0);
     let made = render(&made, 6);
@@ -228,7 +232,7 @@ fn frames_keep_what_they_state() {
     let clip = revontulet_testkit::painted_clip(info, stated.clone(), paint);
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
     let cleaned = clip.clone().degrain(&motion, &DegrainSettings::default());
     let moved = clip.compensate(&motion, &CompensateSettings::default());
@@ -255,10 +259,10 @@ fn a_float_that_is_no_number_stays_alone() {
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
     let mut settings = DegrainSettings::default();
-    settings.limit = 100.0;
+    settings.most_change = 100.0;
     let made = clip.degrain(&motion, &settings).expect("valid");
     for n in 0..2 {
         let frame = render(&made, n);
@@ -299,7 +303,11 @@ fn the_gpu_finds_and_moves_as_the_cpu_does() {
         (SampleFormat::U12, PlaneLayout::Grey, 32, 16),
     ];
     for (sample, layout, block_size, overlap) in cases {
-        for precision in [Precision::Whole, Precision::Half, Precision::Quarter] {
+        for precision in [
+            MotionPrecision::Whole,
+            MotionPrecision::Half,
+            MotionPrecision::Quarter,
+        ] {
             let clip = moving(FrameShape::new(sample, layout, 86, 58), 3, 12.0);
             let settings = search(|settings| {
                 settings.block_size = block_size;
@@ -313,10 +321,10 @@ fn the_gpu_finds_and_moves_as_the_cpu_does() {
                 1.0
             };
             let mut settings = DegrainSettings::default();
-            settings.strength = [400.0, 300.0, 300.0];
+            settings.most_difference = [400.0, 300.0, 300.0];
             let made = clip.clone().degrain(&motion, &settings).expect("valid");
             revontulet_testkit::check_gpu(&made, tolerance);
-            settings.limit = 2.0;
+            settings.most_change = 2.0;
             let made = clip.clone().degrain(&motion, &settings).expect("valid");
             revontulet_testkit::check_gpu(&made, tolerance);
             let made = clip.compensate(&motion, &CompensateSettings::default());
@@ -334,7 +342,7 @@ fn another_scene_changes_nothing() {
     let settings = search(|settings| settings.scene_difference = 200);
     let motion = clip.clone().find_motion(&settings).expect("valid");
     let mut settings = DegrainSettings::default();
-    settings.strength = [16_320.0; 3];
+    settings.most_difference = [16_320.0; 3];
     let made = clip.clone().degrain(&motion, &settings).expect("valid");
     assert_eq!(distance(&render(&made, 1), &render(&clip, 1), 0, 0), 0.0);
     revontulet_testkit::check_gpu(&made, 0.0);
@@ -360,7 +368,7 @@ fn what_cannot_be_done_is_refused() {
     }
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
     let other = moving(grey(32, 30), 2, 0.0);
     let error = other.degrain(&motion, &DegrainSettings::default());
@@ -392,10 +400,14 @@ fn what_cannot_be_done_is_refused() {
     let changes: [(&str, DegrainChange); 7] = [
         ("shares", |settings| settings.shares[5] = 101.0),
         ("shares", |settings| settings.shares[0] = f32::NAN),
-        ("strength", |settings| settings.strength[2] = -1.0),
-        ("strength", |settings| settings.strength[0] = 16_385.0),
-        ("limit", |settings| settings.limit = 256.0),
-        ("limit", |settings| settings.limit = f32::NAN),
+        ("most_difference", |settings| {
+            settings.most_difference[2] = -1.0
+        }),
+        ("most_difference", |settings| {
+            settings.most_difference[0] = 16_385.0
+        }),
+        ("most_change", |settings| settings.most_change = 256.0),
+        ("most_change", |settings| settings.most_change = f32::NAN),
         ("frames", |settings| settings.frames = 0),
     ];
     for (name, change) in changes {
@@ -414,10 +426,10 @@ fn what_cannot_be_done_is_refused() {
     ] {
         let around = moving(shape, frames, 0.0);
         let settings = DegrainSettings::default();
-        let error = clip.clone().degrain_with(around, &motion, &settings);
+        let error = clip.clone().degrain_from(around, &motion, &settings);
         let error = error.expect_err("another shape").to_string();
         assert!(
-            error.contains("degrain_with") && error.contains("around"),
+            error.contains("degrain_from") && error.contains("around"),
             "{error}"
         );
     }
@@ -430,7 +442,7 @@ fn what_cannot_be_done_is_refused() {
         2,
         0.0,
     );
-    let error = rgb.clone().find_motion(&SearchSettings::default());
+    let error = rgb.clone().find_motion(&MotionSearchSettings::default());
     assert!(error.expect_err("RGB").to_string().contains("RGB"));
     let made = rgb
         .degrain(&motion, &DegrainSettings::default())
@@ -459,17 +471,17 @@ fn blocks_count_less_the_more_they_differ() {
     // 4 steps of 8-bit video apart, so a sum of 256.
     let paint = |at: Position| if at.frame == 1 { 25_600.0 } else { 26_624.0 };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-    let motion = clip.clone().find_motion(&SearchSettings::default());
+    let motion = clip.clone().find_motion(&MotionSearchSettings::default());
     let motion = motion.expect("valid");
     let weight = 94_464.0 / 225_536.0;
     let middle = 25_600.0 + 1024.0 * 2.0 * weight / (1.0 + 2.0 * weight);
     let first = 26_624.0 - 1024.0 * weight / (1.0 + weight);
     for (limit, first, middle) in [(255.0, first, middle), (1.0, 26_368.0, 25_856.0)] {
         let mut settings = DegrainSettings::default();
-        settings.limit = limit;
+        settings.most_change = limit;
         // So small that nothing counts, and not so small that it counts as nothing.
         let mut tiny = settings.clone();
-        tiny.strength = [1e-30; 3];
+        tiny.most_difference = [1e-30; 3];
         let same = clip.clone().degrain(&motion, &tiny).expect("valid");
         revontulet_testkit::check_gpu(&same, 0.0);
         let first_sample = render(&same, 1)
@@ -545,10 +557,10 @@ fn frames_around_can_come_from_another_clip() {
     let steps = [126.0, 128.0, 131.0];
     // The search tells 4096 numbers apart, which hold these exactly.
     let clip = flat(steps.map(|step| step / 256.0));
-    let motion = clip.clone().find_motion(&SearchSettings::default());
+    let motion = clip.clone().find_motion(&MotionSearchSettings::default());
     // The one in the middle must not count.
     let around = flat([0.2, 100.0, 0.7]);
-    let made = clip.degrain_with(around, &motion.expect("valid"), &DegrainSettings::default());
+    let made = clip.degrain_from(around, &motion.expect("valid"), &DegrainSettings::default());
     let made = made.expect("valid");
     let (mut sum, mut total) = (128.0 / 256.0, 1.0);
     for (step, sample) in [(126.0_f32, 0.2), (131.0, 0.7)] {
@@ -575,7 +587,7 @@ fn frames_around_that_do_not_go_together_do_not_count() {
         revontulet_testkit::painted_clip(info.clone(), properties, move |_| sample)
     };
     let clip = flat(0.5, |_| {});
-    let motion = clip.clone().find_motion(&SearchSettings::default());
+    let motion = clip.clone().find_motion(&MotionSearchSettings::default());
     let motion = motion.expect("valid");
     let changes: [(f32, Statement); 3] = [
         (0.7, |_| {}),
@@ -590,7 +602,7 @@ fn frames_around_that_do_not_go_together_do_not_count() {
         let around = flat(0.8, change);
         let made = clip
             .clone()
-            .degrain_with(around, &motion, &DegrainSettings::default())
+            .degrain_from(around, &motion, &DegrainSettings::default())
             .expect("valid");
         for &found in render(&made, 1).rows::<f32>(0).expect("floats").flatten() {
             assert!((found - expected).abs() < 1e-5, "{found}, not {expected}");
@@ -603,12 +615,12 @@ fn frames_around_that_do_not_go_together_do_not_count() {
 fn another_clip_around_moves_with_the_picture() {
     let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Yuv420, 64, 48);
     let clip = moving(shape, 3, 0.0);
-    let motion = clip.clone().find_motion(&SearchSettings::default());
+    let motion = clip.clone().find_motion(&MotionSearchSettings::default());
     let motion = motion.expect("valid");
     let mut settings = DegrainSettings::default();
-    settings.strength[2] = 0.0;
+    settings.most_difference[2] = 0.0;
     let with = |around: Clip| {
-        let made = clip.clone().degrain_with(around, &motion, &settings);
+        let made = clip.clone().degrain_from(around, &motion, &settings);
         let made = made.expect("valid");
         revontulet_testkit::check_gpu(&made, 1.0);
         render(&made, 1)
@@ -633,10 +645,10 @@ fn the_limit_is_in_steps_of_8_bits_for_floats_too() {
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
     let mut settings = DegrainSettings::default();
-    settings.limit = 0.5;
+    settings.most_change = 0.5;
     let made = clip.degrain(&motion, &settings).expect("valid");
     let frame = render(&made, 0);
     let mut samples = frame.rows::<f32>(0).expect("floats").flatten();
@@ -644,7 +656,7 @@ fn the_limit_is_in_steps_of_8_bits_for_floats_too() {
     revontulet_testkit::check_gpu(&made, 1e-6);
 }
 
-fn at_rate(rate: NewRate) -> InterpolateSettings {
+fn at_rate(rate: InterpolateRate) -> InterpolateSettings {
     let mut settings = InterpolateSettings::default();
     settings.rate = rate;
     settings
@@ -659,14 +671,14 @@ fn new_frames_show_what_is_between() {
     ] {
         let all = moving(FrameShape::new(sample, layout, size.0, size.1), 5, 0.0);
         let halves = InterpolateSettings::default();
-        let fewer = at_rate(NewRate::Times(Rational::new(1, 2)));
-        let motion = all.clone().find_motion(&SearchSettings::default());
+        let fewer = at_rate(InterpolateRate::Times(Rational::new(1, 2)));
+        let motion = all.clone().find_motion(&MotionSearchSettings::default());
         let clip = all
             .clone()
             .interpolate(&motion.expect("valid"), &fewer)
             .expect("valid");
         assert_eq!(clip.info().frame_count, 3);
-        let motion = clip.clone().find_motion(&SearchSettings::default());
+        let motion = clip.clone().find_motion(&MotionSearchSettings::default());
         let made = clip
             .interpolate(&motion.expect("valid"), &halves)
             .expect("valid");
@@ -696,10 +708,10 @@ fn the_gpu_makes_the_same_new_frames() {
         let settings = search(|settings| {
             settings.block_size = block_size;
             settings.overlap = overlap;
-            settings.precision = Precision::Quarter;
+            settings.precision = MotionPrecision::Quarter;
         });
         let motion = clip.clone().find_motion(&settings).expect("valid");
-        let settings = at_rate(NewRate::Times(Rational::new(times.0, times.1)));
+        let settings = at_rate(InterpolateRate::Times(Rational::new(times.0, times.1)));
         let made = clip.interpolate(&motion, &settings).expect("valid");
         let tolerance = if sample == SampleFormat::F32 {
             1e-5
@@ -717,7 +729,7 @@ fn between_scenes_the_nearer_frame_is_shown() {
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     let settings = search(|settings| settings.scene_difference = 200);
     let motion = clip.clone().find_motion(&settings).expect("valid");
-    let settings = at_rate(NewRate::Times(Rational::new(4, 1)));
+    let settings = at_rate(InterpolateRate::Times(Rational::new(4, 1)));
     let made = clip.clone().interpolate(&motion, &settings).expect("valid");
     for (n, shown) in [0, 0, 0, 1, 1, 1, 1, 1].into_iter().enumerate() {
         assert_eq!(
@@ -739,9 +751,9 @@ fn new_frames_know_their_time() {
     let clip = revontulet_testkit::painted_clip(info, stated, |at| at.frame as f32);
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
-    let sixty = NewRate::Exactly(Rational::new(60, 1));
+    let sixty = InterpolateRate::Exactly(Rational::new(60, 1));
     let made = clip
         .clone()
         .interpolate(&motion, &at_rate(sixty))
@@ -755,11 +767,11 @@ fn new_frames_know_their_time() {
     revontulet_testkit::check_gpu(&made, 1.0);
 
     for wrong in [
-        NewRate::Times(Rational::new(0, 1)),
-        NewRate::Times(Rational::new(-2, 1)),
-        NewRate::Times(Rational::new(1, 0)),
-        NewRate::Times(Rational::new(101, 1)),
-        NewRate::Exactly(Rational::new(2401, 1)),
+        InterpolateRate::Times(Rational::new(0, 1)),
+        InterpolateRate::Times(Rational::new(-2, 1)),
+        InterpolateRate::Times(Rational::new(1, 0)),
+        InterpolateRate::Times(Rational::new(101, 1)),
+        InterpolateRate::Exactly(Rational::new(2401, 1)),
     ] {
         let error = clip.clone().interpolate(&motion, &at_rate(wrong));
         assert!(
@@ -810,7 +822,7 @@ fn colours_do_not_mix_with_others() {
             let is_around_zero = sample == SampleFormat::F32 && at.plane > 0;
             most * if is_around_zero { level - 0.5 } else { level }
         });
-        for precision in [Precision::Whole, Precision::Quarter] {
+        for precision in [MotionPrecision::Whole, MotionPrecision::Quarter] {
             let settings = search(|settings| settings.precision = precision);
             let motion = clip.clone().find_motion(&settings).expect("valid");
             let clean = clip
@@ -843,9 +855,12 @@ fn samples_stay_within_their_bits() {
     };
     let info = info.expect("a valid clip");
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-    let settings = search(|settings| settings.precision = Precision::Quarter);
+    let settings = search(|settings| settings.precision = MotionPrecision::Quarter);
     let motion = clip.clone().find_motion(&settings).expect("valid");
-    let made = clip.interpolate(&motion, &at_rate(NewRate::Times(Rational::new(4, 1))));
+    let made = clip.interpolate(
+        &motion,
+        &at_rate(InterpolateRate::Times(Rational::new(4, 1))),
+    );
     let made = made.expect("valid");
     for n in 0..4 {
         let frame = render(&made, n);
@@ -854,8 +869,8 @@ fn samples_stay_within_their_bits() {
     }
 }
 
-fn mask(kind: MaskKind, change: impl FnOnce(&mut MaskSettings)) -> MaskSettings {
-    let mut settings = MaskSettings::default();
+fn mask(kind: MotionMaskKind, change: impl FnOnce(&mut MotionMaskSettings)) -> MotionMaskSettings {
+    let mut settings = MotionMaskSettings::default();
     settings.kind = kind;
     change(&mut settings);
     settings
@@ -877,27 +892,27 @@ fn a_mask_shows_how_far_things_move() {
     let clip = moving(grey(192, 128), 3, 0.0);
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
     let length = (RIGHT as f32).hypot(DOWN as f32);
     for (settings, expected) in [
-        (mask(MaskKind::Length(2.0 * length), |_| {}), 0.5),
-        (mask(MaskKind::Length(0.5 * length), |_| {}), 1.0),
+        (mask(MotionMaskKind::Length(2.0 * length), |_| {}), 0.5),
+        (mask(MotionMaskKind::Length(0.5 * length), |_| {}), 1.0),
         (
-            mask(MaskKind::Length(2.0 * length), |settings| {
+            mask(MotionMaskKind::Length(2.0 * length), |settings| {
                 settings.gamma = 2.0
             }),
             0.25,
         ),
-        (mask(MaskKind::Difference(1000.0), |_| {}), 0.0),
-        (mask(MaskKind::Covered(1.0), |_| {}), 0.0),
-        (mask(MaskKind::OtherScene, |_| {}), 0.0),
+        (mask(MotionMaskKind::Difference(1000.0), |_| {}), 0.0),
+        (mask(MotionMaskKind::Covered(1.0), |_| {}), 0.0),
+        (mask(MotionMaskKind::OtherScene, |_| {}), 0.0),
     ] {
         let made = clip.clone().motion_mask(&motion, &settings).expect("valid");
         let found = brightness(&render(&made, 1), 40);
         assert!((found - expected).abs() < 0.01, "{settings:?}: {found}");
         // There is no frame before the first one.
-        let missing = if settings.kind == MaskKind::OtherScene {
+        let missing = if settings.kind == MotionMaskKind::OtherScene {
             1.0
         } else {
             0.0
@@ -905,7 +920,9 @@ fn a_mask_shows_how_far_things_move() {
         assert_eq!(brightness(&render(&made, 0), 0), missing);
         revontulet_testkit::check_gpu(&made, 1.0);
     }
-    let settings = mask(MaskKind::Length(1.0), |settings| settings.other_scene = 0.4);
+    let settings = mask(MotionMaskKind::Length(1.0), |settings| {
+        settings.other_scene = 0.4
+    });
     let made = clip.motion_mask(&motion, &settings).expect("valid");
     assert_eq!(brightness(&render(&made, 0), 0), 0.4);
 }
@@ -933,9 +950,11 @@ fn a_mask_shows_what_gets_covered() {
         let clip = halves(way);
         let motion = clip
             .clone()
-            .find_motion(&SearchSettings::default())
+            .find_motion(&MotionSearchSettings::default())
             .expect("valid");
-        let settings = mask(MaskKind::Covered(1.0), |settings| settings.offset = offset);
+        let settings = mask(MotionMaskKind::Covered(1.0), |settings| {
+            settings.offset = offset
+        });
         let made = clip.motion_mask(&motion, &settings).expect("valid");
         let frame = render(&made, 1);
         let row = frame.rows::<u8>(0).expect("8 bits").nth(64).expect("a row");
@@ -967,9 +986,9 @@ fn the_gpu_makes_the_same_masks_and_blur() {
             .max_value()
             .map_or(1e-5, |most| (f32::from(most) + 1.0) / 256.0);
         for kind in [
-            MaskKind::Length(20.0),
-            MaskKind::Difference(900.0),
-            MaskKind::Covered(1.25),
+            MotionMaskKind::Length(20.0),
+            MotionMaskKind::Difference(900.0),
+            MotionMaskKind::Covered(1.25),
         ] {
             let settings = mask(kind, |settings| settings.gamma = 0.7);
             let made = clip.clone().motion_mask(&motion, &settings).expect("valid");
@@ -977,7 +996,7 @@ fn the_gpu_makes_the_same_masks_and_blur() {
             revontulet_testkit::check_gpu(&made, step.max(1e-4));
         }
         for (shutter, step) in [(0.5, 1.0), (2.0, 0.25), (1.3, 3.0)] {
-            let mut settings = BlurSettings::default();
+            let mut settings = MotionBlurSettings::default();
             settings.shutter = shutter;
             settings.step = step;
             let made = clip.clone().motion_blur(&motion, &settings).expect("valid");
@@ -1005,10 +1024,10 @@ fn blur_is_the_mean_along_the_way() {
     });
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
     for (shutter, ways) in [(1.0, 4), (0.5, 2), (2.0, 8)] {
-        let mut settings = BlurSettings::default();
+        let mut settings = MotionBlurSettings::default();
         settings.shutter = shutter;
         let made = clip.clone().motion_blur(&motion, &settings).expect("valid");
         let frame = render(&made, 1);
@@ -1038,7 +1057,7 @@ fn blur_is_the_mean_along_the_way() {
             0.0
         );
     }
-    let mut settings = BlurSettings::default();
+    let mut settings = MotionBlurSettings::default();
     settings.shutter = 0.0;
     let made = clip.clone().motion_blur(&motion, &settings).expect("valid");
     assert_eq!(
@@ -1052,21 +1071,23 @@ fn masks_and_blur_refuse_what_they_cannot_do() {
     let clip = moving(grey(64, 48), 2, 0.0);
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
     for (settings, part) in [
-        (mask(MaskKind::Length(0.0), |_| {}), "kind"),
-        (mask(MaskKind::Covered(f32::NAN), |_| {}), "kind"),
+        (mask(MotionMaskKind::Length(0.0), |_| {}), "kind"),
+        (mask(MotionMaskKind::Covered(f32::NAN), |_| {}), "kind"),
         (
-            mask(MaskKind::OtherScene, |settings| settings.gamma = 0.0),
+            mask(MotionMaskKind::OtherScene, |settings| settings.gamma = 0.0),
             "gamma",
         ),
         (
-            mask(MaskKind::OtherScene, |settings| settings.other_scene = 1.1),
+            mask(MotionMaskKind::OtherScene, |settings| {
+                settings.other_scene = 1.1
+            }),
             "other_scene",
         ),
         (
-            mask(MaskKind::OtherScene, |settings| settings.offset = 2),
+            mask(MotionMaskKind::OtherScene, |settings| settings.offset = 2),
             "offset",
         ),
     ] {
@@ -1083,7 +1104,7 @@ fn masks_and_blur_refuse_what_they_cannot_do() {
         (0.5, 0.2, "step"),
         (0.5, 17.0, "step"),
     ] {
-        let mut settings = BlurSettings::default();
+        let mut settings = MotionBlurSettings::default();
         settings.shutter = shutter;
         settings.step = step;
         let error = clip
@@ -1096,12 +1117,12 @@ fn masks_and_blur_refuse_what_they_cannot_do() {
     assert!(
         other
             .clone()
-            .motion_mask(&motion, &MaskSettings::default())
+            .motion_mask(&motion, &MotionMaskSettings::default())
             .is_err()
     );
     assert!(
         other
-            .motion_blur(&motion, &BlurSettings::default())
+            .motion_blur(&motion, &MotionBlurSettings::default())
             .is_err()
     );
 }
@@ -1122,9 +1143,9 @@ fn things_blur_over_what_is_around_them() {
     });
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
-    let mut settings = BlurSettings::default();
+    let mut settings = MotionBlurSettings::default();
     settings.shutter = 1.0;
     let made = clip.motion_blur(&motion, &settings).expect("valid");
     let frame = render(&made, 1);
@@ -1159,7 +1180,7 @@ fn masks_and_blur_stay_as_they_are() {
     );
     let motion = clip
         .clone()
-        .find_motion(&SearchSettings::default())
+        .find_motion(&MotionSearchSettings::default())
         .expect("valid");
     let crc = |made: &Clip| {
         let frame = render(made, 1);
@@ -1168,9 +1189,9 @@ fn masks_and_blur_stay_as_they_are() {
         revontulet_testkit::crc_32(&rows.flatten().copied().collect::<Vec<u8>>())
     };
     let masks = [
-        MaskKind::Length(12.0),
-        MaskKind::Difference(700.0),
-        MaskKind::Covered(1.25),
+        MotionMaskKind::Length(12.0),
+        MotionMaskKind::Difference(700.0),
+        MotionMaskKind::Covered(1.25),
     ];
     let mut found = Vec::new();
     for kind in masks {
@@ -1180,7 +1201,7 @@ fn masks_and_blur_stay_as_they_are() {
             .motion_mask(&motion, &settings)
             .expect("valid")));
     }
-    let mut settings = BlurSettings::default();
+    let mut settings = MotionBlurSettings::default();
     settings.shutter = 1.5;
     found.push(crc(&clip.motion_blur(&motion, &settings).expect("valid")));
     assert_eq!(found, [0xa793_ec7c, 0x6760_6e3b, 0xd6a6_108f, 0x5f89_2bd1]);

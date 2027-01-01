@@ -22,14 +22,14 @@ pub enum ButteraugliResult {
 #[non_exhaustive]
 pub struct ButteraugliSettings {
     /// How bright a sample of 1 is on the screen, in cd/m². From 1 to 10000. The default is 80.
-    pub brightness: f32,
+    pub white_brightness: f32,
     pub result: ButteraugliResult,
 }
 
 impl Default for ButteraugliSettings {
     fn default() -> Self {
         Self {
-            brightness: 80.0,
+            white_brightness: 80.0,
             result: ButteraugliResult::default(),
         }
     }
@@ -37,13 +37,16 @@ impl Default for ButteraugliSettings {
 
 impl ButteraugliSettings {
     pub(super) fn check(&self, filter: &'static str) -> Result<()> {
-        if (1.0..=10_000.0).contains(&self.brightness) {
+        if (1.0..=10_000.0).contains(&self.white_brightness) {
             return Ok(());
         }
         Err(Error::invalid_argument(
             filter,
-            "brightness",
-            format!("it is {}, but has to be from 1 to 10000", self.brightness),
+            "white_brightness",
+            format!(
+                "it is {}, but has to be from 1 to 10000",
+                self.white_brightness
+            ),
         ))
     }
 }

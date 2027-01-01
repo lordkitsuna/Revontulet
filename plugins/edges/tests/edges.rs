@@ -9,6 +9,7 @@ use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
+use revontulet_edges::CannySettings;
 use revontulet_edges::DeblockSettings;
 use revontulet_edges::EdgeMaskSettings;
 use revontulet_edges::EdgeOperator;
@@ -59,6 +60,19 @@ const EACH_FORMAT: [(SampleFormat, PlaneLayout); 5] = [
     (SampleFormat::F32, PlaneLayout::Yuv420),
     (SampleFormat::U8, PlaneLayout::Rgb),
 ];
+
+fn canny(edges: &EdgeMaskSettings, high: f32, low: f32) -> CannySettings {
+    let mut settings = CannySettings::default();
+    settings.edges = edges.clone();
+    (settings.high, settings.low) = (high, low);
+    settings
+}
+
+#[test]
+fn canny_has_the_documented_defaults() {
+    let usual = CannySettings::default();
+    assert_eq!((usual.high, usual.low), (8.0, 1.0), "the strengths");
+}
 
 #[test]
 fn deblock_is_the_same_on_the_gpu() {
@@ -117,7 +131,7 @@ fn canny_does_not_leave_ties_to_rounding() {
     let clip = painted(SampleFormat::U8, PlaneLayout::Grey, (40, 20), |at| {
         if at.x < 20 { 33.0 } else { 211.0 }
     });
-    let edges = clip.canny(&EdgeMaskSettings::default(), 8.0, 4.0);
+    let edges = clip.canny(&canny(&EdgeMaskSettings::default(), 8.0, 4.0));
     let edges = edges.expect("valid");
     revontulet_testkit::check_gpu(&edges, 0.0);
     for row in rows(&edges) {
@@ -139,7 +153,7 @@ fn canny_is_the_same_on_the_gpu() {
                 let value = if apart > 900.0 { 0.8 } else { 0.2 } * most;
                 if most > 1.0 { value.floor() } else { value }
             });
-            let edges = clip.canny(&settings, 20.0, 10.0).expect("valid");
+            let edges = clip.canny(&canny(&settings, 20.0, 10.0)).expect("valid");
             revontulet_testkit::check_gpu(&edges, 0.0);
             let frame = revontulet_testkit::render_frame(&edges, 0).expect("it renders");
             let has_edge = match sample {
@@ -285,7 +299,7 @@ fn canny_follows_edges_into_weak_parts() {
     let mut settings = EdgeMaskSettings::default();
     settings.blur = 0.0;
     settings.operator = EdgeOperator::Simple;
-    let edges = rows(&clip.canny(&settings, 80.0, 30.0).expect("valid"));
+    let edges = rows(&clip.canny(&canny(&settings, 80.0, 30.0)).expect("valid"));
     let is_edge = |rows: &[Vec<u8>], x: usize| rows.iter().any(|row| row[x] == 255);
     for x in 1..59 {
         assert!(is_edge(&edges[8..12], x), "column {x} of the fading line");
@@ -302,7 +316,7 @@ fn flat_pictures_have_no_edges() {
     let settings = EdgeMaskSettings::default();
     for mask in [
         clip.clone().edge_mask(&settings),
-        clip.canny(&settings, 8.0, 1.0),
+        clip.canny(&canny(&settings, 8.0, 1.0)),
     ] {
         let rows = rows(&mask.expect("valid"));
         assert!(rows.iter().flatten().all(|sample| *sample == 0));
@@ -323,7 +337,7 @@ fn tiny_pictures_work() {
         revontulet_testkit::check_gpu(&mask, 1.0);
         let clean = clip.clone().deblock(&strong).expect("valid");
         revontulet_testkit::check_gpu(&clean, 0.0);
-        let edges = clip.canny(&settings, 8.0, 1.0).expect("valid");
+        let edges = clip.canny(&canny(&settings, 8.0, 1.0)).expect("valid");
         revontulet_testkit::render_frame(&edges, 0).expect("the frame renders");
     }
 }
@@ -344,7 +358,10 @@ fn settings_out_of_range_are_refused() {
         let mut settings = EdgeMaskSettings::default();
         change(&mut settings);
         assert!(clip.clone().edge_mask(&settings).is_err(), "{number}");
-        assert!(clip.clone().canny(&settings, 8.0, 1.0).is_err(), "{number}");
+        assert!(
+            clip.clone().canny(&canny(&settings, 8.0, 1.0)).is_err(),
+            "{number}"
+        );
     }
     let mut settings = EdgeMaskSettings::default();
     for (high, low) in [
@@ -354,12 +371,12 @@ fn settings_out_of_range_are_refused() {
         (8.0, f32::NAN),
     ] {
         assert!(
-            clip.clone().canny(&settings, high, low).is_err(),
+            clip.clone().canny(&canny(&settings, high, low)).is_err(),
             "{high} {low}"
         );
     }
     settings.operator = EdgeOperator::Kirsch;
-    assert!(clip.canny(&settings, 8.0, 1.0).is_err());
+    assert!(clip.canny(&canny(&settings, 8.0, 1.0)).is_err());
 }
 
 #[test]
@@ -372,7 +389,7 @@ fn interlaced_frames_are_refused() {
     for made in [
         clip.clone().deblock(&DeblockSettings::default()),
         clip.clone().edge_mask(&settings),
-        clip.canny(&settings, 8.0, 1.0),
+        clip.canny(&canny(&settings, 8.0, 1.0)),
     ] {
         let error = revontulet_testkit::render_frame(&made.expect("valid"), 0);
         let error = error.expect_err("the frame must fail").to_string();

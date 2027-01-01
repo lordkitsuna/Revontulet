@@ -80,7 +80,7 @@ const EACH_FORMAT: [(SampleFormat, PlaneLayout); 5] = [
 #[test]
 fn plain_grain_is_the_same_on_the_gpu() {
     let mut settings = GrainSettings::default();
-    settings.luma_strength = 3.0;
+    settings.strength = 3.0;
     settings.chroma_strength = 1.5;
     settings.seed = 0xdead_beef;
     for (sample, layout) in EACH_FORMAT {
@@ -101,7 +101,7 @@ fn tolerance(sample: SampleFormat) -> f32 {
 #[test]
 fn coarse_grain_that_depends_on_luma_is_the_same_on_the_gpu() {
     let mut settings = GrainSettings::default();
-    settings.luma_strength = 4.0;
+    settings.strength = 4.0;
     settings.chroma_strength = 2.0;
     settings.horizontal_correlation = 0.5;
     settings.vertical_correlation = 0.3;
@@ -139,7 +139,7 @@ fn deband_is_the_same_on_the_gpu() {
         for compares_mean in [true, false] {
             settings.samples = samples;
             settings.compares_mean = compares_mean;
-            settings.luma_threshold = if compares_mean { 1.3 } else { 2.0 };
+            settings.threshold = if compares_mean { 1.3 } else { 2.0 };
             settings.seed = 0xffff_fff0;
             for (sample, layout) in [
                 (SampleFormat::U8, PlaneLayout::Yuv420),
@@ -162,7 +162,7 @@ fn deband_is_the_same_on_the_gpu() {
 fn grain_has_the_strength_asked_for() {
     for correlation in [0.0, 0.6] {
         let mut settings = GrainSettings::default();
-        settings.luma_strength = 2.0;
+        settings.strength = 2.0;
         settings.chroma_strength = 5.0;
         settings.horizontal_correlation = correlation;
         settings.vertical_correlation = correlation;
@@ -268,7 +268,7 @@ fn with_detail(change: Change) -> DebandSettings {
     change(&mut detail);
     let mut settings = DebandSettings::default();
     settings.samples = DebandSamples::Cross;
-    settings.luma_threshold = 2.0;
+    settings.threshold = 2.0;
     settings.detail = Some(detail);
     settings
 }
@@ -362,7 +362,7 @@ fn deband_with_detail_is_the_same_on_the_gpu() {
             let is_gradual = detail.is_some_and(|detail| detail.is_gradual);
             // The curve of the fade is not equal to the last bit.
             let steps = if is_gradual { 1.0 } else { 0.0 };
-            settings.luma_threshold = 2.3;
+            settings.threshold = 2.3;
             settings.chroma_threshold = 2.3;
             for (sample, layout, tolerance) in [
                 (SampleFormat::U8, PlaneLayout::Yuv420, steps),
@@ -621,7 +621,7 @@ fn banding_goes_and_edges_stay() {
 #[test]
 fn chroma_of_odd_sizes_belongs_to_the_right_luma() {
     let mut settings = GrainSettings::default();
-    settings.luma_strength = 0.0;
+    settings.strength = 0.0;
     settings.chroma_strength = 4.0;
     settings.luma_scaling = Some(30.0);
     for layout in [PlaneLayout::Yuv420, PlaneLayout::Yuv422] {
@@ -666,9 +666,9 @@ fn the_default_seed_is_nothing_special() {
 #[test]
 fn nothing_to_do_changes_nothing() {
     let mut no_grain = GrainSettings::default();
-    no_grain.luma_strength = 0.0;
+    no_grain.strength = 0.0;
     let mut no_deband = DebandSettings::default();
-    no_deband.luma_threshold = 0.0;
+    no_deband.threshold = 0.0;
     no_deband.chroma_threshold = 0.0;
     let clip = gradient(SampleFormat::U8, PlaneLayout::Yuv420);
     let same = clip.clone().add_grain(&no_grain).expect("valid");
@@ -703,7 +703,7 @@ fn tiny_pictures_work() {
 fn settings_out_of_range_are_refused() {
     let clip = gradient(SampleFormat::U8, PlaneLayout::Yuv420);
     let changes: [fn(&mut GrainSettings); 5] = [
-        |settings| settings.luma_strength = -1.0,
+        |settings| settings.strength = -1.0,
         |settings| settings.chroma_strength = f32::NAN,
         |settings| settings.horizontal_correlation = 0.95,
         |settings| settings.vertical_correlation = -0.1,
@@ -714,9 +714,11 @@ fn settings_out_of_range_are_refused() {
         change(&mut settings);
         assert!(clip.clone().add_grain(&settings).is_err(), "{number}");
     }
-    let changes: [fn(&mut DebandSettings); 3] = [
-        |settings| settings.range = 0,
-        |settings| settings.luma_threshold = 129.0,
+    let changes: [fn(&mut DebandSettings); 5] = [
+        |settings| settings.radius = 0,
+        |settings| settings.radius = 256,
+        |settings| settings.radius = usize::MAX,
+        |settings| settings.threshold = 129.0,
         |settings| settings.chroma_threshold = f32::INFINITY,
     ];
     for (number, change) in changes.iter().enumerate() {

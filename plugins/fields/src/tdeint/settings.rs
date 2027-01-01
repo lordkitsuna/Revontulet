@@ -30,7 +30,7 @@ pub struct TdeintSettings {
     /// A clip that another filter has deinterlaced, with as many frames as the result. Its
     /// samples are used where the picture moves. Without one, those are a cubic mean of
     /// the rows above and below.
-    pub guide: Option<Clip>,
+    pub fallback: Option<Clip>,
     /// Whether to look for motion. On by default. Without it every missing sample counts as
     /// moving, which only makes sense with a `comb_threshold`.
     pub detects_motion: bool,
@@ -39,11 +39,11 @@ pub struct TdeintSettings {
     /// 19 fields around each moment are looked at.
     pub length: usize,
     /// Whether the rows above and below have to agree. `Direction` by default.
-    pub agreement: Agreement,
+    pub agreement: TdeintAgreement,
     /// What makes a sample change more without motion. `Compensated` by default.
-    pub contrast: Contrast,
+    pub contrast: TdeintContrast,
     /// Which samples around one count for its contrast. `Eight` by default.
-    pub neighbours: Neighbours,
+    pub neighbours: TdeintNeighbours,
     /// By how much noise alone changes a sample, in addition to the contrast. 2 by default.
     pub noise: f32,
     /// A sample that changes by no more than this stands still. 4 by default.
@@ -71,7 +71,7 @@ pub struct TdeintSettings {
 /// still, and with which fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Agreement {
+pub enum TdeintAgreement {
     /// One of them is enough. This keeps the most details.
     Never,
     /// Only if the picture stands still with either the fields before or those after, but
@@ -85,7 +85,7 @@ pub enum Agreement {
 /// fields change the sample more without real motion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Contrast {
+pub enum TdeintContrast {
     /// The largest difference from the samples around it, for the distance that they really
     /// have. Rows of a field are twice as far apart as columns, for example.
     Compensated,
@@ -98,7 +98,7 @@ pub enum Contrast {
 /// The samples around one in its field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Neighbours {
+pub enum TdeintNeighbours {
     /// Above, below, left and right.
     Four,
     /// Also those diagonally beside it.
@@ -122,12 +122,12 @@ impl Default for TdeintSettings {
         Self {
             both_fields: true,
             order: FieldOrder::Unspecified,
-            guide: None,
+            fallback: None,
             detects_motion: true,
             length: 10,
-            agreement: Agreement::Direction,
-            contrast: Contrast::Compensated,
-            neighbours: Neighbours::Eight,
+            agreement: TdeintAgreement::Direction,
+            contrast: TdeintContrast::Compensated,
+            neighbours: TdeintNeighbours::Eight,
             noise: 2.0,
             min_threshold: 4.0,
             max_threshold: 75.0,
@@ -166,14 +166,14 @@ pub(crate) fn tdeint(clip: Clip, settings: &TdeintSettings) -> Result<Clip> {
     }
     let input = clip.info().clone();
     input.validate()?;
-    let guide = settings.guide.as_ref();
+    let guide = settings.fallback.as_ref();
     let timing = Timing::try_new(NAME, &input, settings.both_fields, settings.order, guide)?;
     let step = levels::step(input.sample) as f32;
     let level = |threshold: f32| (threshold * step) as i32;
     let still = settings.detects_motion.then(|| {
         let limits = Limits {
             contrast: settings.contrast,
-            uses_diagonals: settings.neighbours == Neighbours::Eight,
+            uses_diagonals: settings.neighbours == TdeintNeighbours::Eight,
             noise: level(settings.noise),
             least: level(settings.min_threshold),
             most: level(settings.max_threshold),

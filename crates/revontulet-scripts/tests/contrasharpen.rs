@@ -195,9 +195,9 @@ fn what_cannot_be_done_is_refused() {
         let made = grey(FILTERED).contrasharpen(grey(ORIGINAL), radius);
         refused(made, "contrasharpen: invalid radius");
     }
-    for level in [-0.1, 10.1, f32::NAN] {
-        let made = grey(FILTERED).contrasharpen_dehaloed(grey(ORIGINAL), level);
-        refused(made, "contrasharpen_dehaloed: invalid level");
+    for sharpness in [-0.1, 10.1, f32::NAN] {
+        let made = grey(FILTERED).contrasharpen_dehaloed(grey(ORIGINAL), sharpness);
+        refused(made, "contrasharpen_dehaloed: invalid sharpness");
     }
     let deep = || picture(ORIGINAL, SampleFormat::U16, PlaneLayout::Grey, 256.0);
     let woven = |data| grey(data).set_field_order(FieldOrder::TopFirst);

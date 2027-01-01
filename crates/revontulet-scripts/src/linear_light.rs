@@ -13,12 +13,12 @@ use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 use revontulet_doubling::DoublingExt;
 use revontulet_doubling::EnlargeSettings;
+use revontulet_doubling::EnlargeSides;
 use revontulet_doubling::Enlarger;
-use revontulet_doubling::Neurons;
+use revontulet_doubling::Nnedi3Neurons;
+use revontulet_doubling::Nnedi3Prescreen;
 use revontulet_doubling::Nnedi3Settings;
-use revontulet_doubling::Prescreen;
-use revontulet_doubling::Sides;
-use revontulet_doubling::Window;
+use revontulet_doubling::Nnedi3Window;
 use revontulet_filters::Conversion;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
@@ -65,20 +65,20 @@ impl GoodResizeSettings {
 pub struct LinearLightSettings {
     /// Bends the light so that dark and bright edges ring alike, which is good for enlarging and
     /// for sharp kernels. Light below black and above white is cut off then. `None` by default.
-    pub sigmoid: Option<Sigmoid>,
+    pub sigmoid: Option<LinearLightSigmoid>,
 }
 
 /// The shape of an S that light is bent to.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct Sigmoid {
+pub struct LinearLightSigmoid {
     /// How steep it is, from 1 to 20. 6.5 by default.
     pub slope: f32,
     /// The light in the middle of it, from 0 to 1. 0.75 by default.
     pub centre: f32,
 }
 
-impl Default for Sigmoid {
+impl Default for LinearLightSigmoid {
     fn default() -> Self {
         Self {
             slope: 6.5,
@@ -87,7 +87,7 @@ impl Default for Sigmoid {
     }
 }
 
-impl Sigmoid {
+impl LinearLightSigmoid {
     fn check(&self, filter: &'static str) -> Result<()> {
         let numbers = [
             ("slope", self.slope, [1.0, 20.0]),
@@ -227,7 +227,7 @@ pub(crate) fn good_resize(
     let brightness = if has_colours { clip.plane(0)? } else { clip };
     let detail = enlarged(brightness, [width, height], settings)?;
     let settings = LinearLightSettings {
-        sigmoid: Some(Sigmoid::default()),
+        sigmoid: Some(LinearLightSigmoid::default()),
     };
     let scaled = |light: Clip| light.resize(width, height, HERMITE);
     let detail = filtered("good_resize", detail, sample, colour, &settings, scaled)?;
@@ -259,12 +259,12 @@ fn enlarged(
     match doubler {
         Doubler::AlongEdges(method) => {
             let mut clip = clip;
-            for (sides, growth) in [(Sides::Width, wider), (Sides::Height, higher)] {
+            for (sides, growth) in [(EnlargeSides::Width, wider), (EnlargeSides::Height, higher)] {
                 if growth > 1 {
                     let mut enlarge = EnlargeSettings::default();
                     enlarge.times = times(growth);
                     enlarge.sides = sides;
-                    enlarge.method = method.clone();
+                    enlarge.doubler = method.clone();
                     clip = clip.enlarge(&enlarge)?;
                 }
             }
@@ -287,9 +287,9 @@ fn enlarged(
 /// As vs-jetpack has it by default, and `good_resize`.
 pub(crate) fn strong_network() -> Nnedi3Settings {
     let mut settings = Nnedi3Settings::default();
-    settings.window = Window::W8H6;
-    settings.neurons = Neurons::N256;
+    settings.window = Nnedi3Window::W8H6;
+    settings.neurons = Nnedi3Neurons::N256;
     settings.both_networks = true;
-    settings.prescreen = Prescreen::Level2;
+    settings.prescreen = Nnedi3Prescreen::Level2;
     settings
 }

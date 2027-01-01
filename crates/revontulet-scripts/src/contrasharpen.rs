@@ -100,12 +100,12 @@ pub(crate) fn contrasharpen(clip: Clip, original: Clip, radius: usize) -> Result
     clip.calculate([original, calm, soft], &formulas)
 }
 
-pub(crate) fn contrasharpen_dehaloed(clip: Clip, original: Clip, level: f32) -> Result<Clip> {
-    if !(0.0..=10.0).contains(&level) {
+pub(crate) fn contrasharpen_dehaloed(clip: Clip, original: Clip, sharpness: f32) -> Result<Clip> {
+    if !(0.0..=10.0).contains(&sharpness) {
         return Err(Error::invalid_argument(
             "contrasharpen_dehaloed",
-            "level",
-            format!("it is {level}, but must be from 0 to 10"),
+            "sharpness",
+            format!("it is {sharpness}, but must be from 0 to 10"),
         ));
     }
     sharpened_planes::check_format("contrasharpen_dehaloed", &clip, &original)?;
@@ -119,7 +119,7 @@ pub(crate) fn contrasharpen_dehaloed(clip: Clip, original: Clip, level: f32) -> 
 
     let [sample, before, soft_sample] = [0, 1, 2].map(Formula::clip);
     let calm_sample = held_to_those_around(soft_sample.clone(), 3);
-    let sharper = &sample + (soft_sample - calm_sample) * (level * DEHALO_SCALE);
+    let sharper = &sample + (soft_sample - calm_sample) * (sharpness * DEHALO_SCALE);
     let held = sharper.clamp(sample.min(&before), sample.max(&before));
     let formulas = sharpened_planes::formulas(&clip, held);
     clip.calculate([original, soft, calm], &formulas)

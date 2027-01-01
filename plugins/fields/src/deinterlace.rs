@@ -47,7 +47,7 @@ pub struct DeinterlaceSettings {
     /// A clip that another filter has deinterlaced, with as many frames as the
     /// result. Its samples are the guesses. `bwdif` still makes its own where the rows
     /// above and below differ more than the fields before and after.
-    pub guide: Option<Clip>,
+    pub fallback: Option<Clip>,
 }
 
 impl Default for DeinterlaceSettings {
@@ -56,7 +56,7 @@ impl Default for DeinterlaceSettings {
             both_fields: true,
             order: FieldOrder::Unspecified,
             checks_rows: true,
-            guide: None,
+            fallback: None,
         }
     }
 }
@@ -82,7 +82,7 @@ pub(crate) fn deinterlace(
     settings: &DeinterlaceSettings,
 ) -> Result<Clip> {
     let input = clip.info().clone();
-    let guide = settings.guide.as_ref();
+    let guide = settings.fallback.as_ref();
     let timing = Timing::try_new(name, &input, settings.both_fields, settings.order, guide)?;
     let mut inputs = vec![clip];
     inputs.extend(guide.cloned());
