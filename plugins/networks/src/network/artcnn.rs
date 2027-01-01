@@ -10,6 +10,7 @@ use super::layer::Bend;
 use super::layer::Kind;
 use super::layer::Network;
 use super::layer::Packing;
+use super::sizes::Fit;
 use crate::NetworkWeights;
 
 /// The original has 7, 27 or 51.
@@ -55,7 +56,7 @@ pub(crate) fn network(weights: &NetworkWeights, planes: usize) -> Result<Network
         return Err("it is not of a network of ArtCNN that doubles the brightness".to_owned());
     }
     let mut add = |layer: usize, source: usize, bend: Bend, added_after: Option<usize>| {
-        let mut step = Step::new(Kind::Around, source);
+        let mut step = Step::new(Kind::AROUND, source);
         step.bend = bend;
         step.added_after = added_after;
         let biases = format!("const_{}", 2 * layer + 1);
@@ -89,11 +90,14 @@ pub(crate) fn network(weights: &NetworkWeights, planes: usize) -> Result<Network
         packing: Packing::Whole,
         made_as,
         is_held: true,
-        step: 1,
-        // Each layer looks one sample farther, so nothing beyond this counts at all.
-        reach: count,
-        layers: builder.layers,
-        numbers: builder.numbers,
+        fit: Fit {
+            step: 1,
+            least: 1,
+            enlarges: 2,
+            // Each layer looks one sample farther, so nothing beyond this counts at all.
+            reach: Some(count),
+        },
+        program: builder.program(),
     })
 }
 

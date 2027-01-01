@@ -791,6 +791,7 @@ pub(crate) const LIMITS: &[(&str, &[(&str, Limits)])] = &[
             ),
         ],
     ),
+    ("run_network", &[("extra_plane", Between(0.0, 1.0))]),
     ("sangnom", &[("threshold", Between(0.0, 128.0))]),
     (
         "save",

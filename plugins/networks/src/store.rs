@@ -27,7 +27,7 @@ struct Store {
 
 pub(crate) fn clip(network: &Arc<Network>) -> Result<Clip> {
     let width = FOURS * FOUR;
-    let rows = network.numbers.len().div_ceil(width);
+    let rows = network.program.numbers.len().div_ceil(width);
     let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Grey, width, rows);
     let store = Store {
         output: ClipInfo::try_new(shape, 1)?,
@@ -49,7 +49,7 @@ impl Filter for Store {
 
     fn render(&self, _n: usize, _inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
         let mut frame = context.new_frame();
-        let numbers = self.network.numbers.chunks(FOURS * FOUR);
+        let numbers = self.network.program.numbers.chunks(FOURS * FOUR);
         for (row, numbers) in frame.rows_mut::<f32>(0)?.zip(numbers) {
             row[..numbers.len()].copy_from_slice(numbers);
         }

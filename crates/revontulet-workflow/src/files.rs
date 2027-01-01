@@ -12,6 +12,7 @@ use std::time::SystemTime;
 
 use revontulet::Clip;
 use revontulet::source;
+use revontulet_networks::NetworkModel;
 use revontulet_networks::NetworkWeights;
 
 use crate::child;
@@ -97,6 +98,9 @@ const MOST_WEIGHTS: u64 = 1 << 30;
 /// How many clips stay open.
 const MOST_OPEN: usize = 8;
 
+/// The last file of a kind, and what was in it.
+type Last<T> = Mutex<Option<(Version, T)>>;
+
 /// Opens files for workflows, and keeps the last ones open, as finding the frames of a long video
 /// takes a while.
 #[derive(Default)]
@@ -105,7 +109,9 @@ pub struct Files {
     allowed: Option<Vec<PathBuf>>,
     open: Mutex<VecDeque<(Version, Clip)>>,
     /// What networks have learned. The last one only, as it may be large.
-    weights: Mutex<Option<(Version, NetworkWeights)>>,
+    weights: Last<NetworkWeights>,
+    /// The last whole network.
+    model: Last<NetworkModel>,
 }
 
 /// A file, with when it was written and how long it is, to notice another one of the same name.
@@ -238,16 +244,27 @@ impl Files {
 
     /// Reads what a network has learned, or gives it from before.
     pub(crate) fn weights(&self, file: &Path) -> Result<NetworkWeights, String> {
+        self.network(file, &self.weights, |path| NetworkWeights::open(path))
+    }
+
+    /// Reads a whole network, or gives it from before.
+    pub(crate) fn model(&self, file: &Path) -> Result<NetworkModel, String> {
+        self.network(file, &self.model, |path| NetworkModel::open(path))
+    }
+
+    fn network<T: Clone>(
+        &self,
+        file: &Path,
+        last: &Last<T>,
+        open: impl FnOnce(&Path) -> revontulet::Result<T>,
+    ) -> Result<T, String> {
         let version = Version::of(self.existing(file)?, file)?;
         {
-            let last = self
-                .weights
-                .lock()
-                .expect("nothing panics while it is locked");
-            if let Some((known, weights)) = &*last
+            let last = last.lock().expect("nothing panics while it is locked");
+            if let Some((known, network)) = &*last
                 && *known == version
             {
-                return Ok(weights.clone());
+                return Ok(network.clone());
             }
         }
         // Before reading that much. The largest networks have a tenth of it.
@@ -257,13 +274,10 @@ impl Files {
                 file.display()
             ));
         }
-        let weights = NetworkWeights::open(&version.file).map_err(|error| error.to_string())?;
-        let mut last = self
-            .weights
-            .lock()
-            .expect("nothing panics while it is locked");
-        *last = Some((version, weights.clone()));
-        Ok(weights)
+        let network = open(&version.file).map_err(|error| error.to_string())?;
+        let mut last = last.lock().expect("nothing panics while it is locked");
+        *last = Some((version, network.clone()));
+        Ok(network)
     }
 
     fn allows(&self, path: &Path) -> bool {

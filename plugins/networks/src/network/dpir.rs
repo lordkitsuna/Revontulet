@@ -11,6 +11,7 @@ use super::layer::Bend;
 use super::layer::Kind;
 use super::layer::Network;
 use super::layer::Packing;
+use super::sizes::Fit;
 use crate::NetworkWeights;
 
 /// How often it halves the picture.
@@ -35,10 +36,10 @@ fn pairs(
         if !builder.has(&name(0)) {
             break;
         }
-        let mut step = Step::new(Kind::Around, picture);
+        let mut step = Step::new(Kind::AROUND, picture);
         step.bend = Bend::Limited;
         let between = builder.add(step, &name(0), None)?;
-        let mut step = Step::new(Kind::Around, between);
+        let mut step = Step::new(Kind::AROUND, between);
         step.added_after = Some(picture);
         picture = builder.add(step, &name(2), None)?;
     }
@@ -57,27 +58,27 @@ fn after_pairs(builder: &Builder<'_>, part: &str) -> String {
 pub(crate) fn network(weights: &NetworkWeights, planes: usize) -> Result<Network, Reason> {
     let packing = Packing::Whole;
     let mut builder = Builder::new(weights, packing.strength_plane(planes) + 1);
-    let mut picture = builder.add(Step::new(Kind::Around, 0), "m_head.weight", None)?;
+    let mut picture = builder.add(Step::new(Kind::AROUND, 0), "m_head.weight", None)?;
     let mut kept = Vec::new();
     for size in 1..=SIZES {
         kept.push(picture);
         let part = format!("m_down{size}");
         picture = pairs(&mut builder, &part, 0, picture)?;
         let halve = after_pairs(&builder, &part);
-        picture = builder.add(Step::new(Kind::Halve, picture), &halve, None)?;
+        picture = builder.add(Step::new(Kind::HALVE, picture), &halve, None)?;
     }
     let smallest = picture;
     picture = pairs(&mut builder, "m_body", 0, picture)?;
     let mut added = smallest;
     for size in (1..=SIZES).rev() {
         let part = format!("m_up{size}");
-        let mut step = Step::new(Kind::Double, picture);
+        let mut step = Step::new(Kind::DOUBLE, picture);
         step.added_before = Some(added);
         picture = builder.add(step, &format!("{part}.0.weight"), None)?;
         picture = pairs(&mut builder, &part, 1, picture)?;
         added = kept[size - 1];
     }
-    let mut step = Step::new(Kind::Around, picture);
+    let mut step = Step::new(Kind::AROUND, picture);
     step.added_before = Some(added);
     builder.add(step, "m_tail.weight", None)?;
     builder.check()?;
@@ -92,9 +93,12 @@ pub(crate) fn network(weights: &NetworkWeights, planes: usize) -> Result<Network
         packing,
         made_as: packing,
         is_held: false,
-        step: 1 << SIZES,
-        reach: REACH,
-        layers: builder.layers,
-        numbers: builder.numbers,
+        fit: Fit {
+            step: 1 << SIZES,
+            least: 1 << SIZES,
+            enlarges: 1,
+            reach: Some(REACH),
+        },
+        program: builder.program(),
     })
 }

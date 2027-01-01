@@ -1,31 +1,43 @@
-//! `Network`: a list of layers.
+//! `Network`: what it does to pictures, and how it takes them.
+
+use super::operation::Program;
+use super::sizes::Fit;
+use super::window::Window;
 
 /// Numbers are kept in fours, as the GPU reads them fastest that way.
 pub(crate) const FOUR: usize = 4;
 
-/// How the samples of a layer's result lie to those that it reads.
+/// How the samples of a layer's result lie to those that it reads. Beyond the edges are zeros.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
-    /// Each comes from the 3x3 around it. There are zeros beyond the edges.
-    Around,
-    /// Each comes from 2x2 of its own, so there are half as many each way.
-    Halve,
-    /// Each makes 2x2.
-    Double,
+    /// Each comes from those in the window.
+    Gather(Window),
+    /// Each sample of the source is spread over the window, whose stride is that in the result.
+    Spread(Window),
 }
 
 impl Kind {
-    /// How many samples of the picture before a sample is made from.
-    pub(crate) fn taps(self) -> usize {
+    /// Each comes from the 3x3 around it.
+    pub(crate) const AROUND: Self = Self::Gather(Window::square(3, 1, 1));
+    /// Each comes from 2x2 of its own, so there are half as many each way.
+    pub(crate) const HALVE: Self = Self::Gather(Window::square(2, 2, 0));
+    /// Each makes 2x2.
+    pub(crate) const DOUBLE: Self = Self::Spread(Window::square(2, 2, 0));
+
+    pub(crate) fn window(self) -> Window {
         match self {
-            Self::Around => 9,
-            Self::Halve | Self::Double => 4,
+            Self::Gather(window) | Self::Spread(window) => window,
         }
+    }
+
+    /// Whether each comes from 3x3 that lie together, for which there is a faster way.
+    pub(crate) fn is_around(self) -> bool {
+        matches!(self, Self::Gather(window) if window.sides == [3; 2] && window.stride == [1; 2])
     }
 }
 
 /// What happens to each result of a layer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Bend {
     /// Nothing.
     Straight,
@@ -33,6 +45,14 @@ pub(crate) enum Bend {
     Limited,
     /// Results far below 0 become nearly 0, without a corner: `x / (1 + exp(-x))` (SiLU).
     Smooth,
+    /// Results below 0 are multiplied by this (leaky ReLU).
+    Leaking(f32),
+    /// The same with a number for each plane. They begin here, counted in fours (PReLU).
+    Slopes(usize),
+    /// Results become shares between 0 and 1: `1 / (1 + exp(-x))` (the sigmoid).
+    Share,
+    /// Results are held between these two.
+    Within(f32, f32),
 }
 
 /// One step of a network. Pictures have many planes here, in groups of four, and are known by
@@ -76,21 +96,16 @@ pub(crate) struct Network {
     pub made_as: Packing,
     /// Whether the result is held between black and white.
     pub is_held: bool,
-    pub layers: Vec<Layer>,
-    pub numbers: Vec<f32>,
-    /// Sides of pictures have to be multiples of this.
-    pub step: usize,
-    /// How far the network looks: what is farther from a sample hardly changes it.
-    pub reach: usize,
+    pub fit: Fit,
+    pub program: Program,
 }
 
 impl Layer {
-    /// The size of its result.
-    pub(crate) fn size(&self, [width, height]: [usize; 2]) -> [usize; 2] {
+    /// The size of its result for a source of `size`. `None` if there would be none.
+    pub(crate) fn size(&self, size: [usize; 2]) -> Option<[usize; 2]> {
         match self.kind {
-            Kind::Around => [width, height],
-            Kind::Halve => [width / 2, height / 2],
-            Kind::Double => [width * 2, height * 2],
+            Kind::Gather(window) => window.places(size),
+            Kind::Spread(window) => window.covered(size),
         }
     }
 }
@@ -118,22 +133,15 @@ impl Packing {
 impl Network {
     /// How many samples it makes of one, each way.
     pub(crate) fn enlarges(&self) -> usize {
-        self.made_as.scale() / self.packing.scale()
+        self.fit.enlarges
     }
 
-    /// The size of each picture between the layers, for a part of the frame of `size`.
-    pub(crate) fn sizes(&self, size: [usize; 2]) -> Vec<[usize; 2]> {
-        let mut sizes = vec![size.map(|side| side / self.packing.scale())];
-        for layer in &self.layers {
-            sizes.push(layer.size(sizes[layer.source]));
-        }
-        sizes
-    }
-
-    /// The groups of planes that each of these pictures has.
-    pub(crate) fn fours(&self) -> Vec<usize> {
-        let first = self.packing.fours(self.planes);
-        let made = self.layers.iter().map(|layer| layer.fours_out);
-        [first].into_iter().chain(made).collect()
+    /// The size of each picture between the operations, for a part of the frame of `size`. `None`
+    /// if it does not take that.
+    pub(crate) fn sizes(&self, size: [usize; 2]) -> Option<Vec<[usize; 2]>> {
+        let scale = self.packing.scale();
+        let sizes = self.program.sizes(size.map(|side| side / scale)).ok()?;
+        let made = sizes[self.program.result].map(|side| side * self.made_as.scale());
+        (made == size.map(|side| side * self.enlarges())).then_some(sizes)
     }
 }

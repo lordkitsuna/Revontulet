@@ -47,3 +47,13 @@ impl Default for DpirSettings {
         }
     }
 }
+
+/// How [`run_network`](crate::NetworksExt::run_network) works.
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct RunNetworkSettings {
+    /// Fills one more plane, for networks that take one in addition to those of the clip. For those
+    /// of DPIR it is the strength, where 1 is 255 steps of 8-bit video. From 0 to 1, and none
+    /// by default.
+    pub extra_plane: Option<f32>,
+}

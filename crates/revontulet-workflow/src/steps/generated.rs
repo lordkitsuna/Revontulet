@@ -90,6 +90,7 @@ use revontulet_networks::DpirSettings;
 use revontulet_networks::DpirTask;
 use revontulet_networks::FfdnetSettings;
 use revontulet_networks::NetworksExt;
+use revontulet_networks::RunNetworkSettings;
 use revontulet_nl_means::NlMeansExt;
 use revontulet_nl_means::NlMeansSettings;
 use revontulet_nl_means::NlMeansWeighting;
@@ -605,6 +606,13 @@ pub(crate) const STEPS: &[StepInfo] = &[
         about: "Doubles the width and height with ArtCNN, which was trained on drawn animation. Only for grey clips: take the brightness with `plane 0`, and enlarge U and V with `resize`.\nThe weights are in files such as `ArtCNN_R8F64.onnx`. `C4F16` is the fastest and `R16F96` the best. `DS` in a name stands for one that also sharpens, and `DN` for one that softens; both remove noise.",
         describe: describe_artcnn,
         apply: Apply::Filter(artcnn),
+    },
+    StepInfo {
+        name: "run_network",
+        group: "neural networks",
+        about: "Runs a network from a file of ONNX, such as those of waifu2x, Real-ESRGAN and Real-CUGAN, which enlarge drawn animation. Most networks of convolutions fit. An error names the part of a network that is not supported.\nA network for 3 planes takes RGB clips, and one for 1 plane grey ones. Large frames are cut into parts that overlap by up to 64 samples. Where a network looks further than that, which hardly changes a sample, its results there differ a little from those for a whole frame.",
+        describe: describe_run_network,
+        apply: Apply::Filter(run_network),
     },
     StepInfo {
         name: "degrain",
@@ -2438,6 +2446,23 @@ fn describe_artcnn(list: &mut Description) {
 fn artcnn(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     let weights = given.weights("weights")?;
     clip.artcnn(&weights).map_err(|error| error.to_string())
+}
+
+fn describe_run_network(list: &mut Description) {
+    list.needs::<PathBuf>(
+        "model",
+        "The file of the network, in the format ONNX, which you have to get yourself.",
+    );
+    let settings = RunNetworkSettings::default();
+    list.has("extra_plane", "Fills one more plane, for networks that take one in addition to those of the clip. For those of DPIR it is the strength, where 1 is 255 steps of 8-bit video. From 0 to 1, and none by default.", &settings.extra_plane);
+}
+
+fn run_network(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let model = given.model("model")?;
+    let mut settings = RunNetworkSettings::default();
+    given.set("extra_plane", &mut settings.extra_plane)?;
+    clip.run_network(&model, &settings)
+        .map_err(|error| error.to_string())
 }
 
 fn describe_degrain(list: &mut Description) {

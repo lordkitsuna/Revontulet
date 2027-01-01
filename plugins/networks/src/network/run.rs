@@ -1,73 +1,28 @@
 //! Running a network on the CPU.
 
-use super::layer::Bend;
-use super::layer::FOUR;
-use super::layer::Kind;
-use super::layer::Layer;
 use super::layer::Network;
 use super::layer::Packing;
-
-/// Holds a sample between black and white. What is no number becomes black.
-pub(crate) fn held(sample: f32) -> f32 {
-    if sample > 0.0 { sample.min(1.0) } else { 0.0 }
-}
-
-/// Some planes of the same size, one after the other.
-#[derive(Clone, Debug)]
-struct Planes {
-    size: [usize; 2],
-    samples: Vec<f32>,
-}
-
-impl Planes {
-    fn new(size: [usize; 2], fours: usize) -> Self {
-        Self {
-            size,
-            samples: vec![0.0; size[0] * size[1] * fours * FOUR],
-        }
-    }
-
-    fn row(&self, plane: usize, y: usize) -> &[f32] {
-        let [width, height] = self.size;
-        &self.samples[(plane * height + y) * width..][..width]
-    }
-
-    fn row_mut(&mut self, plane: usize, y: usize) -> &mut [f32] {
-        let [width, height] = self.size;
-        &mut self.samples[(plane * height + y) * width..][..width]
-    }
-
-    fn add(&mut self, other: &Self) {
-        for (sample, other) in self.samples.iter_mut().zip(&other.samples) {
-            *sample += other;
-        }
-    }
-}
+use super::parts::Part;
+use super::planes;
+use super::planes::Planes;
 
 impl Network {
-    /// What the network makes of a part of a frame. `picture` has its planes one after the other,
-    /// and so has the result.
-    pub(crate) fn run(&self, picture: &[f32], size: [usize; 2], strength: f32) -> Vec<f32> {
-        // The last layer that needs each picture.
-        let mut last_uses = vec![0; self.layers.len() + 1];
-        for (number, layer) in self.layers.iter().enumerate() {
-            let used = [Some(layer.source), layer.added_before, layer.added_after];
-            for picture in used.into_iter().flatten() {
-                last_uses[picture] = number;
-            }
-        }
-        let mut pictures = vec![Some(self.packed(picture, size, strength))];
-        for (number, layer) in self.layers.iter().enumerate() {
-            let made = self.layer(layer, &pictures);
-            pictures.push(Some(made));
-            for (picture, last_use) in pictures.iter_mut().zip(&last_uses[..=number]) {
-                if *last_use == number {
-                    *picture = None;
-                }
-            }
-        }
-        let made = pictures.pop().flatten();
-        self.unpacked(&made.expect("no layer uses the last picture"), size)
+    /// What the network makes of each tile of a frame. The planes of a tile are one after the
+    /// other, and so are those of its result. `sizes` are those of the tiles.
+    pub(crate) fn run(
+        &self,
+        tiles: &[Vec<f32>],
+        sizes: &[[usize; 2]],
+        parts: &[Part],
+        strength: f32,
+    ) -> Vec<Vec<f32>> {
+        let packed = tiles.iter().zip(sizes);
+        let packed = packed.map(|(tile, size)| self.packed(tile, *size, strength));
+        let made = self.program.run(packed.collect(), parts);
+        let unpacked = made.iter().zip(sizes);
+        unpacked
+            .map(|(made, size)| self.unpacked(made, *size))
+            .collect()
     }
 
     fn packed(&self, picture: &[f32], [width, height]: [usize; 2], strength: f32) -> Planes {
@@ -108,105 +63,10 @@ impl Network {
         }
         if self.is_held {
             for sample in &mut picture {
-                *sample = held(*sample);
+                *sample = planes::held(*sample);
             }
         }
         picture
-    }
-
-    fn layer(&self, layer: &Layer, pictures: &[Option<Planes>]) -> Planes {
-        let picture = |number: usize| -> &Planes {
-            let picture = pictures[number].as_ref();
-            picture.expect("it is kept until its last use")
-        };
-        let source = picture(layer.source);
-        let sum = layer.added_before.map(|other| {
-            let mut sum = source.clone();
-            sum.add(picture(other));
-            sum
-        });
-        let source = sum.as_ref().unwrap_or(source);
-        let mut made = Planes::new(layer.size(source.size), layer.fours_out);
-        for to in 0..layer.fours_out * FOUR {
-            let bias = layer
-                .biases
-                .map_or(0.0, |start| self.numbers[start * FOUR + to]);
-            for y in 0..made.size[1] {
-                let row = made.row_mut(to, y);
-                row.fill(bias);
-                for from in 0..layer.fours_in * FOUR {
-                    self.add_plane(layer, source, [from, to], y, row);
-                }
-            }
-        }
-        if let Some(other) = layer.added_after {
-            made.add(picture(other));
-        }
-        for sample in &mut made.samples {
-            *sample = match layer.bend {
-                Bend::Straight => break,
-                Bend::Limited => sample.max(0.0),
-                Bend::Smooth => *sample / (1.0 + (-*sample).exp()),
-            };
-        }
-        made
-    }
-
-    /// Adds what plane `from` gives to a row of plane `to`.
-    fn add_plane(
-        &self,
-        layer: &Layer,
-        source: &Planes,
-        [from, to]: [usize; 2],
-        y: usize,
-        row: &mut [f32],
-    ) {
-        let weight = |tap: usize| {
-            let before = (to / FOUR * layer.kind.taps() + tap) * layer.fours_in * FOUR + from;
-            self.numbers[(layer.weights + before) * FOUR + to % FOUR]
-        };
-        match layer.kind {
-            Kind::Around => {
-                for down in 0..3 {
-                    // Beyond the edges are zeros.
-                    let Some(y) = (y + down).checked_sub(1).filter(|&y| y < source.size[1]) else {
-                        continue;
-                    };
-                    let samples = source.row(from, y);
-                    let [left, middle, right] = [0, 1, 2].map(|tap| weight(3 * down + tap));
-                    add_scaled(&mut row[1..], samples, left);
-                    add_scaled(row, samples, middle);
-                    add_scaled(row, &samples[1..], right);
-                }
-            }
-            Kind::Halve => {
-                for tap in 0..4 {
-                    let samples = source.row(from, 2 * y + tap / 2)[tap % 2..].iter();
-                    let weight = weight(tap);
-                    for (sum, sample) in row.iter_mut().zip(samples.step_by(2)) {
-                        *sum += weight * sample;
-                    }
-                }
-            }
-            Kind::Double => {
-                let weights = [0, 1].map(|right| weight(y % 2 * 2 + right));
-                for (two, sample) in row
-                    .as_chunks_mut::<2>()
-                    .0
-                    .iter_mut()
-                    .zip(source.row(from, y / 2))
-                {
-                    two[0] += weights[0] * sample;
-                    two[1] += weights[1] * sample;
-                }
-            }
-        }
-    }
-}
-
-fn add_scaled(row: &mut [f32], samples: &[f32], weight: f32) {
-    for (sum, sample) in row.iter_mut().zip(samples) {
-        *sum += weight * sample;
     }
 }
 

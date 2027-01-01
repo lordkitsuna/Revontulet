@@ -4,11 +4,14 @@
 //! other, so sample `x`, `y` of group `g` is at `x`, `y * groups + g`.
 
 mod around;
+mod direct;
 mod ends;
 mod layers;
-mod stretch;
+mod mean;
+mod operations;
 
 pub(crate) use ends::Ends;
-pub(crate) use layers::LayerShaders;
+#[cfg(test)]
 pub(crate) use layers::PictureNeeds;
-pub(crate) use layers::Pictures;
+pub(crate) use operations::OperationShaders;
+pub(crate) use operations::needs;

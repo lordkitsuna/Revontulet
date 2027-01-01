@@ -59,6 +59,7 @@ const LINES: &[&str] = &[
     "overlay over=other",
     "plane plane=1",
     "remove_grain modes=1",
+    "run_network model=steps_filled.onnx extra_plane=0.5",
     "repair original=other modes=1",
     "repair_deinterlaced order=top_first",
     "qtgmc order=top_first",
@@ -77,13 +78,14 @@ const LINES: &[&str] = &[
 ];
 
 /// What is tried on RGB in floats.
-const IN_FLOATS: [&str; 7] = [
+const IN_FLOATS: [&str; 8] = [
     "descale",
     "dpir",
     "ffdnet",
     "hdr_to_sdr",
     "retinex",
     "retinex_rgb",
+    "run_network",
     "tone_map",
 ];
 

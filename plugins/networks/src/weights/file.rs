@@ -85,7 +85,7 @@ impl NetworkWeights {
     }
 }
 
-fn read(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read(path: &Path) -> Result<Vec<u8>> {
     let failed = |source| Error::io("reading the weights of a network", source);
     let file = File::open(path).map_err(failed)?;
     let mut bytes = Vec::new();

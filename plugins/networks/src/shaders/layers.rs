@@ -6,10 +6,9 @@ use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
 
 use super::around::Around;
-use super::stretch;
+use super::direct;
 use crate::network::Bend;
 use crate::network::FOUR;
-use crate::network::Kind;
 use crate::network::Layer;
 use crate::store;
 
@@ -17,8 +16,8 @@ use crate::store;
 /// once: where their weights are is a number.
 pub(crate) enum LayerShaders {
     Around(Around),
-    /// For [`Kind::Halve`] and [`Kind::Double`].
-    Stretch(GpuShader),
+    /// For all others.
+    Direct(GpuShader),
 }
 
 /// `weight(number, place)` is one that many fours after `number`.
@@ -54,12 +53,27 @@ pub(super) fn after(layer: &Layer) -> String {
     if layer.added_after.is_some() {
         text += "    made += added_after(at);\n";
     }
-    text += match layer.bend {
-        Bend::Straight => "",
-        Bend::Limited => "    made = max(made, vec4(0.0));\n",
-        Bend::Smooth => "    made = made / (1.0 + exp(-made));\n",
-    };
+    text += &bent(layer.bend);
     text + "    return made;\n}\n"
+}
+
+/// Bends the numbers in `made`, which are of `group`. [`Bend::Slopes`] needs [`weight`], and
+/// `slopes()` for where they begin.
+pub(super) fn bent(bend: Bend) -> String {
+    let leaking = |slope: &str| {
+        format!("    made = max(made, vec4(0.0)) + {slope} * min(made, vec4(0.0));\n")
+    };
+    match bend {
+        Bend::Straight => String::new(),
+        Bend::Limited => "    made = max(made, vec4(0.0));\n".to_owned(),
+        Bend::Smooth => "    made = made / (1.0 + exp(-made));\n".to_owned(),
+        Bend::Leaking(slope) => leaking(&format!("({slope:?})")),
+        Bend::Slopes(_) => leaking("weight(slopes(), group)"),
+        Bend::Share => "    made = 1.0 / (1.0 + exp(-made));\n".to_owned(),
+        Bend::Within(least, most) => {
+            format!("    made = min(max(made, vec4({least:?})), vec4({most:?}));\n")
+        }
+    }
 }
 
 /// Declares what [`before`] needs.
@@ -80,6 +94,9 @@ pub(super) fn with_after(shader: GpuShader, layer: &Layer) -> GpuShader {
     if layer.biases.is_some() {
         shader = shader.number("biases");
     }
+    if matches!(layer.bend, Bend::Slopes(_)) {
+        shader = shader.number("slopes");
+    }
     shader
 }
 
@@ -89,8 +106,9 @@ pub(crate) struct Pictures<'pictures> {
     /// All so far, by their numbers.
     pub made: &'pictures [GpuPicture],
     pub target: &'pictures GpuPicture,
-    /// Samples in a row and rows of the source.
+    /// Samples in a row and rows of the source, and of the result.
     pub size: [usize; 2],
+    pub made_size: [usize; 2],
 }
 
 impl Pictures<'_> {
@@ -112,38 +130,41 @@ impl Pictures<'_> {
         if let Some(biases) = layer.biases {
             pass = pass.number(biases as f32);
         }
+        if let Bend::Slopes(start) = layer.bend {
+            pass = pass.number(start as f32);
+        }
         pass
     }
 }
 
 impl LayerShaders {
     pub(crate) fn new(layer: &Layer) -> Self {
-        match layer.kind {
-            Kind::Around => Self::Around(Around::new(layer)),
-            Kind::Halve | Kind::Double => Self::Stretch(stretch::shader(layer)),
+        if layer.kind.is_around() {
+            Self::Around(Around::new(layer))
+        } else {
+            Self::Direct(direct::shader(layer))
         }
     }
 
     pub(crate) fn run(&self, work: &mut GpuWork, layer: &Layer, pictures: &Pictures<'_>) {
         match self {
             Self::Around(around) => around.run(work, layer, pictures),
-            Self::Stretch(shader) => {
+            Self::Direct(shader) => {
                 let pass = GpuPass::new(shader, pictures.target);
                 let pass = pictures.after(pictures.before(pass, layer), layer);
                 // Four columns of a matrix, and what it is multiplied by.
-                let reads = 5 * layer.kind.taps() * layer.fours_in;
+                let reads = 5 * direct::taps(layer.kind) * layer.fours_in;
                 work.run(pass.number(layer.weights as f32).reads_per_sample(reads));
             }
         }
     }
 
-    /// What the pictures of a layer need for a source of `size`.
+    /// What the pictures within a layer need that makes one of `size`.
     pub(crate) fn needs(layer: &Layer, size: [usize; 2]) -> PictureNeeds {
-        let read = PictureNeeds::new(size, layer.fours_in);
-        let needs = read.max(PictureNeeds::new(layer.size(size), layer.fours_out));
-        match layer.kind {
-            Kind::Around => needs.max(Around::needs(layer, size)),
-            Kind::Halve | Kind::Double => needs,
+        if layer.kind.is_around() {
+            Around::needs(layer, size)
+        } else {
+            PictureNeeds::default()
         }
     }
 }
@@ -157,7 +178,7 @@ pub(crate) struct PictureNeeds {
 
 impl PictureNeeds {
     /// Of a picture with `fours` groups of planes.
-    pub(super) fn new([width, height]: [usize; 2], fours: usize) -> Self {
+    pub(crate) fn new([width, height]: [usize; 2], fours: usize) -> Self {
         let rows = height.saturating_mul(fours);
         let samples = rows.saturating_mul(width);
         Self {

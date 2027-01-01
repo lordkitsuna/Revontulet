@@ -132,13 +132,14 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
     let group = at.y % {fours};
     let which = at.y / {fours} % {READ};
     let row = at.y / {fours} / {READ} * {fours} + group;
-    let x = {MADE} * at.x - 1;
+    let x = {MADE} * at.x - {left};
     var sum = vec4(0.0);
     {sum}
     return sum;
 }}
 ",
         before = layers::before(layer),
+        left = layer.kind.window().before[0],
         fours = layer.fours_in,
         sum = sum(&TO_SUMS, "sample(x + STEP, row)"),
     );
@@ -160,13 +161,14 @@ fn sample(x: i32, y: i32, place: i32) -> vec4<f32> {{
 fn pixel(at: vec2<i32>) -> vec4<f32> {{
     let place = at.y % {rows};
     let which = at.y / {rows} % {READ};
-    let y = {MADE} * (at.y / {rows} / {READ}) - 1;
+    let y = {MADE} * (at.y / {rows} / {READ}) - {top};
     var sum = vec4(0.0);
     {sum}
     return sum;
 }}
 ",
         rows = READ * layer.fours_in,
+        top = layer.kind.window().before[1],
         sum = sum(&TO_SUMS, "sample(at.x, y + STEP, place)"),
     );
     GpuShader::new(text).vector_source("source")
@@ -264,7 +266,8 @@ impl Around {
     pub(super) fn run(&self, work: &mut GpuWork, layer: &Layer, pictures: &Pictures<'_>) {
         let (fours_in, fours_out) = (layer.fours_in, layer.fours_out);
         let height = pictures.size[1];
-        let [columns, rows] = pictures.size.map(|side| side.div_ceil(MADE));
+        let made = pictures.made_size;
+        let [columns, rows] = made.map(|side| side.div_ceil(MADE));
 
         let weights = work.vector_scratch(fours_in * 4, SUMS * fours_out);
         let pass = GpuPass::new(&self.weights, &weights).read(pictures.weights);
@@ -281,16 +284,16 @@ impl Around {
         // Four columns of a matrix, and what it is multiplied by.
         work.run(pass.read(&sums).reads_per_sample(5 * fours_in));
 
-        let back = work.vector_scratch(columns, height * READ * fours_out);
+        let back = work.vector_scratch(columns, made[1] * READ * fours_out);
         work.run(GpuPass::new(&self.back_down, &back).read(&products));
 
         let pass = GpuPass::new(&self.back_across, pictures.target).read(&back);
         work.run(pictures.after(pass, layer));
     }
 
-    /// The largest picture between the steps has the sums.
-    pub(super) fn needs(layer: &Layer, size: [usize; 2]) -> PictureNeeds {
-        let blocks = size.map(|side| side.div_ceil(MADE));
+    /// The largest picture between the steps has the sums. `made` is the size of the result.
+    pub(super) fn needs(layer: &Layer, made: [usize; 2]) -> PictureNeeds {
+        let blocks = made.map(|side| side.div_ceil(MADE));
         PictureNeeds::new(blocks, SUMS * layer.fours_in.max(layer.fours_out))
     }
 }

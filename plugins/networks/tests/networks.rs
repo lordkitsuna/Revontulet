@@ -14,8 +14,10 @@ use revontulet_api::TransferFunction;
 use revontulet_networks::DpirSettings;
 use revontulet_networks::DpirTask;
 use revontulet_networks::FfdnetSettings;
+use revontulet_networks::NetworkModel;
 use revontulet_networks::NetworkWeights;
 use revontulet_networks::NetworksExt;
+use revontulet_networks::RunNetworkSettings;
 
 const WIDTH: usize = 35;
 const HEIGHT: usize = 21;
@@ -126,6 +128,87 @@ fn message(made: Result<Clip>) -> String {
     match made {
         Ok(_) => panic!("it was accepted"),
         Err(error) => error.to_string(),
+    }
+}
+
+fn model(name: &str) -> NetworkModel {
+    NetworkModel::open(format!("tests/data/{name}.onnx")).expect("the network can be used")
+}
+
+fn filled(number: f32) -> RunNetworkSettings {
+    let mut settings = RunNetworkSettings::default();
+    settings.extra_plane = Some(number);
+    settings
+}
+
+/// Together they have every step that can be used.
+#[test]
+fn networks_of_files_equal_the_reference() -> Result<()> {
+    for (name, layout, enlarges) in [
+        ("steps_unet", PlaneLayout::Rgb, 2),
+        ("steps_compact", PlaneLayout::Grey, 2),
+        ("steps_flow", PlaneLayout::Rgb, 1),
+    ] {
+        let model = model(name);
+        assert_eq!(model.enlarges(), enlarges, "{name}");
+        assert_eq!(model.planes(), layout.plane_count(), "{name}");
+        assert_eq!(model.made_planes(), layout.plane_count(), "{name}");
+        let made = floats(layout).run_network(&model, &RunNetworkSettings::default())?;
+        assert_eq!(made.info().width, enlarges * WIDTH, "{name}");
+        check(&made, name);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_number_can_fill_one_more_plane() -> Result<()> {
+    let model = model("steps_filled");
+    assert_eq!((model.planes(), model.made_planes()), (4, 3));
+    let made = floats(PlaneLayout::Rgb).run_network(&model, &filled(0.25))?;
+    check(&made, "steps_filled");
+    let without = floats(PlaneLayout::Rgb).run_network(&model, &RunNetworkSettings::default());
+    let error = message(without);
+    assert!(error.contains("Set what fills the other one"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn networks_of_files_must_fit_the_clip() {
+    let plain = RunNetworkSettings::default();
+    for (name, layout, settings, part) in [
+        (
+            "steps_unet",
+            PlaneLayout::Grey,
+            &plain,
+            "its result has 3 planes",
+        ),
+        (
+            "steps_compact",
+            PlaneLayout::Rgb,
+            &plain,
+            "its result has 1 planes",
+        ),
+        (
+            "steps_unet",
+            PlaneLayout::Rgb,
+            &filled(0.5),
+            "it takes 3 planes, and not the 3 of the clip and a filled one",
+        ),
+        (
+            "steps_unet",
+            PlaneLayout::Rgb,
+            &filled(f32::NAN),
+            "invalid extra_plane",
+        ),
+        (
+            "steps_filled",
+            PlaneLayout::Rgb,
+            &filled(1.5),
+            "it is 1.5, but must be from 0 to 1",
+        ),
+    ] {
+        let error = message(floats(layout).run_network(&model(name), settings));
+        assert!(error.contains(part), "{error}");
     }
 }
 

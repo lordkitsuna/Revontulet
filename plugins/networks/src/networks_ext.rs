@@ -1,12 +1,15 @@
 //! The trait that adds the filters to clips.
 
 use revontulet_api::Clip;
+use revontulet_api::Error;
 use revontulet_api::Result;
 
 use crate::DpirSettings;
 use crate::DpirTask;
 use crate::FfdnetSettings;
+use crate::NetworkModel;
 use crate::NetworkWeights;
+use crate::RunNetworkSettings;
 use crate::filter;
 use crate::filter::Task;
 use crate::network::artcnn;
@@ -56,30 +59,58 @@ pub trait NetworksExt: Sealed + Sized {
     /// If the weights are not those of such a network, if the clip is not grey in floats, or if its
     /// frames are too large. When rendering, if a frame is interlaced or in linear light.
     fn artcnn(self, weights: &NetworkWeights) -> Result<Clip>;
+
+    /// Runs a network from a file of ONNX, such as those of waifu2x, Real-ESRGAN and Real-CUGAN,
+    /// which enlarge drawn animation. Most networks of convolutions fit. An error names the part of
+    /// a network that is not supported.
+    ///
+    /// A network for 3 planes takes RGB clips, and one for 1 plane grey ones. Large frames are cut
+    /// into parts that overlap by up to 64 samples. Where a network looks further than that, which
+    /// hardly changes a sample, its results there differ a little from those for a whole frame.
+    ///
+    /// # Errors
+    /// If the network is for another number of planes, if the clip is not RGB or grey in floats, if its
+    /// frames are too large, or if `extra_plane` is out of range. When rendering, if a frame is
+    /// interlaced or in linear light.
+    fn run_network(self, model: &NetworkModel, settings: &RunNetworkSettings) -> Result<Clip>;
+}
+
+const MOST_STRENGTH: f32 = 100.0;
+
+/// `steps` is the strength that is 1 for the network.
+fn strength(name: &'static str, strength: f32, steps: f32) -> Result<f32> {
+    if (0.0..=MOST_STRENGTH).contains(&strength) {
+        return Ok(strength / steps);
+    }
+    let reason = format!("it is {strength}, but must be from 0 to {MOST_STRENGTH}");
+    Err(Error::invalid_argument(name, "strength", reason))
 }
 
 impl NetworksExt for Clip {
     fn ffdnet(self, weights: &NetworkWeights, settings: &FfdnetSettings) -> Result<Clip> {
+        let name = "ffdnet";
         let task = Task {
-            name: "ffdnet",
-            weights,
-            network: ffdnet::network,
-            strength: settings.strength,
-            steps: NOISE_STEPS,
+            name,
+            argument: "weights",
+            file: weights.path(),
+            network: Box::new(|planes| ffdnet::network(weights, planes)),
+            strength: strength(name, settings.strength, NOISE_STEPS)?,
         };
         filter::filtered(self, &task)
     }
 
     fn dpir(self, weights: &NetworkWeights, settings: &DpirSettings) -> Result<Clip> {
+        let name = "dpir";
+        let steps = match settings.removes {
+            DpirTask::Noise => NOISE_STEPS,
+            DpirTask::Blocks => BLOCK_STEPS,
+        };
         let task = Task {
-            name: "dpir",
-            weights,
-            network: dpir::network,
-            strength: settings.strength,
-            steps: match settings.removes {
-                DpirTask::Noise => NOISE_STEPS,
-                DpirTask::Blocks => BLOCK_STEPS,
-            },
+            name,
+            argument: "weights",
+            file: weights.path(),
+            network: Box::new(|planes| dpir::network(weights, planes)),
+            strength: strength(name, settings.strength, steps)?,
         };
         filter::filtered(self, &task)
     }
@@ -87,11 +118,30 @@ impl NetworksExt for Clip {
     fn artcnn(self, weights: &NetworkWeights) -> Result<Clip> {
         let task = Task {
             name: "artcnn",
-            weights,
-            network: artcnn::network,
+            argument: "weights",
+            file: weights.path(),
+            network: Box::new(|planes| artcnn::network(weights, planes)),
             // It has none.
             strength: 0.0,
-            steps: 1.0,
+        };
+        filter::filtered(self, &task)
+    }
+
+    fn run_network(self, model: &NetworkModel, settings: &RunNetworkSettings) -> Result<Clip> {
+        let name = "run_network";
+        let filled = settings.extra_plane;
+        if let Some(number) = filled
+            && !(0.0..=1.0).contains(&number)
+        {
+            let reason = format!("it is {number}, but must be from 0 to 1");
+            return Err(Error::invalid_argument(name, "extra_plane", reason));
+        }
+        let task = Task {
+            name,
+            argument: "model",
+            file: model.path(),
+            network: Box::new(move |planes| model.network(planes, filled.is_some())),
+            strength: filled.unwrap_or_default(),
         };
         filter::filtered(self, &task)
     }

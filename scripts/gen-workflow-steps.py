@@ -152,7 +152,11 @@ REWORDED = {
 }
 
 # What a setting is that no filter has under this name.
-WEIGHTS = "The file with what the network has learned, which you have to get yourself."
+# The types of files with networks: how a step opens one, and what it is.
+NETWORK_FILES = {
+    "NetworkWeights": ("weights", "The file with what the network has learned, which you have to get yourself."),
+    "NetworkModel": ("model", "The file of the network, in the format ONNX, which you have to get yourself."),
+}
 SEARCH_IN = "A clip in which to look for motion instead of this one, such as one with less noise."
 
 SIMPLE = {
@@ -353,10 +357,11 @@ def main():
                     follows = bare
                     call.append(f"&{setting}")
                     continue
-                if bare == "NetworkWeights":
+                if bare in NETWORK_FILES:
                     used_files.add("PathBuf")
-                    describe.append(f"list.needs::<PathBuf>({literal(setting)}, {literal(WEIGHTS)});")
-                    apply.append(f"let {setting} = given.weights({literal(setting)})?;")
+                    method, explained = NETWORK_FILES[bare]
+                    describe.append(f"list.needs::<PathBuf>({literal(setting)}, {literal(explained)});")
+                    apply.append(f"let {setting} = given.{method}({literal(setting)})?;")
                     call.append(f"&{setting}")
                     continue
                 if setting == "settings" and bare in structs and bare in crates:

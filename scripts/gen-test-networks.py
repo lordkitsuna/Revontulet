@@ -17,6 +17,9 @@ from pathlib import Path
 
 import numpy as np
 
+import test_network_steps
+from test_network_steps import field
+
 DATA = Path(__file__).resolve().parent.parent / "plugins/networks/tests/data"
 WIDTH, HEIGHT = 35, 21
 
@@ -98,21 +101,6 @@ def save(path, tables, is_old):
         for number, store in enumerate(stores):
             add(f"data/{number}", store)
         add("version", "3\n")
-
-
-def field(number, content):
-    """A field of a message of Protocol Buffers: a number, or some bytes."""
-
-    def packed(number):
-        made = b""
-        while number > 0x7F:
-            made += bytes([number & 0x7F | 0x80])
-            number >>= 7
-        return made + bytes([number])
-
-    if isinstance(content, int):
-        return packed(number << 3) + packed(content)
-    return packed(number << 3 | 2) + packed(len(content)) + content
 
 
 def save_onnx(path, tables, steps):
@@ -315,6 +303,19 @@ def main():
             for last in (f"kernel_oih_{layers - 1}", f"const_{2 * layers - 1}"):
                 tables[last] = np.concatenate([tables[last]] * 2)
             save_onnx(DATA / "artcnn_wide.onnx", tables, steps)
+    for name, (make, step, extra) in test_network_steps.NETWORKS.items():
+        network = make()
+        network.save(DATA / f"steps_{name}.onnx")
+        if extra is None:
+            whole = padded(picture(network.planes), step)
+        else:
+            whole = padded(picture(network.planes - 1), step)
+            whole = np.concatenate([whole, np.full_like(whole[:1], extra)])
+        made = network.run(whole)
+        times = round(made.shape[1] / HEIGHT)
+        made = np.clip(made[:, : times * HEIGHT, : times * WIDTH], 0, 1)
+        print(name, times, f"{np.mean((made > 0) & (made < 1)):.0%} between black and white")
+        (DATA / f"steps_{name}.f32").write_bytes(made.astype("<f4").tobytes())
     # Two that do not fit: one with a table too many, and one that makes too many planes.
     more = [*ffdnet_shapes([5, 7, 4]), ("other", (2,))]
     save(DATA / "ffdnet_more.pth", random_tables(more, 4), True)

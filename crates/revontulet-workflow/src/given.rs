@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+use revontulet_networks::NetworkModel;
 use revontulet_networks::NetworkWeights;
 
 use crate::files::Files;
@@ -69,11 +70,24 @@ impl<'line> Given<'line> {
 
     /// What a network has learned, from a file that has to be there.
     pub(crate) fn weights(&mut self, name: &str) -> Result<NetworkWeights, String> {
+        self.network(name, Files::weights)
+    }
+
+    /// A whole network, from a file that has to be there.
+    pub(crate) fn model(&mut self, name: &str) -> Result<NetworkModel, String> {
+        self.network(name, Files::model)
+    }
+
+    fn network<T>(
+        &mut self,
+        name: &str,
+        open: fn(&Files, &Path) -> Result<T, String>,
+    ) -> Result<T, String> {
         let file = self.folder.join(self.need::<PathBuf>(name)?);
-        let weights = self.files.weights(&file)?;
+        let network = open(self.files, &file)?;
         self.read.push(file);
         self.network_count += 1;
-        Ok(weights)
+        Ok(network)
     }
 
     /// How many networks were read.

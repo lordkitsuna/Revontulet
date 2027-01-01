@@ -1,5 +1,5 @@
 //! Filters that remove noise and the edges of blocks, or double the size, with trained neural
-//! networks.
+//! networks. Others run from files of ONNX.
 //!
 //! The trained numbers are not part of this plugin: download them once, and name the file.
 //!
@@ -20,6 +20,7 @@
 
 mod filter;
 mod network;
+mod network_model;
 mod networks_ext;
 mod sealed;
 mod settings;
@@ -28,8 +29,10 @@ mod store;
 mod tiles;
 mod weights;
 
+pub use network_model::NetworkModel;
 pub use networks_ext::NetworksExt;
 pub use settings::DpirSettings;
 pub use settings::DpirTask;
 pub use settings::FfdnetSettings;
+pub use settings::RunNetworkSettings;
 pub use weights::NetworkWeights;

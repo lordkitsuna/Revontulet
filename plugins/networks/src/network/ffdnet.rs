@@ -7,6 +7,7 @@ use super::layer::Bend;
 use super::layer::Kind;
 use super::layer::Network;
 use super::layer::Packing;
+use super::sizes::Fit;
 use crate::NetworkWeights;
 
 /// The original has 12 or 15.
@@ -21,7 +22,7 @@ pub(crate) fn network(weights: &NetworkWeights, planes: usize) -> Result<Network
     let named = (0..MOST_LAYERS).take_while(|&layer| builder.has(&name(layer, "weight")));
     let count = named.count();
     for layer in 0..count.max(1) {
-        let mut step = Step::new(Kind::Around, layer);
+        let mut step = Step::new(Kind::AROUND, layer);
         if layer + 1 < count {
             step.bend = Bend::Limited;
         }
@@ -39,10 +40,13 @@ pub(crate) fn network(weights: &NetworkWeights, planes: usize) -> Result<Network
         packing,
         made_as: packing,
         is_held: false,
-        step: packing.scale(),
-        // Each layer looks one sample farther, so nothing beyond this counts at all.
-        reach: count * packing.scale(),
-        layers: builder.layers,
-        numbers: builder.numbers,
+        fit: Fit {
+            step: packing.scale(),
+            least: packing.scale(),
+            enlarges: 1,
+            // Each layer looks one sample farther, so nothing beyond this counts at all.
+            reach: Some(count * packing.scale()),
+        },
+        program: builder.program(),
     })
 }

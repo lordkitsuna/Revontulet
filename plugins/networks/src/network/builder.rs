@@ -4,6 +4,9 @@ use super::layer::Bend;
 use super::layer::FOUR;
 use super::layer::Kind;
 use super::layer::Layer;
+use super::operation::Form;
+use super::operation::Operation;
+use super::operation::Program;
 use crate::NetworkWeights;
 use crate::weights::Tensor;
 
@@ -19,8 +22,8 @@ pub(crate) type Reason = String;
 pub(super) struct Builder<'weights> {
     file: &'weights NetworkWeights,
     used: usize,
-    pub layers: Vec<Layer>,
-    pub numbers: Vec<f32>,
+    layers: Vec<Layer>,
+    numbers: Vec<f32>,
     /// How many planes each picture has.
     planes: Vec<usize>,
 }
@@ -72,10 +75,10 @@ impl<'weights> Builder<'weights> {
     ) -> Result<usize, Reason> {
         let planes = self.planes[step.source];
         let table = self.table(name)?;
-        let side = if step.kind == Kind::Around { 3 } else { 2 };
+        let side = step.kind.window().sides[0];
         // The table of a layer that doubles has the planes of its source first.
         let (made, read) = match (step.kind, table.shape.as_slice()) {
-            (Kind::Double, &[read, made, rows, columns]) if [rows, columns] == [side; 2] => {
+            (Kind::Spread(_), &[read, made, rows, columns]) if [rows, columns] == [side; 2] => {
                 (made, read)
             }
             (_, &[made, read, rows, columns]) if [rows, columns] == [side; 2] => (made, read),
@@ -106,7 +109,7 @@ impl<'weights> Builder<'weights> {
             }
             None => None,
         };
-        let weights = self.store(&ordered(table, step.kind, made, read));
+        let weights = self.store(&ordered(&table.numbers, step.kind, made, read));
         self.layers.push(Layer {
             kind: step.kind,
             fours_in: read.div_ceil(FOUR),
@@ -143,6 +146,20 @@ impl<'weights> Builder<'weights> {
         ))
     }
 
+    /// The network, whose result is that of the last layer.
+    pub(super) fn program(self) -> Program {
+        let form = |channels| Form {
+            batches: 1,
+            channels,
+        };
+        Program {
+            result: self.layers.len(),
+            operations: self.layers.into_iter().map(Operation::Layer).collect(),
+            forms: self.planes.into_iter().map(form).collect(),
+            numbers: self.numbers.into(),
+        }
+    }
+
     fn table(&mut self, name: &str) -> Result<&'weights Tensor, Reason> {
         self.used += 1;
         let table = self.file.tensor(name);
@@ -160,8 +177,8 @@ impl<'weights> Builder<'weights> {
 }
 
 /// Puts the numbers of a table in the order of [`Layer::weights`].
-fn ordered(table: &Tensor, kind: Kind, made: usize, read: usize) -> Vec<f32> {
-    let taps = kind.taps();
+pub(crate) fn ordered(numbers: &[f32], kind: Kind, made: usize, read: usize) -> Vec<f32> {
+    let taps = kind.window().taps();
     let (fours_out, fours_in) = (made.div_ceil(FOUR), read.div_ceil(FOUR));
     let mut ordered = Vec::with_capacity(fours_out * taps * fours_in * FOUR * FOUR);
     for group in 0..fours_out {
@@ -169,11 +186,11 @@ fn ordered(table: &Tensor, kind: Kind, made: usize, read: usize) -> Vec<f32> {
             for from in 0..fours_in * FOUR {
                 for to in group * FOUR..(group + 1) * FOUR {
                     let place = match kind {
-                        Kind::Double => (from * made + to) * taps + tap,
-                        Kind::Around | Kind::Halve => (to * read + from) * taps + tap,
+                        Kind::Spread(_) => (from * made + to) * taps + tap,
+                        Kind::Gather(_) => (to * read + from) * taps + tap,
                     };
                     let is_there = to < made && from < read;
-                    ordered.push(if is_there { table.numbers[place] } else { 0.0 });
+                    ordered.push(if is_there { numbers[place] } else { 0.0 });
                 }
             }
         }

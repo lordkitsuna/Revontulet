@@ -4,7 +4,7 @@ use std::fmt;
 
 /// What is wrong with a file's content.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Unusable(pub String);
+pub(crate) struct Unusable(pub String);
 
 impl Unusable {
     pub(super) fn new(reason: impl Into<String>) -> Self {

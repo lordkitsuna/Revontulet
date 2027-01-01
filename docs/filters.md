@@ -1227,8 +1227,9 @@ A render that makes one 1080p frame after the other needs up to 700 MB on the GP
 
 ## The networks plugin
 
-`plugins/networks` removes noise with neural networks, and [doubles the
-size](#doubling-the-size-with-artcnn) with them. You need a file with the trained numbers
+`plugins/networks` removes noise with neural networks, [doubles the
+size](#doubling-the-size-with-artcnn) with them, and [runs others from
+files](#running-any-network-from-a-file). You need a file with the trained numbers
 of the network, its weights, which is not part of Revontulet (decision 0022). The authors offer
 them at <https://github.com/cszn/KAIR/releases/tag/v1.0>. That project is under the MIT licence:
 
@@ -1286,7 +1287,7 @@ On a Radeon RX 6800 XT, a 1080p frame in colour takes `ffdnet` 0.13 to 0.15 seco
 - Samples are held between 0 and 1 first, as vs-dpir does. vs-ffdnet does not.
 - Interlaced frames and linear light are refused.
 
-SCUNet, which is newer, is not ported. It has other kinds of layers.
+SCUNet, which is newer, does not run yet. It has other kinds of layers.
 
 ### Doubling the size with ArtCNN
 
@@ -1336,6 +1337,59 @@ half-precision floats, differ from both by 0.11 to 0.13 steps on average.
   with other steps.
 - Interlaced frames and linear light are refused. Samples are held between 0 and 1, before and after.
 - 8K can become 16K. Larger frames are an error when the clip is made.
+
+### Running any network from a file
+
+`run_network` runs a network from a file of ONNX. Such a file holds the steps of the network besides
+its numbers, so nothing here has to know it:
+
+```rust
+fn twice_as_large(clip: Clip) -> Result<Clip> {
+    let model = NetworkModel::open("noise1_scale2.0x_model.onnx")?;
+    let mut floats = Conversion::default();
+    floats.sample = Some(SampleFormat::F32);
+    floats.layout = Some(PlaneLayout::Rgb);
+    clip.convert(&floats)?.run_network(&model, &RunNetworkSettings::default())
+}
+```
+
+These were tried, as the vs-mlrt project offers them at
+<https://github.com/AmusementClub/vs-mlrt/releases>. 1080p frames in colour on the Arc A750, with
+decoding, conversion and a lossless file as the result:
+
+| Network | File | Makes | Frames a second | Memory on the card |
+|---|---|---|---|---|
+| AnimeJaNai, smallest | `animejanaiV3-HD-L1` | 4K | 7.6 | 3.0 GB |
+| waifu2x | `upconv_7_anime_style_art_rgb` | 4K | 1.9 | 3.0 GB |
+| Ani4K | `Ani4Kv2-G6i2-Compact` | 4K | 1.3 | 3.1 GB |
+| Real-ESRGAN | `realesr-animevideov3` | 8K | 1.1 | 4.1 GB |
+| Real-ESRGAN | `RealESRGANv2-animevideo-xsx2` | 4K | 1.1 | 2.2 GB |
+| waifu2x | `cunet` | 4K | 0.7 | 5.7 GB |
+| Real-CUGAN | `up2x-latest` | 4K | 0.7 | 5.9 GB |
+| DPIR | `drunet_color` | 1080p | 0.4 | not measured |
+
+All 71 networks for single frames in that collection give what ONNX Runtime gives, to 0.01 steps of
+8-bit video on a small picture, and to 0.2 on real frames in tiles. The network of DPIR takes as long as with `dpir`.
+
+- A network for 3 planes takes RGB clips, and one for 1 plane grey ones.
+- Those of DPIR take one more plane, with the strength. `extra_plane` fills it: with 5 / 255 for a
+  strength of 5.
+- The models of waifu2x called `scale2.0x` that do not enlarge (`enlarges()` is 1) are for a clip
+  that was enlarged by `resize` before.
+- Real-CUGAN's models called `pro` are for samples from 0.15 to 0.85: multiply by 0.7 and add 0.15
+  before, and undo that afterwards.
+- Large frames are cut into tiles. They overlap by as much as the network looks around, so they
+  change nothing, up to 64 samples. DPIR looks further: see above.
+- `cunet` and Real-CUGAN scale planes by their mean over the whole picture. All tiles make that mean
+  together, which takes more memory. With a mean for each tile, a real film frame was wrong by up
+  to 130 steps of 8-bit video.
+- The network may have these steps: convolutions of any window and stride, also transposed, but not in
+  groups or with gaps; PReLU, leaky ReLU, ReLU, sigmoid, clip; sums, products and the like with pictures,
+  numbers, and a number for each plane; joining, splitting, cutting, padding and resizing;
+  blocks to planes and back; means of planes; and fetching samples from other places. Opsets 9
+  to 17 were tried.
+- RIFE, which needs two frames, and networks with attention, such as SCUNet, do not run yet.
+- Interlaced frames and linear light are refused. Samples are held between 0 and 1, before and after.
 
 ## QTGMC
 

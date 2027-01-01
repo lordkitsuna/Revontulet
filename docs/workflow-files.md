@@ -105,6 +105,8 @@ save out.mkv
 - `ffdnet`, `dpir` and `artcnn` need a file with what the network has learned. `revontulet help ffdnet`
   names it. `ffdnet` and `dpir` take RGB in floats, so `convert layout=rgb bits=float` goes before.
   `artcnn` takes the brightness alone, in floats, which `plane 0` gives. A file can have 8 such steps.
+- `run_network model.onnx` runs any network from an ONNX file, such as those of waifu2x. Most take RGB in
+  floats too.
 - A setting can be a word with numbers: `blur gaussian:1.5 gaussian:1.5`.
 - Others are `dfttest rule=threshold sigma=0:2,0.5:8,1:12`, which is stronger for finer details, and
   `hdr_to_sdr curve=mobius:0.3 brightness=fixed:1000`. `revontulet help hdr_to_sdr` lists them all.
