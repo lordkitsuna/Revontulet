@@ -129,13 +129,14 @@ runs them in Docker.
 - `RUSTFLAGS="--cfg loom" cargo test --release -p revontulet-engine --lib`, when
   the engine changed. Put `scripts/dev env` before it to run it in Docker. Give
   it its own `CARGO_TARGET_DIR` to avoid rebuilding everything else after it.
-- `cargo semver-checks -p revontulet-api --baseline-rev origin/main`, when the
-  API changed. A break needs a decision record and, before 1.0, a new minor
-  version.
+- `scripts/check_api.sh origin/main`, when the public API of any crate changed
+  that decision 0031 names. A break needs a decision record and, before 1.0, a
+  new minor version in the same commit.
 
 ### Rules of this project
 - Internal types never appear in the public API's signatures.
-- Public enums and data structs are `#[non_exhaustive]`, except `Rational`.
+- Public enums and data structs are `#[non_exhaustive]`, except `Rational` and
+  what tests build: the test kit's `Position` and `BlendPrevious`.
 - Panics are caught in one place only: the engine's calls into a filter.
 - No filter code runs while the scheduler's lock is held.
 - Decoder output is compared with FFmpeg's software decode, frame by frame.

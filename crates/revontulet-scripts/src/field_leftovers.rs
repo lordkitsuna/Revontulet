@@ -11,9 +11,9 @@ use revontulet_fields::BwdifSettings;
 use revontulet_fields::FieldsExt;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
-use revontulet_filters::Shape;
+use revontulet_filters::SampleRead;
 
 use crate::field_rows;
 use crate::floats;
@@ -91,7 +91,7 @@ pub(crate) fn remove_field_leftovers(
     // There is no such row, but a formula that reads another one refuses interlaced frames, whatever
     // the settings are.
     let is_never = Formula::row().is_below(0.0);
-    let result = is_never.choose(Read::clip(0).shifted(0, 1), result);
+    let result = is_never.choose(SampleRead::clip(0).shifted(0, 1), result);
     clip.calculate([once, twice], &PlaneFormulas::all(result))
 }
 
@@ -116,8 +116,8 @@ fn repaired(clip: Clip, original: &Clip, settings: &FieldLeftoversSettings) -> R
     let [of_upper, of_lower] = bobbed(&clip, settings)?;
     let mut others = Vec::new();
     for made in [of_lower, of_upper] {
-        others.push(made.clone().shrink(settings.radius, Shape::Square)?);
-        others.push(made.grow(settings.radius, Shape::Square)?);
+        others.push(made.clone().shrink(settings.radius, MaskShape::Square)?);
+        others.push(made.grow(settings.radius, MaskShape::Square)?);
     }
     let sample = Formula::clip(0);
     let held = |least| sample.clamp(Formula::clip(least), Formula::clip(least + 1));
@@ -154,7 +154,7 @@ fn bobbed(clip: &Clip, settings: &FieldLeftoversSettings) -> Result<[Clip; 2]> {
 /// How far samples are from the nearer one of the frames before and after, and the most of that among
 /// the same rows of a field nearby.
 fn movement(clip: &Clip, original: &Clip) -> Result<Clip> {
-    let far = |later| (Formula::clip(0) - Read::clip(1).later(later)).abs();
+    let far = |later| (Formula::clip(0) - SampleRead::clip(1).later(later)).abs();
     let nearer = far(-1).min(far(1));
     // Beyond the clip `later` gives the frame itself, so the first and last one stay as they are.
     let nearer = clip
@@ -171,7 +171,7 @@ fn movement(clip: &Clip, original: &Clip) -> Result<Clip> {
     for (down, is_there) in rows {
         let mut most_of_row = Formula::from(0.0);
         for right in -2..=2 {
-            most_of_row = most_of_row.max(Read::clip(0).shifted(right, down));
+            most_of_row = most_of_row.max(SampleRead::clip(0).shifted(right, down));
         }
         most = most.max(is_there.choose(most_of_row, 0.0));
     }

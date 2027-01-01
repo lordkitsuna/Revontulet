@@ -10,8 +10,8 @@ use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
 use revontulet_filters::ResizeKernel;
+use revontulet_filters::SampleRead;
 
 use crate::floats;
 
@@ -182,7 +182,7 @@ pub(crate) fn remove_colour_noise(clip: Clip, settings: &ColourNoiseSettings) ->
     let brightness_counts = if is_rgb { 1.0 } else { 4.0 };
     let difference = |frame: isize, [right, down]: [i32; 2]| {
         let planes = [(brightness, 0), (1, 1), (1, 2)].map(|(number, plane)| {
-            let read = Read::clip(number).plane(plane);
+            let read = SampleRead::clip(number).plane(plane);
             let there = Formula::from(read.later(frame).shifted(right, down));
             let change = there - Formula::from(read);
             &change * &change
@@ -192,7 +192,7 @@ pub(crate) fn remove_colour_noise(clip: Clip, settings: &ColourNoiseSettings) ->
     };
     let limit = settings.threshold * settings.threshold / 3.0 - settings.threshold * ROUNDING;
     let made = |plane: usize| {
-        let own = || Formula::from(Read::clip(0).plane(plane));
+        let own = || Formula::from(SampleRead::clip(0).plane(plane));
         let (mut sum, mut count) = (Formula::from(0.0), Formula::from(1.0));
         for &place in &places {
             let mut apart = difference(0, place);
@@ -202,7 +202,7 @@ pub(crate) fn remove_colour_noise(clip: Clip, settings: &ColourNoiseSettings) ->
                 apart = (apart + before + after) / 3.0;
             }
             let is_alike = apart.is_below(limit);
-            let there = Formula::from(Read::clip(0).plane(plane).shifted(place[0], place[1]));
+            let there = Formula::from(SampleRead::clip(0).plane(plane).shifted(place[0], place[1]));
             sum = sum + is_alike.choose(there - own(), 0.0);
             count = count + is_alike.choose(1.0, 0.0);
         }

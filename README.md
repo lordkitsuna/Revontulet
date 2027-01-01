@@ -25,6 +25,33 @@ QTGMC, the deinterlacer, and removes halos and ringing, and has masks for subtit
 credits, an overlay and a crossfade. All of them work on the GPU if there is one, and on the
 CPU otherwise. Only the last step of `canny` always runs on the CPU.
 
+## A script
+
+Make a new program with `cargo new myscript`, and in its folder run
+`cargo add --git https://github.com/lordkitsuna/Revontulet revontulet`. This goes
+into `src/main.rs`:
+
+```rust
+use revontulet::FiltersExt;
+use revontulet::ResizeKernel;
+use revontulet::Result;
+use revontulet::WriteY4mExt;
+use revontulet::source;
+
+fn main() -> Result<()> {
+    source::open("video.mkv")?
+        .trim(240..)?
+        .crop(.., 140..940)?
+        .resize(1280, 536, ResizeKernel::Spline36)?
+        .write_y4m(std::io::stdout())
+}
+```
+
+`cargo run --release | x264 --demuxer y4m -o out.264 -` then encodes what it makes.
+Filters of a plugin work the same way: add the crate, and import its trait, such as
+`revontulet_grain::GrainExt`. `docs/filters.md` lists them all, and
+`docs/writing-a-plugin.md` shows how to write one.
+
 ## Development
 
 It needs stable Rust 1.100 or newer, and FFmpeg for the tests. `AGENTS.md` lists the rules and the checks

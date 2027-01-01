@@ -7,8 +7,8 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 
 use crate::Formula;
-use crate::Read;
 use crate::ResizeKernel;
+use crate::SampleRead;
 use crate::calculate;
 use crate::calculate::Kind;
 use crate::calculate::Parts;
@@ -25,7 +25,7 @@ const CORNERS: [(i32, i32); 4] = [(-1, -1), (1, -1), (-1, 1), (1, 1)];
 /// make of a single sample.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Shape {
+pub enum MaskShape {
     /// As far to the corners as to the sides.
     Square,
     /// With its corners at the sides.
@@ -46,7 +46,7 @@ pub(crate) fn extreme(
     mut clip: Clip,
     extreme: Extreme,
     radius: usize,
-    shape: Shape,
+    shape: MaskShape,
 ) -> Result<Clip> {
     let name = match extreme {
         Extreme::Largest => "grow",
@@ -61,14 +61,14 @@ pub(crate) fn extreme(
     }
     for step in 0..radius {
         let has_corners = match shape {
-            Shape::Square => true,
-            Shape::Diamond => false,
-            Shape::Round => !step.is_multiple_of(2),
+            MaskShape::Square => true,
+            MaskShape::Diamond => false,
+            MaskShape::Round => !step.is_multiple_of(2),
         };
         let corners: &[_] = if has_corners { &CORNERS } else { &[] };
         let mut formula = Formula::clip(0);
         for &(right, down) in SIDES.iter().chain(corners) {
-            let other = Read::clip(0).shifted(right, down);
+            let other = SampleRead::clip(0).shifted(right, down);
             formula = match extreme {
                 Extreme::Largest => formula.max(other),
                 Extreme::Smallest => formula.min(other),
@@ -127,14 +127,14 @@ pub(crate) fn merge(clip: Clip, other: Clip, mask: Clip) -> Result<Clip> {
         ));
     }
     let mut clips = vec![clip, other, mask.clone()];
-    let mut masks = vec![Read::clip(2); output.plane_count()];
+    let mut masks = vec![SampleRead::clip(2); output.plane_count()];
     if is_grey {
-        masks.fill(Read::clip(2).plane(0));
+        masks.fill(SampleRead::clip(2).plane(0));
         let luma = output.plane_size(0);
         if let Some(size) = output.plane_size(1).filter(|&size| Some(size) != luma) {
             let small = resize::resize(mask, size.width, size.height, ResizeKernel::Bilinear)?;
             clips.push(small);
-            masks[1..].fill(Read::clip(3).plane(0));
+            masks[1..].fill(SampleRead::clip(3).plane(0));
         }
     }
     let formulas: Vec<Option<Formula>> = masks
@@ -154,7 +154,7 @@ pub(crate) fn merge(clip: Clip, other: Clip, mask: Clip) -> Result<Clip> {
 }
 
 /// How much a mask lets through, from 0 to 1. White is the largest number of its format.
-fn share(mask: Read, info: &ClipInfo) -> Formula {
+fn share(mask: SampleRead, info: &ClipInfo) -> Formula {
     let white = info.sample.max_value().map_or(255.0, |most| {
         let most = f32::from(most);
         most * 256.0 / (most + 1.0)

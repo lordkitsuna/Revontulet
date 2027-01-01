@@ -7,8 +7,8 @@ use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Shape;
 
 use crate::dehalo;
 use crate::floats;
@@ -67,13 +67,13 @@ pub(crate) fn ringing_mask(clip: Clip, settings: &RingingMaskSettings) -> Result
     let kept = edges.clone();
     let kept = kept.calculate([], &PlaneFormulas::all(is_kept.choose(0.0, WHITE)))?;
     // Gaps between edges close, and then the borders become soft.
-    let kept = kept.grow(settings.radius, Shape::Square)?;
-    let kept = kept.shrink(2, Shape::Square)?;
+    let kept = kept.grow(settings.radius, MaskShape::Square)?;
+    let kept = kept.shrink(2, MaskShape::Square)?;
     let kept = kept.blur(Blur::Binomial(2), Blur::Binomial(2))?;
 
     let strong = (Formula::clip(0) - none) / (full - none) * WHITE;
     let strong = edges.calculate([], &PlaneFormulas::all(strong.clamp(0.0, WHITE)))?;
-    let around = strong.clone().grow(settings.radius, Shape::Square)?;
+    let around = strong.clone().grow(settings.radius, MaskShape::Square)?;
     let [around_sample, strong_sample, kept_sample] = [0, 1, 2].map(Formula::clip);
     let beside = (around_sample - strong_sample.max(kept_sample)).max(0.0);
     let beside = around.calculate([strong, kept], &PlaneFormulas::all(beside))?;

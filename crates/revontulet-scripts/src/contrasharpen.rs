@@ -8,7 +8,7 @@ use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_smooth::SmoothExt;
 
 use crate::sharpened_planes;
@@ -83,7 +83,7 @@ pub(crate) fn contrasharpen(clip: Clip, original: Clip, radius: usize) -> Result
     let sharper = calm_sample - soft_sample;
     // No sample may change by more than the third smallest and largest change around it.
     let mut removed = SQUARE.map(|[right, down]| {
-        let [filtered, before] = [0, 1].map(|clip| Read::clip(clip).shifted(right, down));
+        let [filtered, before] = [0, 1].map(|clip| SampleRead::clip(clip).shifted(right, down));
         Formula::from(before) - Formula::from(filtered)
     });
     for [first, second] in SORTING_PAIRS {
@@ -127,7 +127,8 @@ pub(crate) fn contrasharpen_dehaloed(clip: Clip, original: Clip, sharpness: f32)
 
 /// The number, held to the range of the square of nine samples of a clip.
 fn held_to_those_around(number: Formula, clip: usize) -> Formula {
-    let samples = SQUARE.map(|[right, down]| Formula::from(Read::clip(clip).shifted(right, down)));
+    let samples =
+        SQUARE.map(|[right, down]| Formula::from(SampleRead::clip(clip).shifted(right, down)));
     let [first, rest @ ..] = samples;
     let (mut least, mut most) = (first.clone(), first);
     for sample in rest {

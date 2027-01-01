@@ -40,7 +40,7 @@ jobs:
         run: |
           # Empty on a schedule; all zeros on the first push of a branch.
           if [ -z "${BASELINE//0/}" ]; then echo "nothing to compare with"; exit 0; fi
-          cargo semver-checks -p revontulet-api --baseline-rev "$BASELINE"
+          scripts/check_api.sh "$BASELINE"
 
   loom:
     runs-on: ubuntu-latest

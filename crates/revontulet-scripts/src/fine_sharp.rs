@@ -8,7 +8,7 @@ use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_smooth::SmoothExt;
 
 use crate::floats;
@@ -206,7 +206,8 @@ fn added(settings: &FineSharpSettings) -> Formula {
 /// Clip 0 with a share of itself sharpened, with its blur in clip 1.
 fn with_sharper_edges(share: f32) -> Formula {
     let [sample, blurred] = [0, 1].map(Formula::clip);
-    let mut around = AROUND.map(|[right, down]| Formula::from(Read::clip(0).shifted(right, down)));
+    let mut around =
+        AROUND.map(|[right, down]| Formula::from(SampleRead::clip(0).shifted(right, down)));
     for [first, second] in SORTING_PAIRS {
         let (low, high) = (
             around[first].min(&around[second]),

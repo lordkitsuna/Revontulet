@@ -1,4 +1,4 @@
-//! The example filter of the plugin guide, for tests and the main benchmark.
+//! A small filter to test the engine with, for tests and the main benchmark.
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
@@ -21,6 +21,7 @@ pub fn blend_previous(clip: Clip) -> Clip {
 
 /// The filter itself, for tests that give it another output than its input's.
 pub struct BlendPrevious {
+    /// What it says it makes.
     pub output: ClipInfo,
 }
 

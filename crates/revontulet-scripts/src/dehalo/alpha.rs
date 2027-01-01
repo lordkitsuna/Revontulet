@@ -5,9 +5,9 @@ use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::ResizeKernel;
-use revontulet_filters::Shape;
 
 use super::settings;
 use super::settings::DehaloAlphaSettings;
@@ -29,8 +29,8 @@ pub(super) fn without_halos(clip: Clip, settings: &DehaloAlphaSettings) -> Resul
     let blur = Blur::Gaussian(settings.blur);
     let blurred = clip.clone().blur(blur, blur)?;
     let [strength, blurred_strength] = [&clip, &blurred].map(|clip| -> Result<Clip> {
-        let most = clip.clone().grow(1, Shape::Square)?;
-        let least = clip.clone().shrink(1, Shape::Square)?;
+        let most = clip.clone().grow(1, MaskShape::Square)?;
+        let least = clip.clone().shrink(1, MaskShape::Square)?;
         most.calculate(
             [least],
             &PlaneFormulas::all(Formula::clip(0) - Formula::clip(1)),
@@ -56,8 +56,8 @@ pub(super) fn without_halos(clip: Clip, settings: &DehaloAlphaSettings) -> Resul
 /// Holds `clip` to the smallest and the largest sample of `mixed` around each one. That happens in
 /// a larger picture, so that slanted edges stay smooth.
 fn held(clip: &Clip, mixed: Clip, enlargement: f32) -> Result<Clip> {
-    let least = mixed.clone().shrink(1, Shape::Square)?;
-    let most = mixed.grow(1, Shape::Square)?;
+    let least = mixed.clone().shrink(1, MaskShape::Square)?;
+    let most = mixed.grow(1, MaskShape::Square)?;
     let held = Formula::clip(0).clamp(Formula::clip(1), Formula::clip(2));
     let held = PlaneFormulas::all(held);
     let (width, height) = (clip.info().width, clip.info().height);

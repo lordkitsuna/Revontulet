@@ -11,8 +11,8 @@ use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
 use revontulet_filters::ResizeKernel;
+use revontulet_filters::SampleRead;
 
 use crate::floats;
 use crate::scene_starts;
@@ -246,7 +246,7 @@ pub(crate) fn smooth_colours_over_time(
     let [u, v] = [(1, &settings.u), (2, &settings.v)]
         .map(|(plane, likeness)| changes(&sources, &format, plane, likeness, settings));
     let changed = |plane: usize| {
-        let change = Formula::from(Read::clip(plane).plane(0)) / (2 * settings.frames) as f32;
+        let change = Formula::from(SampleRead::clip(plane).plane(0)) / (2 * settings.frames) as f32;
         Some(Formula::clip(0) + change)
     };
     clip.calculate(
@@ -273,10 +273,11 @@ fn changes(
         for &distance in distances {
             let later = distance.cast_signed();
             for (later, in_scene) in [(-later, 4), (later, 5)] {
-                let change = |read: Read| Formula::from(read.later(later)) - Formula::from(read);
-                let own = change(Read::clip(1).plane(plane));
-                let in_brightness = change(Read::clip(3).plane(0)).abs();
-                let in_colour = change(Read::clip(compared).plane(plane)).abs();
+                let change =
+                    |read: SampleRead| Formula::from(read.later(later)) - Formula::from(read);
+                let own = change(SampleRead::clip(1).plane(plane));
+                let in_brightness = change(SampleRead::clip(3).plane(0)).abs();
+                let in_colour = change(SampleRead::clip(compared).plane(plane)).abs();
                 let weight = settings.brightness.weight(&in_brightness)
                     * likeness.weight(&in_colour)
                     * settings.distance.of(distance, settings.frames);

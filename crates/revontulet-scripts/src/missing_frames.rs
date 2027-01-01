@@ -7,9 +7,9 @@ use revontulet_api::Rational;
 use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
-use revontulet_filters::Pick;
+use revontulet_filters::FramePick;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_motion::InterpolateSettings;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
@@ -106,7 +106,7 @@ fn motion(clip: &Clip, frames: usize) -> Result<Motion> {
 /// One sample for each frame, which says what it is like compared with the one before.
 fn states(clip: &Clip, threshold: f32) -> Result<Clip> {
     let brightness = floats::of(clip.clone().plane(0)?)?;
-    let change = (Formula::clip(0) - Read::clip(0).later(-1)).abs();
+    let change = (Formula::clip(0) - SampleRead::clip(0).later(-1)).abs();
     let change = brightness.calculate([], &PlaneFormulas::all(change))?;
     let change = change.plane_average().crop(0..1, 0..1)?;
     // The first frame reads itself.
@@ -118,7 +118,7 @@ fn states(clip: &Clip, threshold: f32) -> Result<Clip> {
 /// of a run those that keep every frame whose number divided by `length + 1` leaves 0, then 1 and
 /// so on.
 fn choice(states: Clip, longest: usize) -> Result<Clip> {
-    let is_repeated = |later: isize| Formula::from(Read::clip(0).later(later)).is_above(0.5);
+    let is_repeated = |later: isize| Formula::from(SampleRead::clip(0).later(later)).is_above(0.5);
     // How many repetitions there are up to this frame, and how many after it. Counts can end one
     // above the limit. Beyond the clip this frame is read again, so a run at its end is too long.
     let mut before = Formula::from(0.0);
@@ -180,7 +180,9 @@ pub(crate) fn undo_decimation(clip: Clip, cycle: usize, offset: usize) -> Result
     let count = info.frame_count.saturating_add(gaps.div_ceil(cycle - 1));
     let motion = motion(&clip, 1)?;
     let doubled = clip.interpolate(&motion, &InterpolateSettings::default())?;
-    let made = doubled.rearrange([], count, move |n| Pick::new(0, place(n, first, cycle)))?;
+    let made = doubled.rearrange([], count, move |n| {
+        FramePick::new(0, place(n, first, cycle))
+    })?;
     made.set_frame_rate(rate)
 }
 

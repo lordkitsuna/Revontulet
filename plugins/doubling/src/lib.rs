@@ -18,6 +18,7 @@
 //! All of them work on the GPU, and on the CPU where there is none.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 mod centred;
 mod doubling_ext;

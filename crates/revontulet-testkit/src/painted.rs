@@ -16,9 +16,13 @@ use revontulet_api::SampleFormat;
 /// Where a sample is.
 #[derive(Clone, Copy, Debug)]
 pub struct Position {
+    /// The number of the frame.
     pub frame: usize,
+    /// The number of the plane.
     pub plane: usize,
+    /// The column in this plane, from the left.
     pub x: usize,
+    /// The row in this plane, from the top.
     pub y: usize,
 }
 

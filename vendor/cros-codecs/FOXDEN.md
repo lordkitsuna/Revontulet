@@ -1,8 +1,8 @@
 # cros-codecs 0.0.6, patched for Foxden
 
 cros-codecs 0.0.6 as published on crates.io (`.cargo_vcs_info.json`
-names the upstream commit), used through `[patch.crates-io]` in the
-workspace manifest (ADR 0075). Removed: the test data its unit tests
+names the upstream commit), used by its path in the workspace manifest.
+`rustfmt.toml` keeps our formatter away from it. Removed: the test data its unit tests
 read (`src/**/test_data`, so those tests do not build) and the ChromeOS
 build, CI and ownership files.
 

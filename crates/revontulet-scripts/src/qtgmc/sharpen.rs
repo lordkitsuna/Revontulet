@@ -5,9 +5,9 @@ use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
-use revontulet_filters::Shape;
+use revontulet_filters::SampleRead;
 use revontulet_motion::CompensateSettings;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
@@ -68,7 +68,7 @@ fn unblurred(clip: Clip, settings: &QtgmcSettings) -> Result<Clip> {
     let mut soft = clip.clone();
     if let Some(margin) = settings.sharpness_margin {
         let [above, own, below] =
-            [-1, 0, 1].map(|down| Formula::from(Read::clip(0).shifted(0, down)));
+            [-1, 0, 1].map(|down| Formula::from(SampleRead::clip(0).shifted(0, down)));
         let least = above.min(&own).min(&below);
         let most = above.max(&own).max(&below);
         let middle = (least + most) * 0.5;
@@ -88,11 +88,11 @@ fn thinned(sharp: Clip, clip: &Clip, settings: &QtgmcSettings) -> Result<Clip> {
         return Ok(sharp);
     }
     // How far horizontal edges stand out.
-    let edges = own_rows::median_of(Read::clip(0)) - Formula::clip(0) + 128.0;
+    let edges = own_rows::median_of(SampleRead::clip(0)) - Formula::clip(0) + 128.0;
     let edges = clip.clone().calculate([], &PlaneFormulas::all(edges))?;
-    let across = Read::clip(0).weighted([[1.0, 2.0, 1.0]]) / 4.0;
+    let across = SampleRead::clip(0).weighted([[1.0, 2.0, 1.0]]) / 4.0;
     let across = edges.calculate([], &PlaneFormulas::all(across))?;
-    let around = Read::clip(0).weighted([[1.0, 2.0, 1.0], [2.0, 4.0, 2.0], [1.0, 2.0, 1.0]]);
+    let around = SampleRead::clip(0).weighted([[1.0, 2.0, 1.0], [2.0, 4.0, 2.0], [1.0, 2.0, 1.0]]);
     let around = PlaneFormulas::all(around / 16.0);
     let around = across.clone().calculate([], &around)?;
     let [around_change, change] = [1, 2].map(|clip| Formula::clip(clip) - 128.0);
@@ -126,8 +126,8 @@ pub(super) fn limited(
     let margin = settings.limit_margin;
     match (settings.limit(), motion) {
         (QtgmcSharpenLimit::Around, _) => {
-            let least = bobbed.clone().shrink(radius, Shape::Square)?;
-            let most = bobbed.clone().grow(radius, Shape::Square)?;
+            let least = bobbed.clone().shrink(radius, MaskShape::Square)?;
+            let most = bobbed.clone().grow(radius, MaskShape::Square)?;
             let held = Formula::clip(0).clamp(Formula::clip(1) - margin, Formula::clip(2) + margin);
             clip.calculate([least, most], &PlaneFormulas::all(held))
         }

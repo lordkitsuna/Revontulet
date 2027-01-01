@@ -6,9 +6,9 @@ use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
-use revontulet_filters::Shape;
+use revontulet_filters::SampleRead;
 use revontulet_smooth::SmoothExt;
 
 use super::steps;
@@ -45,7 +45,7 @@ pub(crate) fn subtitle_mask(clip: Clip, clean: Clip, growth: Option<usize>) -> R
     let white = levels::mask_white(clip.info().sample);
 
     // Where white and black meet.
-    let near = Formula::from(Read::clip(0).shifted(BORDER, 0));
+    let near = Formula::from(SampleRead::clip(0).shifted(BORDER, 0));
     let is_border = (Formula::clip(0) - near).abs().is_above(0.7 * height);
     let borders = PlaneFormulas::all(is_border.choose(white, 0.0));
     let borders = clip.clone().calculate([], &borders)?;
@@ -57,10 +57,10 @@ pub(crate) fn subtitle_mask(clip: Clip, clean: Clip, growth: Option<usize>) -> R
     let differs = (&sample - Formula::clip(1)).abs().is_above(0.1 * height);
     let changed = PlaneFormulas::all((is_extreme & differs).choose(white, 0.0));
     let changed = own?.calculate([other?], &changed)?;
-    let changed = changed.grow(2, Shape::Square)?;
+    let changed = changed.grow(2, MaskShape::Square)?;
 
     let mask = steps::followed(borders, &changed, FOLLOWED)?;
-    let mask = steps::inflated(steps::inflated(mask.grow(growth, Shape::Square)?)?)?;
+    let mask = steps::inflated(steps::inflated(mask.grow(growth, MaskShape::Square)?)?)?;
     mask.blur(Blur::Mean(1), Blur::Mean(1))
 }
 
@@ -91,13 +91,14 @@ pub(crate) fn fading_subtitle_mask(
     ];
     let down = [0, 1, 2, 3, 4].map(|row| across.map(|weights| weights[row]));
     let edges = |clip| {
-        let [across, down] = [across, down].map(|weights| Read::clip(clip).weighted(weights) / 9.0);
+        let [across, down] =
+            [across, down].map(|weights| SampleRead::clip(clip).weighted(weights) / 9.0);
         (&across * &across + &down * &down).sqrt().min(255.0)
     };
     let is_new = (edges(0) - edges(1)).is_at_least(least);
     let mask = PlaneFormulas::all(is_new.choose(white, 0.0));
     let mask = clip.calculate([clean], &mask)?.median(1)?;
-    let mut mask = mask.grow(growth, Shape::Square)?;
+    let mut mask = mask.grow(growth, MaskShape::Square)?;
     for _ in 0..4 {
         mask = steps::inflated(mask)?;
     }

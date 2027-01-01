@@ -6,7 +6,7 @@ use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 
 use super::parts;
 use super::settings;
@@ -45,7 +45,7 @@ enum Way {
 
 impl Way {
     fn read(self, distance: i32) -> Formula {
-        let own = Read::clip(0);
+        let own = SampleRead::clip(0);
         Formula::from(match self {
             Self::Across => own.shifted(distance, 0),
             Self::Down => own.shifted(0, distance),
@@ -93,8 +93,9 @@ fn without_ring(way: Way, radius: i32) -> Formula {
 /// White next to lines that go across `way`, but not on them, except close to their ends.
 fn beside_lines(clip: Clip, way: Way) -> Result<Clip> {
     let sides = [1.0, 0.0, -1.0];
-    let level = Read::clip(0).weighted(sides.map(|side| [side, 2.0 * side, side]));
-    let upright = Read::clip(0).weighted([1.0, 2.0, 1.0].map(|row| sides.map(|side| row * side)));
+    let level = SampleRead::clip(0).weighted(sides.map(|side| [side, 2.0 * side, side]));
+    let upright =
+        SampleRead::clip(0).weighted([1.0, 2.0, 1.0].map(|row| sides.map(|side| row * side)));
     let [level, upright] = [level, upright].map(|edge| edge.abs() / 4.0);
     let edge = match way {
         Way::Across => upright * 3.0 - level,

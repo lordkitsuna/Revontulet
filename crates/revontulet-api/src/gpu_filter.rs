@@ -82,7 +82,8 @@ impl GpuFrame {
         self.frame.properties()
     }
 
-    /// One plane, for shaders to read.
+    /// One plane, for shaders to read. If the frame has no such plane, rendering
+    /// fails with an error.
     #[must_use]
     pub fn plane(&self, plane: usize) -> GpuPicture {
         GpuPicture {

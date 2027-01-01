@@ -5,9 +5,9 @@ use revontulet_api::Error;
 use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::ResizeKernel;
-use revontulet_filters::Shape;
 
 use super::steps;
 use crate::levels;
@@ -42,5 +42,5 @@ pub(crate) fn descale_mask(
     let difference = difference.resize(width, height, CATMULL_ROM)?;
     let is_other = Formula::clip(0).is_at_least(threshold);
     let mask = difference.calculate([], &PlaneFormulas::all(is_other.choose(white, 0.0)))?;
-    steps::inflated(steps::inflated(mask.grow(2, Shape::Square)?)?)
+    steps::inflated(steps::inflated(mask.grow(2, MaskShape::Square)?)?)
 }

@@ -8,7 +8,7 @@ use revontulet_filters::Condition;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_smooth::SmoothExt;
 
 /// Whether a row is one of the frame's own: the even ones in every second frame.
@@ -38,14 +38,14 @@ pub(super) fn interlaced(clip: Clip, order: FieldOrder) -> Result<Clip> {
 /// Changes the rows that are not the frame's own where they stand out from the others. `clip` has
 /// the source's rows as its own.
 pub(super) fn without_combs(clip: Clip, order: FieldOrder) -> Result<Clip> {
-    let middle = median_of(Read::clip(0));
+    let middle = median_of(SampleRead::clip(0));
     let change = clip
         .clone()
         .calculate([], &PlaneFormulas::all(middle - Formula::clip(0) + 128.0))?;
     let fields = change.separate_fields(order)?;
     let others = fields.select_every(4, &[1, 2])?;
     // Towards the median of the rows around, but not beyond no change.
-    let (own, median) = (Formula::clip(0), median_of(Read::clip(0)));
+    let (own, median) = (Formula::clip(0), median_of(SampleRead::clip(0)));
     let nearer = Formula::from(128.0).clamp(own.min(&median), own.max(&median));
     let cleaned = others.calculate([], &PlaneFormulas::all(nearer))?;
     let cleaned = cleaned.clone().repair(cleaned.remove_grain(&[2])?, &[1])?;
@@ -58,7 +58,7 @@ pub(super) fn without_combs(clip: Clip, order: FieldOrder) -> Result<Clip> {
 }
 
 /// The median of a sample and those above and below.
-pub(super) fn median_of(read: Read) -> Formula {
+pub(super) fn median_of(read: SampleRead) -> Formula {
     let [above, own, below] = [-1, 0, 1].map(|down| Formula::from(read.shifted(0, down)));
     own.clamp(above.min(&below), above.max(&below))
 }

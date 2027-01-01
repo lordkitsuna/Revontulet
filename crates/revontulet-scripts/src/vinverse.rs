@@ -6,7 +6,7 @@ use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 
 use crate::floats;
 
@@ -63,7 +63,7 @@ pub(crate) fn vinverse(clip: Clip, settings: &VinverseSettings) -> Result<Clip> 
     let calm = floats::format_of(clip.clone())?
         .calculate([clip.clone()], &PlaneFormulas::all(without_combing()))?;
     let [sample, calm_sample] = [0, 1].map(Formula::clip);
-    let softer = Read::clip(1).weighted([[1.0], [2.0], [1.0]]) / 4.0;
+    let softer = SampleRead::clip(1).weighted([[1.0], [2.0], [1.0]]) / 4.0;
     let lost = (&calm_sample - softer) * settings.sharpness;
     let combing = &sample - &calm_sample;
     // If both are as large, but point to different sides, the result depends on which one is taken.
@@ -82,8 +82,8 @@ pub(crate) fn vinverse(clip: Clip, settings: &VinverseSettings) -> Result<Clip> 
 
 /// Blurs down the columns, but brings back what a second blur finds in the difference too.
 fn without_combing() -> Formula {
-    let near = Read::clip(1).weighted([[1.0], [2.0], [1.0]]) / 4.0;
-    let far = Read::clip(1).weighted([[1.0], [4.0], [6.0], [4.0], [1.0]]) / 16.0;
+    let near = SampleRead::clip(1).weighted([[1.0], [2.0], [1.0]]) / 4.0;
+    let far = SampleRead::clip(1).weighted([[1.0], [4.0], [6.0], [4.0], [1.0]]) / 16.0;
     let fine = Formula::clip(1) - &near;
     // The difference, blurred in the same way.
     let coarse = &near - far;

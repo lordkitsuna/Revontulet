@@ -17,6 +17,7 @@
 //! All of it works on the GPU, and on the CPU where there is none.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 mod blocks;
 mod camera;

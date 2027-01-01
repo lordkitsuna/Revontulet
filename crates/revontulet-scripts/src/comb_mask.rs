@@ -10,7 +10,7 @@ use revontulet_fields::CombMetric;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 
 use crate::levels;
 
@@ -109,8 +109,8 @@ pub(crate) fn comb_mask(clip: Clip, settings: &CombMaskSettings) -> Result<Clip>
     };
     if let Some(limit) = settings.motion {
         let change = |down| {
-            let now = Formula::from(Read::clip(0).shifted(0, down));
-            (now - Read::clip(0).shifted(0, down).later(-1)).abs()
+            let now = Formula::from(SampleRead::clip(0).shifted(0, down));
+            (now - SampleRead::clip(0).shifted(0, down).later(-1)).abs()
         };
         let change = change(-1).max(change(0)).max(change(1));
         let has_moved = change.is_above(limit + rounding(sample));
@@ -119,7 +119,7 @@ pub(crate) fn comb_mask(clip: Clip, settings: &CombMaskSettings) -> Result<Clip>
     // Rows of two moments are compared on purpose, so no step may refuse the frames.
     let source = clip.clone().set_field_order(FieldOrder::Progressive);
     let mask = source.calculate([], &PlaneFormulas::all(mask))?;
-    let near = |right| Formula::from(Read::clip(1).shifted(right, 0));
+    let near = |right| Formula::from(SampleRead::clip(1).shifted(right, 0));
     let made = if settings.widens {
         near(-1).max(near(0)).max(near(1))
     } else {
@@ -146,7 +146,7 @@ pub(crate) struct Combs {
 impl Combs {
     /// A sample of a row up to two above or below. Rows beyond the edges are mirrored there.
     fn row(self, down: i32) -> Formula {
-        let at = |down| Formula::from(Read::clip(self.clip).shifted(0, down));
+        let at = |down| Formula::from(SampleRead::clip(self.clip).shifted(0, down));
         // How many rows there are up to the edge.
         let left = if down < 0 {
             Formula::row()

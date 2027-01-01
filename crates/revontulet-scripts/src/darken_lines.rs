@@ -8,9 +8,9 @@ use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
-use revontulet_filters::Shape;
+use revontulet_filters::SampleRead;
 
 use crate::floats;
 
@@ -82,15 +82,15 @@ pub(crate) fn darken_lines(clip: Clip, settings: &DarkenLinesSettings) -> Result
         return Err(Error::unsupported_layout(NAME, layout));
     }
     let brightness = clip.clone().plane(0)?;
-    let [sample, around] = [0, 1].map(|clip| Formula::from(Read::clip(clip).plane(0)));
-    let largest = brightness.clone().grow(1, Shape::Square)?;
+    let [sample, around] = [0, 1].map(|clip| Formula::from(SampleRead::clip(clip).plane(0)));
+    let largest = brightness.clone().grow(1, MaskShape::Square)?;
     // In floats, as the most contrast need not be a whole number.
     let held = Formula::clip(2).min(Formula::clip(1) + settings.most_contrast);
     let held = floats::format_of(brightness.clone())?.calculate(
         [brightness.clone(), largest.clone()],
         &PlaneFormulas::all(held),
     )?;
-    let without_lines = held.shrink(1, Shape::Square)?;
+    let without_lines = held.shrink(1, MaskShape::Square)?;
     if settings.thinning <= 0.0 {
         let darker = &sample + contrast(&sample, &around, settings) * settings.strength;
         return clip.calculate([without_lines], &PlaneFormulas::first(darker));
@@ -103,11 +103,11 @@ pub(crate) fn darken_lines(clip: Clip, settings: &DarkenLinesSettings) -> Result
     let keeps = Formula::clip(0) * settings.thinning + 255.0;
     let keeps = contrast
         .clone()
-        .shrink(1, Shape::Square)?
+        .shrink(1, MaskShape::Square)?
         .calculate([], &PlaneFormulas::all(keeps.clamp(0.0, 255.0)))?
         .blur(Blur::Mean(1), Blur::Mean(1))?;
     let [contrast_sample, keeps_share, largest_sample] =
-        [1, 2, 3].map(|clip| Formula::from(Read::clip(clip).plane(0)));
+        [1, 2, 3].map(|clip| Formula::from(SampleRead::clip(clip).plane(0)));
     let darker = &sample + &contrast_sample * settings.strength;
     // Next to a line this is as bright as beyond it, and on the line darker than before.
     let thinner = largest_sample + contrast_sample * (settings.strength + 1.0);

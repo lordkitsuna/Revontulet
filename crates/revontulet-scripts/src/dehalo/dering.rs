@@ -4,8 +4,8 @@ use revontulet_api::Clip;
 use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Shape;
 use revontulet_smooth::SmoothExt;
 
 use super::parts;
@@ -118,13 +118,13 @@ fn mask(brightness: Clip, settings: &DeringSettings) -> Result<Clip> {
     let edges = edges.calculate([], &PlaneFormulas::all(is_edge.choose(255.0, 0.0)))?;
     // Of the median, only what is an edge itself. It fills gaps too.
     let found = masks::followed(edges.clone().median(1)?, &edges, FOLLOWED)?;
-    let wide = found.clone().grow(settings.radius, Shape::Square)?;
+    let wide = found.clone().grow(settings.radius, MaskShape::Square)?;
     let wide = masks::inflated(wide)?;
     if settings.includes_edges {
         return Ok(wide);
     }
     let inner = masks::inflated(found)?;
-    let inner = inner.shrink(1, Shape::Square)?;
+    let inner = inner.shrink(1, MaskShape::Square)?;
     let ring = Formula::clip(0) * (Formula::from(255.0) - Formula::clip(1)) / 255.0;
     wide.calculate([inner], &PlaneFormulas::all(ring))
 }

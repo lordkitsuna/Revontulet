@@ -10,7 +10,7 @@ use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 
 use crate::floats;
 
@@ -139,7 +139,7 @@ fn centred(sample: Formula) -> Formula {
 
 /// A number from an earlier step, which wrote it with [`keep`].
 fn plain(clip: usize) -> Formula {
-    Formula::from(Read::clip(clip).plane(0)) / 255.0
+    Formula::from(SampleRead::clip(clip).plane(0)) / 255.0
 }
 
 fn keep(number: Formula) -> PlaneFormulas {

@@ -4,6 +4,7 @@
 //! decoded on the GPU, others on the CPU, and what is left by the user's FFmpeg.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 mod colour_codes;
 mod cpu;

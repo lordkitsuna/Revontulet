@@ -9,7 +9,7 @@ use super::operation::Two;
 use super::plane_program::PlaneSource;
 use super::program::Program;
 use super::program::Step;
-use super::read::Read;
+use super::read::SampleRead;
 use super::scale::Scale;
 
 /// `sources` are the planes that the program reads, and `target` is the
@@ -66,7 +66,7 @@ pub(super) fn shader(program: &Program, sources: &[PlaneSource], target: Scale) 
 }
 
 /// The number of the sample at a place, which is a text.
-fn sample(sources: &[PlaneSource], read: Read, place: &str) -> String {
+fn sample(sources: &[PlaneSource], read: SampleRead, place: &str) -> String {
     let mut known = sources.iter().enumerate();
     let (number, PlaneSource { scale, .. }) = known
         .find(|(_, known)| known.source == read.source)

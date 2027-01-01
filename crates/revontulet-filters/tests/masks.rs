@@ -11,7 +11,7 @@ use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
-use revontulet_filters::Shape;
+use revontulet_filters::MaskShape;
 use revontulet_testkit::Position;
 
 fn painted(shape: FrameShape, paint: impl Fn(Position) -> f32 + Send + Sync + 'static) -> Clip {
@@ -187,11 +187,11 @@ fn a_mask_chooses_between_clips() {
 }
 
 /// Whether a sample so far away counts.
-fn is_in(shape: Shape, radius: isize, x: isize, y: isize) -> bool {
+fn is_in(shape: MaskShape, radius: isize, x: isize, y: isize) -> bool {
     let (far, near) = (x.abs().max(y.abs()), x.abs().min(y.abs()));
     match shape {
-        Shape::Square => far <= radius,
-        Shape::Diamond => far + near <= radius,
+        MaskShape::Square => far <= radius,
+        MaskShape::Diamond => far + near <= radius,
         // Every second step also goes to the corners.
         _ => far <= radius && far + near <= radius + radius / 2,
     }
@@ -202,14 +202,14 @@ fn masks_grow_and_shrink() {
     let size = [41, 23];
     let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, size[0], size[1]);
     for (form, radius) in [
-        (Shape::Square, 1),
-        (Shape::Square, 3),
-        (Shape::Diamond, 1),
-        (Shape::Diamond, 3),
-        (Shape::Round, 1),
-        (Shape::Round, 2),
-        (Shape::Round, 5),
-        (Shape::Square, 0),
+        (MaskShape::Square, 1),
+        (MaskShape::Square, 3),
+        (MaskShape::Diamond, 1),
+        (MaskShape::Diamond, 3),
+        (MaskShape::Round, 1),
+        (MaskShape::Round, 2),
+        (MaskShape::Round, 5),
+        (MaskShape::Square, 0),
     ] {
         let grown = painted(shape, noise).grow(radius, form).expect("valid");
         let shrunk = painted(shape, noise).shrink(radius, form).expect("valid");
@@ -235,19 +235,19 @@ fn masks_grow_and_shrink() {
             }
         }
     }
-    assert!(painted(shape, noise).grow(64, Shape::Round).is_ok());
+    assert!(painted(shape, noise).grow(64, MaskShape::Round).is_ok());
     // Colours too.
     let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Yuv420, 40, 24);
     let grown = painted(shape, noise)
-        .grow(1, Shape::Diamond)
+        .grow(1, MaskShape::Diamond)
         .expect("valid");
     let around = [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)];
     let around = around.map(|(x, y)| near(7 + x, 5 + y, [20, 12], 1));
     let most = around.into_iter().fold(0.0, f32::max);
     assert_eq!(made::<u8>(&grown, 1)[5][7], most);
-    let error = failure(painted(shape, noise).grow(65, Shape::Square));
+    let error = failure(painted(shape, noise).grow(65, MaskShape::Square));
     assert!(error.contains("grow") && error.contains("65"), "{error}");
-    let error = failure(painted(shape, noise).shrink(65, Shape::Square));
+    let error = failure(painted(shape, noise).shrink(65, MaskShape::Square));
     assert!(error.contains("shrink"), "{error}");
 }
 
@@ -344,8 +344,8 @@ fn rows_of_interlaced_frames_stay_apart() {
     let clip = revontulet_testkit::painted_clip(info, properties, noise);
     let mixed = [
         clip.clone().blur(Blur::None, Blur::Mean(1)),
-        clip.clone().grow(1, Shape::Diamond),
-        clip.clone().shrink(1, Shape::Square),
+        clip.clone().grow(1, MaskShape::Diamond),
+        clip.clone().shrink(1, MaskShape::Square),
     ];
     for mixed in mixed {
         let mixed = mixed.expect("frames are only looked at later");

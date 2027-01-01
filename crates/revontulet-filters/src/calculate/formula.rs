@@ -12,7 +12,7 @@ use std::sync::Arc;
 use super::operation::One;
 use super::operation::Operation;
 use super::operation::Two;
-use super::read::Read;
+use super::read::SampleRead;
 
 /// Longer chains of operations are refused, as they are followed and dropped one level at a
 /// time.
@@ -128,10 +128,10 @@ impl Formula {
         Self::new(Operation::Two(operation), vec![self.clone(), other.into()])
     }
 
-    /// The sample at the same place of a clip: [`Read::clip`]. [`Read`] has those around it.
+    /// The sample at the same place of a clip: [`SampleRead::clip`]. [`SampleRead`] has those around it.
     #[must_use]
     pub fn clip(number: usize) -> Self {
-        Read::clip(number).into()
+        SampleRead::clip(number).into()
     }
 
     /// The column of the sample that is made, from 0 at the left. In U and V of 4:2:0 there are
@@ -224,36 +224,38 @@ impl Formula {
     ///
     /// ```
     /// use revontulet_filters::Formula;
-    /// use revontulet_filters::Read;
+    /// use revontulet_filters::SampleRead;
     ///
-    /// let read = |right| Read::clip(0).shifted(right, 0);
+    /// let read = |right| SampleRead::clip(0).shifted(right, 0);
     /// let [_, median, _] = Formula::sorted([read(-1), read(0), read(1)]);
     /// ```
     ///
     /// Each takes more operations the more there are: 25 formulas take about 280.
+    /// [`sorted_list`](Self::sorted_list) takes as many as a program only knows when it runs.
     #[must_use]
     pub fn sorted<const COUNT: usize>(formulas: [impl Into<Self>; COUNT]) -> [Self; COUNT] {
         let mut sorted = formulas.map(Into::into);
-        // Batcher's odd-even mergesort: sorted parts of `size` are merged in pairs.
-        let mut size = 1;
-        while size < COUNT {
-            let mut apart = size;
-            while apart > 0 {
-                for first in 0..COUNT.saturating_sub(apart) {
-                    let second = first + apart;
-                    let is_compared = first >= apart % size
-                        && (first - apart % size) % (2 * apart) < apart
-                        && first / (2 * size) == second / (2 * size);
-                    if is_compared {
-                        let less = sorted[first].min(&sorted[second]);
-                        sorted[second] = sorted[first].max(&sorted[second]);
-                        sorted[first] = less;
-                    }
-                }
-                apart /= 2;
-            }
-            size *= 2;
-        }
+        sort(&mut sorted);
+        sorted
+    }
+
+    /// Does what [`sorted`](Self::sorted) does with any number of formulas.
+    ///
+    /// ```
+    /// use revontulet_filters::Formula;
+    /// use revontulet_filters::SampleRead;
+    ///
+    /// fn median_of_row(radius: i32) -> Option<Formula> {
+    ///     let around = (-radius..=radius).map(|right| SampleRead::clip(0).shifted(right, 0));
+    ///     let mut sorted = Formula::sorted_list(around);
+    ///     let middle = sorted.len() / 2;
+    ///     (!sorted.is_empty()).then(|| sorted.swap_remove(middle))
+    /// }
+    /// ```
+    #[must_use]
+    pub fn sorted_list(formulas: impl IntoIterator<Item = impl Into<Self>>) -> Vec<Self> {
+        let mut sorted: Vec<Self> = formulas.into_iter().map(Into::into).collect();
+        sort(&mut sorted);
         sorted
     }
 
@@ -313,8 +315,32 @@ impl From<f32> for Formula {
     }
 }
 
-impl From<Read> for Formula {
-    fn from(read: Read) -> Self {
+/// Batcher's odd-even mergesort: sorted parts of `size` are merged in pairs.
+fn sort(formulas: &mut [Formula]) {
+    let count = formulas.len();
+    let mut size = 1;
+    while size < count {
+        let mut apart = size;
+        while apart > 0 {
+            for first in 0..count.saturating_sub(apart) {
+                let second = first + apart;
+                let is_compared = first >= apart % size
+                    && (first - apart % size) % (2 * apart) < apart
+                    && first / (2 * size) == second / (2 * size);
+                if is_compared {
+                    let less = formulas[first].min(&formulas[second]);
+                    formulas[second] = formulas[first].max(&formulas[second]);
+                    formulas[first] = less;
+                }
+            }
+            apart /= 2;
+        }
+        size *= 2;
+    }
+}
+
+impl From<SampleRead> for Formula {
+    fn from(read: SampleRead) -> Self {
         Self::new(Operation::Read(read), Vec::new())
     }
 }
@@ -367,4 +393,4 @@ macro_rules! all_operators {
     )*};
 }
 
-all_operators! { Formula, &Formula, Read, }
+all_operators! { Formula, &Formula, SampleRead, }

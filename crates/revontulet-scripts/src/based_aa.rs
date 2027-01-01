@@ -13,9 +13,9 @@ use revontulet_doubling::KeptField;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
 use revontulet_filters::ResizeKernel;
-use revontulet_filters::Shape;
 use revontulet_filters::Turn;
 use revontulet_smooth::BilateralSettings;
 use revontulet_smooth::SmoothExt;
@@ -120,7 +120,7 @@ pub(crate) fn based_aa(clip: Clip, settings: &BasedAaSettings) -> Result<Clip> {
     let is_edge = Formula::clip(0).is_at_least(strength);
     let edges = dehalo::edges(brightness)?;
     let edges = edges.calculate([], &PlaneFormulas::all(is_edge.choose(255.0, 0.0)))?;
-    let mask = edges.grow(1, Shape::Square)?;
+    let mask = edges.grow(1, MaskShape::Square)?;
     let mask = mask.blur(Blur::Mean(1), Blur::Mean(1))?;
     dehalo::mixed(clip, made, mask)
 }

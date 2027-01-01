@@ -12,7 +12,7 @@ use revontulet_fields::FieldsExt;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_frequency::FrequencyExt;
 use revontulet_grain::GrainExt;
 use revontulet_grain::GrainSettings;
@@ -60,7 +60,7 @@ pub(super) fn in_all_rows(own: Clip, order: FieldOrder, settings: &QtgmcNoise) -
     match settings.rows {
         QtgmcNoiseRows::Generated => generated(own, order),
         QtgmcNoiseRows::FromNextField => {
-            let next = Formula::from(Read::clip(0).later(1));
+            let next = Formula::from(SampleRead::clip(0).later(1));
             let woven = own_rows::is_own(order).choose(Formula::clip(0), next);
             own.calculate([], &PlaneFormulas::all(woven))
         }
@@ -72,12 +72,14 @@ pub(super) fn in_all_rows(own: Clip, order: FieldOrder, settings: &QtgmcNoise) -
 /// of the own rows around.
 fn generated(own: Clip, order: FieldOrder) -> Result<Clip> {
     let along = |pick: fn(Formula, Formula) -> Formula| {
-        let near = [-2, -1, 0, 1, 2].map(|right| Formula::from(Read::clip(0).shifted(right, 0)));
+        let near =
+            [-2, -1, 0, 1, 2].map(|right| Formula::from(SampleRead::clip(0).shifted(right, 0)));
         let formula = near.into_iter().reduce(pick).expect("five samples");
         own.clone().calculate([], &PlaneFormulas::all(formula))
     };
     let across = |clip: usize, pick: fn(Formula, Formula) -> Formula| {
-        let near = [-3, -1, 1, 3].map(|down| Formula::from(Read::clip(clip).shifted(0, down)));
+        let near =
+            [-3, -1, 1, 3].map(|down| Formula::from(SampleRead::clip(clip).shifted(0, down)));
         near.into_iter().reduce(pick).expect("four rows")
     };
     let smallest = along(|a, b| a.min(b))?;

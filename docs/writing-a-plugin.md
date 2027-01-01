@@ -1,0 +1,185 @@
+# Writing a plugin
+
+A plugin is a Rust library that adds filters to `Clip`. It depends on
+`revontulet-api` alone. `plugins/sharpen` is a small one to look at.
+
+```toml
+[dependencies]
+revontulet-api = { git = "https://github.com/lordkitsuna/Revontulet" }
+
+[dev-dependencies]
+revontulet-testkit = { git = "https://github.com/lordkitsuna/Revontulet" }
+```
+
+## A filter
+
+This one mixes each frame with the next one. It works on the CPU and on the GPU,
+and the code below is all of it, with a test. The tests of this repository compile and run it.
+
+```rust
+use revontulet_api::Clip;
+use revontulet_api::ClipInfo;
+use revontulet_api::Error;
+use revontulet_api::Filter;
+use revontulet_api::Frame;
+use revontulet_api::GpuFilter;
+use revontulet_api::GpuInputs;
+use revontulet_api::GpuPass;
+use revontulet_api::GpuShader;
+use revontulet_api::GpuWork;
+use revontulet_api::Inputs;
+use revontulet_api::RenderContext;
+use revontulet_api::Requests;
+use revontulet_api::Result;
+use revontulet_api::SampleFormat;
+
+const NAME: &str = "mix_with_next";
+
+/// What scripts import.
+pub trait MixExt: Sized {
+    /// Mixes each frame with the next one. `share` is how much of that, from 0 to 1.
+    ///
+    /// # Errors
+    /// If `share` is something else, or the clip is not in floats.
+    fn mix_with_next(self, share: f32) -> Result<Clip>;
+}
+
+impl MixExt for Clip {
+    fn mix_with_next(self, share: f32) -> Result<Clip> {
+        if !(0.0..=1.0).contains(&share) {
+            let reason = format!("it is {share}, but must be from 0 to 1");
+            return Err(Error::invalid_argument(NAME, "share", reason));
+        }
+        let output = self.info().clone();
+        if output.sample != SampleFormat::F32 {
+            return Err(Error::unsupported_sample(NAME, output.sample));
+        }
+        let text = "
+            fn pixel(at: vec2<i32>) -> f32 {
+                return mix(current(at), next(at), share());
+            }";
+        let shader = GpuShader::new(text)
+            .source("current")
+            .source("next")
+            .number("share");
+        let filter = Mix { output, share, shader };
+        Ok(Clip::from_filter(vec![self], filter))
+    }
+}
+
+struct Mix {
+    output: ClipInfo,
+    share: f32,
+    shader: GpuShader,
+}
+
+impl Filter for Mix {
+    fn name(&self) -> &str {
+        NAME
+    }
+
+    fn output(&self) -> &ClipInfo {
+        &self.output
+    }
+
+    // Input 0 is the first clip given to `from_filter`. After the last frame,
+    // `frame_clamped` takes the last one again.
+    fn request(&self, n: usize, requests: &mut Requests) {
+        requests.frame(0, n);
+        requests.frame_clamped(0, n, 1);
+    }
+
+    fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
+        let current = inputs.get(0, n)?;
+        let next = inputs.get_clamped(0, n, 1)?;
+        // It has the properties of `current`, such as its colours and its time.
+        let mut made = context.new_frame_like(current);
+        for plane in 0..made.shape().layout.plane_count() {
+            let rows = current.rows::<f32>(plane)?.zip(next.rows::<f32>(plane)?);
+            for (made, (current, next)) in made.rows_mut::<f32>(plane)?.zip(rows) {
+                for (made, (current, next)) in made.iter_mut().zip(current.iter().zip(next)) {
+                    *made = current * (1.0 - self.share) + next * self.share;
+                }
+            }
+        }
+        Ok(made.finish())
+    }
+
+    fn gpu(&self) -> Option<&dyn GpuFilter> {
+        Some(self)
+    }
+}
+
+impl GpuFilter for Mix {
+    fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
+        let current = inputs.get(0, n)?;
+        let next = inputs.get_clamped(0, n, 1)?;
+        let mut work = GpuWork::new(current.properties().clone());
+        for plane in 0..current.shape().layout.plane_count() {
+            // In the order in which the shader declares them.
+            let pass = GpuPass::new(&self.shader, &GpuWork::output(plane))
+                .read(&current.plane(plane))
+                .read(&next.plane(plane))
+                .number(self.share);
+            work.run(pass);
+        }
+        Ok(work)
+    }
+}
+
+// Usually in `tests/`, under `#[test]`.
+fn both_ways_give_the_same() {
+    use revontulet_api::FrameProperties;
+    use revontulet_api::FrameShape;
+    use revontulet_api::PlaneLayout;
+
+    let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Yuv420, 32, 16);
+    let info = ClipInfo::try_new(shape, 3).expect("a valid clip");
+    let properties = FrameProperties::default();
+    let clip = revontulet_testkit::painted_clip(info, properties, |at| at.frame as f32);
+    let mixed = clip.clone().mix_with_next(0.25).expect("valid settings");
+    let frame = revontulet_testkit::render_frame(&mixed, 1).expect("it renders");
+    let row = frame.rows::<f32>(0).expect("floats").next().expect("a row");
+    assert_eq!(row[0], 1.25, "a quarter of the way from 1 to 2");
+    revontulet_testkit::check_gpu(&mixed, 1e-6);
+    assert!(clip.mix_with_next(1.5).is_err(), "a share above 1");
+}
+
+// Only so that this page can be run.
+fn main() {
+    both_ways_give_the_same();
+}
+```
+
+## What a filter has to keep to
+
+- **The same frame, always.** The engine asks for frames in any order, several at
+  once, and may ask again. Nothing may depend on what was asked before. Random
+  numbers come from the frame's number and a seed.
+- **Ask for what is used.** `render` and `plan` only get the frames that `request`
+  named. `request_more` is for filters that have to see a frame first. On a GPU
+  they only see its properties there, and no samples.
+- **No threads, caches or files.** The engine runs many frames at once and keeps
+  those that are needed again.
+- **The same on both ways.** The GPU may be off by a rounding step. `check_gpu`
+  compares both, and does nothing on a computer without a GPU.
+- **Errors, not guesses.** A filter that needs to know the range or the colours
+  refuses a frame that does not state them. Properties come with each frame, so
+  that is found out when rendering. All else is checked when the filter is made.
+- **Fields are two moments.** A filter that mixes rows refuses a frame whose
+  `field_order` says that it is interlaced.
+- **A panic is caught** and becomes an error that names the filter, but is a bug.
+
+Decision 0014 has what the filters here agreed on besides, such as what floats
+stand for.
+
+## So that it can grow
+
+- Settings are a struct with `Default`, `Clone` and `Debug`, marked
+  `#[non_exhaustive]`. A new setting then breaks no script.
+- Give the trait a hidden parent that only `Clip` has, as in `sealed.rs` of
+  `plugins/sharpen`. A new filter then breaks nothing either.
+- Do not use `revontulet_api::internals`. It is not part of the API, and changes
+  without notice.
+- Shaders are WGSL as the `naga` crate reads it. Errors in them only show when
+  they first run, so every path through a shader needs a test on a GPU.

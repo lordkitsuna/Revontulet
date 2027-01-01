@@ -21,5 +21,5 @@ pub(crate) use calculated::calculate;
 pub use condition::Condition;
 pub use formula::Formula;
 pub use formula::PlaneFormulas;
-pub use read::Read;
+pub use read::SampleRead;
 pub(crate) use scale::Scale;

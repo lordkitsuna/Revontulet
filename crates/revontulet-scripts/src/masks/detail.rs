@@ -8,9 +8,9 @@ use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
-use revontulet_filters::Shape;
+use revontulet_filters::SampleRead;
 
 use crate::levels;
 
@@ -113,7 +113,7 @@ pub(crate) fn line_mask(clip: Clip, threshold: f32) -> Result<Clip> {
     let strong = of(1, 24.3 * threshold)?;
     let weak = of(3, 2.0 * threshold)?;
     // The original also needs a strong edge within 4 samples, which this includes.
-    let near = strong.grow(1, Shape::Square)?;
+    let near = strong.grow(1, MaskShape::Square)?;
     let both = Formula::clip(0).min(Formula::clip(1));
     weak.calculate([near], &PlaneFormulas::all(both))
 }
@@ -141,10 +141,10 @@ pub(super) fn extremes(clip: &Clip, radius: usize) -> Result<[Clip; 2]> {
     // One step in three goes as far to the corners as to the sides, which makes a circle.
     let square = radius.div_ceil(3);
     let cross = radius - square;
-    let largest = clip.clone().grow(square, Shape::Square)?;
-    let largest = largest.grow(cross, Shape::Diamond)?;
-    let smallest = clip.clone().shrink(square, Shape::Square)?;
-    let smallest = smallest.shrink(cross, Shape::Diamond)?;
+    let largest = clip.clone().grow(square, MaskShape::Square)?;
+    let largest = largest.grow(cross, MaskShape::Diamond)?;
+    let smallest = clip.clone().shrink(square, MaskShape::Square)?;
+    let smallest = smallest.shrink(cross, MaskShape::Diamond)?;
     Ok([largest, smallest])
 }
 
@@ -172,7 +172,7 @@ fn detail(clip: &Clip, settings: &DetailMaskSettings) -> Result<Clip> {
 fn without_dots() -> Formula {
     let means = [0, 1, 2, 3].map(|first| {
         let [one, other] = [AROUND[first], AROUND[first + 4]]
-            .map(|(right, down)| Formula::from(Read::clip(0).shifted(right, down)));
+            .map(|(right, down)| Formula::from(SampleRead::clip(0).shifted(right, down)));
         (one + other) / 2.0
     });
     let [one, two, three, four] = &means;
@@ -184,12 +184,12 @@ fn without_dots() -> Formula {
 /// Mode 11 of `RemoveGrain`, in the outermost rows and columns too.
 fn softened() -> Formula {
     let weights = [[1.0, 2.0, 1.0], [2.0, 4.0, 2.0], [1.0, 2.0, 1.0]];
-    Read::clip(0).weighted(weights) / 16.0
+    SampleRead::clip(0).weighted(weights) / 16.0
 }
 
 /// The operator of Kirsch: three neighbours beside each other count 5 times, the others -3 times.
 fn kirsch() -> Formula {
-    let near = AROUND.map(|(right, down)| Formula::from(Read::clip(0).shifted(right, down)));
+    let near = AROUND.map(|(right, down)| Formula::from(SampleRead::clip(0).shifted(right, down)));
     let sum = near
         .iter()
         .skip(1)
@@ -204,7 +204,7 @@ fn kirsch() -> Formula {
 }
 
 fn prewitt() -> Formula {
-    let across = Read::clip(0).weighted([[1.0, 0.0, -1.0]; 3]);
-    let down = Read::clip(0).weighted([[1.0; 3], [0.0; 3], [-1.0; 3]]);
+    let across = SampleRead::clip(0).weighted([[1.0, 0.0, -1.0]; 3]);
+    let down = SampleRead::clip(0).weighted([[1.0; 3], [0.0; 3], [-1.0; 3]]);
     (&across * &across + &down * &down).sqrt()
 }

@@ -9,7 +9,7 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
 use revontulet_api::SampleFormat;
 use revontulet_filters::FiltersExt;
-use revontulet_filters::Pick;
+use revontulet_filters::FramePick;
 use revontulet_scripts::ReplaceRepeatedSettings;
 use revontulet_scripts::ScriptsExt;
 use revontulet_testkit::Position;
@@ -93,7 +93,7 @@ fn repeating(truth: &Clip, repeated: &'static [usize]) -> Clip {
     let made = truth
         .clone()
         .rearrange([], truth.info().frame_count, move |n| {
-            Pick::new(0, shown(n))
+            FramePick::new(0, shown(n))
         });
     made.expect("valid")
 }
@@ -184,7 +184,7 @@ fn lost_frames_come_back() {
         let count = left.len();
         let shorter = truth
             .clone()
-            .rearrange([], count, move |n| Pick::new(0, left[n]));
+            .rearrange([], count, move |n| FramePick::new(0, left[n]));
         let shorter = shorter.and_then(|clip| clip.set_frame_rate(Rational::new(18, 1)));
         let made = shorter.and_then(|clip| clip.undo_decimation(4, offset));
         let made = made.expect("valid");

@@ -5,7 +5,7 @@ use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Extreme {
@@ -30,7 +30,7 @@ impl Extreme {
 
     /// Of two rows above, two below and the sample itself.
     fn of_column(self, clip: usize) -> Formula {
-        let read = Read::clip(clip);
+        let read = SampleRead::clip(clip);
         let rows = [-2, -1, 1, 2].map(|down| Formula::from(read.shifted(0, down)));
         rows.into_iter()
             .fold(read.into(), |sum, row| self.of(&sum, row))
@@ -48,7 +48,7 @@ pub(super) fn only_thin(clip: Clip, source: &Clip) -> Result<Clip> {
         let grown = PlaneFormulas::all(first.of_column(0));
         let grown = change.clone().calculate([], &grown)?;
         let around = [[1.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0]];
-        let mean = Read::clip(0).weighted(around) / 8.0;
+        let mean = SampleRead::clip(0).weighted(around) / 8.0;
         let soft = PlaneFormulas::all(first.of(&Formula::clip(0), mean));
         let soft = grown.calculate([], &soft)?;
         soft.calculate([], &PlaneFormulas::all(first.opposite().of_column(0)))

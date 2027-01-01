@@ -7,7 +7,7 @@ use super::formula::Formula;
 use super::formula::Node;
 use super::operation::One;
 use super::operation::Operation;
-use super::read::Read;
+use super::read::SampleRead;
 use super::read::Source;
 
 /// More would take long to compile.
@@ -90,7 +90,7 @@ impl Program {
         &self,
         place: Place,
         made: &mut [Numbers],
-        read_at: impl Fn(Read, [&Numbers; 2], &mut Numbers),
+        read_at: impl Fn(SampleRead, [&Numbers; 2], &mut Numbers),
     ) {
         for (number, step) in self.steps.iter().enumerate() {
             let (before, rest) = made.split_at_mut(number);

@@ -8,8 +8,8 @@ use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
 use revontulet_filters::ResizeKernel;
+use revontulet_filters::SampleRead;
 
 use crate::floats;
 use crate::levels;
@@ -34,13 +34,13 @@ pub(crate) fn scene_starts(clip: Clip, threshold: f32) -> Result<Clip> {
     let info = clip.info().clone();
     let brightness = floats::of(clip.clone().plane(0)?)?;
     // At the first frame, this reads that frame itself.
-    let before = Read::clip(0).later(-1);
+    let before = SampleRead::clip(0).later(-1);
     let change = (Formula::clip(0) - before).abs();
     let change = brightness.calculate([], &PlaneFormulas::all(change))?;
     let change = change.plane_average();
     let white = levels::mask_white(info.sample);
     let is_start = |change: usize| {
-        let change = Formula::from(Read::clip(change).plane(0));
+        let change = Formula::from(SampleRead::clip(change).plane(0));
         Some(change.is_above(threshold + ROUNDING).choose(white, 0.0))
     };
     let mut others = vec![change.clone()];
@@ -75,7 +75,7 @@ pub(crate) fn scene_lengths(
     let length = |begins: fn(isize) -> isize| {
         let mut length = Formula::from(0.0);
         for distance in (1..=frames).rev() {
-            let start = Read::clip(0).later(begins(distance.cast_signed()));
+            let start = SampleRead::clip(0).later(begins(distance.cast_signed()));
             let is_start = Formula::from(start).is_above(0.5);
             length = is_start.choose(0.0, length + 1.0);
         }

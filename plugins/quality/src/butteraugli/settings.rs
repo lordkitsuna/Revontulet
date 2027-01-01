@@ -23,6 +23,7 @@ pub enum ButteraugliResult {
 pub struct ButteraugliSettings {
     /// How bright a sample of 1 is on the screen, in cd/m². From 1 to 10000. The default is 80.
     pub white_brightness: f32,
+    /// What to show of the differences. By default their mean.
     pub result: ButteraugliResult,
 }
 

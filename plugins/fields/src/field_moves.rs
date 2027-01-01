@@ -38,6 +38,7 @@ pub struct FieldChoice {
 }
 
 impl FieldChoice {
+    /// A frame from the top rows of one frame and the bottom rows of another.
     #[must_use]
     pub fn new(top: usize, bottom: usize, order: FieldOrder) -> Self {
         Self { top, bottom, order }

@@ -11,8 +11,8 @@ use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
 use revontulet_filters::ResizeKernel;
+use revontulet_filters::SampleRead;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
 use revontulet_motion::MotionRefineSettings;
@@ -65,7 +65,7 @@ pub(super) fn motion(draft: Clip, range: ColourRange, frames: usize) -> Result<M
 /// Fills in the missing rows on a cubic curve (Catmull-Rom), which looks alike in both fields.
 /// `bobbed` has a frame for each field.
 pub(super) fn draft(bobbed: &Clip, order: FieldOrder) -> Result<Clip> {
-    let row = |down| Formula::from(Read::clip(0).shifted(0, down));
+    let row = |down| Formula::from(SampleRead::clip(0).shifted(0, down));
     let near = (row(-1) + row(1)) * 9.0;
     let made = (near - row(-3) - row(3)) / 16.0;
     let formula = own_rows::is_own(order).choose(Formula::clip(0), made);
@@ -125,7 +125,7 @@ fn mean_over_time(clip: &Clip) -> Result<Clip> {
     let info = clip.info();
     // White if the next frame shows another scene. One sample for each frame, and then as many as
     // each plane has.
-    let next = Formula::from(Read::clip(0).later(1));
+    let next = Formula::from(SampleRead::clip(0).later(1));
     let difference = PlaneFormulas::all((next - Formula::clip(0)).abs());
     let difference = clip.clone().plane(0)?.calculate([], &difference)?;
     let difference = difference.resize(1, 1, ResizeKernel::Mean)?;
@@ -139,9 +139,9 @@ fn mean_over_time(clip: &Clip) -> Result<Clip> {
     let cuts = cuts.collect::<Result<Vec<_>>>()?;
 
     let mean = |cuts: usize| {
-        let sample = |frames| Formula::from(Read::clip(0).later(frames));
+        let sample = |frames| Formula::from(SampleRead::clip(0).later(frames));
         let cut_after = |frames| {
-            let cut = Read::clip(cuts).plane(0).later(frames);
+            let cut = SampleRead::clip(cuts).plane(0).later(frames);
             Formula::from(cut).is_above(0.0)
         };
         let own = || sample(0);

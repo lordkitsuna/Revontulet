@@ -14,7 +14,7 @@ use super::program::Place;
 use super::program::Program;
 use super::program::RUN;
 use super::read::FARTHEST;
-use super::read::Read;
+use super::read::SampleRead;
 use super::read::Source;
 use super::scale::Scale;
 use super::shader;
@@ -105,7 +105,7 @@ impl PlaneProgram {
         rows: &mut dyn Iterator<Item = &mut [T]>,
         to_sample: impl Fn(f32) -> T,
     ) {
-        let of_source = |read: Read| {
+        let of_source = |read: SampleRead| {
             let mut sources = self.sources.iter();
             let source = sources.position(|known| known.source == read.source);
             &samples[source.expect("it is one of them")]
@@ -179,7 +179,7 @@ impl<'frame> Samples<'frame> {
     }
 
     /// Those that a step reads for the samples from `place` on, as numbers.
-    fn copy(&self, place: Place, read: Read, to: &mut Numbers) {
+    fn copy(&self, place: Place, read: SampleRead, to: &mut Numbers) {
         match &self.rows {
             Rows::U8(rows) => copy(rows, place, read, to, |at| {
                 self.scale.to_number(f32::from(at))
@@ -192,7 +192,7 @@ impl<'frame> Samples<'frame> {
     }
 
     /// Those in some columns and rows, as numbers.
-    fn pick(&self, [columns, rows]: [&Numbers; 2], read: Read, to: &mut Numbers) {
+    fn pick(&self, [columns, rows]: [&Numbers; 2], read: SampleRead, to: &mut Numbers) {
         for ((to, column), row) in to.iter_mut().zip(columns).zip(rows) {
             let (column, row) = (whole(*column, read.right), whole(*row, read.down));
             let sample = match &self.rows {
@@ -221,7 +221,7 @@ fn nearest<T: Sample>(rows: &[&[T]], column: usize, row: usize) -> T {
 fn copy<T: Sample>(
     rows: &[&[T]],
     place: Place,
-    read: Read,
+    read: SampleRead,
     to: &mut Numbers,
     to_number: impl Fn(T) -> f32,
 ) {

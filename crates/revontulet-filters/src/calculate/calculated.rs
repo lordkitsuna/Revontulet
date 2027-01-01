@@ -87,7 +87,7 @@ pub(crate) fn apply(clips: Vec<Clip>, parts: Parts<'_>) -> Result<Clip> {
         if info.frame_count != output.frame_count {
             return Err(Error::invalid_argument(
                 name,
-                "clips",
+                "others",
                 format!(
                     "clip {number} has {} frames, but the first has {}",
                     info.frame_count, output.frame_count

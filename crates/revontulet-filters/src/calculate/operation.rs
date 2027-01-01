@@ -1,6 +1,6 @@
 //! What a step of a formula does.
 
-use super::read::Read;
+use super::read::SampleRead;
 
 /// Calculations stay away from what the GPU leaves open, such as roots of negative numbers.
 /// The CPU and the shader do the same about it, as long as no step gets infinite.
@@ -8,9 +8,9 @@ use super::read::Read;
 pub(super) enum Operation {
     /// As the bits of a float, so that it can be compared.
     Constant(u32),
-    Read(Read),
+    Read(SampleRead),
     /// In the column and row that its parts say, and then as far away as the read says.
-    ReadAt(Read),
+    ReadAt(SampleRead),
     Column,
     Row,
     Width,

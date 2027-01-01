@@ -4,9 +4,9 @@ use revontulet_api::Clip;
 use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
-use revontulet_filters::Shape;
+use revontulet_filters::SampleRead;
 
 use super::steps;
 use crate::dehalo;
@@ -23,7 +23,7 @@ pub(crate) fn bright_text_mask(clip: Clip, threshold: f32) -> Result<Clip> {
     let bright = own.is_above(threshold).choose(own, 0.0);
     let found = bright.min(edge_strength()).clamp(0.0, white);
     let found = brightness.calculate([], &PlaneFormulas::all(found))?;
-    let grown = found.grow(4, Shape::Square)?;
+    let grown = found.grow(4, MaskShape::Square)?;
     steps::inflated(steps::inflated(grown)?)
 }
 
@@ -31,7 +31,7 @@ pub(crate) fn bright_text_mask(clip: Clip, threshold: f32) -> Result<Clip> {
 fn edge_strength() -> Formula {
     let beside = [1.0, 2.0, 3.0, 2.0, 1.0];
     let along = [1.0, 1.0, 0.0, -1.0, -1.0];
-    let across = Read::clip(0).weighted(beside.map(|row| along.map(|side| row * side)));
-    let down = Read::clip(0).weighted(along.map(|side| beside.map(|column| column * side)));
+    let across = SampleRead::clip(0).weighted(beside.map(|row| along.map(|side| row * side)));
+    let down = SampleRead::clip(0).weighted(along.map(|side| beside.map(|column| column * side)));
     (&across * &across + &down * &down).sqrt() / 2.0
 }

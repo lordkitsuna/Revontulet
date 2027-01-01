@@ -12,9 +12,9 @@ use revontulet_api::Rational;
 use revontulet_api::Sample;
 use revontulet_api::SampleFormat;
 use revontulet_filters::Borders;
-use revontulet_filters::Direction;
 use revontulet_filters::FiltersExt;
-use revontulet_filters::Pick;
+use revontulet_filters::FramePick;
+use revontulet_filters::StackDirection;
 use revontulet_filters::Turn;
 use revontulet_testkit::Position;
 
@@ -72,7 +72,7 @@ fn frames_play_in_the_order_asked_for() {
     let rate = Rational::new(25, 1);
     let picks = [(1, 2), (0, 0), (0, 0), (2, 4)];
     let made = grey(0, 3).rearrange([grey(1, 3), grey(2, 5)], 4, move |n| {
-        Pick::new(picks[n].0, picks[n].1)
+        FramePick::new(picks[n].0, picks[n].1)
     });
     check_frames(&made.expect("valid"), rate, &picks);
     let backwards = grey(0, 3).reverse().expect("valid");
@@ -110,8 +110,14 @@ fn frames_that_cannot_be_arranged_are_refused() {
     let small = || clip(1, PlaneLayout::Grey, [16, 8], 3);
     assert!(failure(grey(0, 3).interleave([small()])).contains("clip 1"));
     assert!(failure(grey(0, 3).interleave([grey(1, 4)])).contains("4 frames"));
-    assert!(failure(grey(0, 3).rearrange([small()], 3, |n| Pick::new(0, n))).contains("clip 1"));
-    assert!(grey(0, 3).rearrange([], 0, |n| Pick::new(0, n)).is_err());
+    assert!(
+        failure(grey(0, 3).rearrange([small()], 3, |n| FramePick::new(0, n))).contains("clip 1")
+    );
+    assert!(
+        grey(0, 3)
+            .rearrange([], 0, |n| FramePick::new(0, n))
+            .is_err()
+    );
     let error = failure(grey(0, 3).set_frame_rate(Rational::new(0, 1)));
     assert!(
         error.contains("set_frame_rate") && error.contains("0/1"),
@@ -119,11 +125,11 @@ fn frames_that_cannot_be_arranged_are_refused() {
     );
     // This can only be seen when it is rendered.
     let made = grey(0, 3)
-        .rearrange([], 4, |n| Pick::new(0, n))
+        .rearrange([], 4, |n| FramePick::new(0, n))
         .expect("valid");
     assert!(revontulet_testkit::render_frame(&made, 3).is_err());
     let made = grey(0, 3)
-        .rearrange([], 1, |_| Pick::new(1, 0))
+        .rearrange([], 1, |_| FramePick::new(1, 0))
         .expect("valid");
     assert!(revontulet_testkit::render_frame(&made, 0).is_err());
 }
@@ -155,7 +161,7 @@ fn frames_rearranged_on_the_gpu_are_the_right_ones() {
         changed(0).reverse(),
         changed(0).interleave([changed(1)]),
         changed(0).select_every(3, &[2, 1]),
-        changed(0).rearrange([changed(1)], 3, |n| Pick::new(1, 5 - n)),
+        changed(0).rearrange([changed(1)], 3, |n| FramePick::new(1, 5 - n)),
     ] {
         revontulet_testkit::check_gpu(&made.expect("valid"), 0.0);
     }
@@ -209,7 +215,7 @@ fn moved_samples_stay_exact_in_all_formats() {
         (borders.left, borders.top, borders.right) = (4, 3, 2);
         let colour = [16.0, 128.0, 128.0];
         let bordered = clip.clone().add_borders(borders, colour).expect("valid");
-        let stacked = clip.clone().stack([clip.clone()], Direction::Down);
+        let stacked = clip.clone().stack([clip.clone()], StackDirection::Down);
         let stacked = stacked.expect("valid");
         let flipped = clip.clone().turn(Turn::FlipDown).expect("valid");
         for made in [&bordered, &stacked, &flipped] {
@@ -380,10 +386,10 @@ fn colours_state_where_they_lie_after_turning() {
 #[test]
 fn pictures_go_next_to_each_other() {
     for layout in [PlaneLayout::Yuv420, PlaneLayout::Grey] {
-        for direction in [Direction::Across, Direction::Down] {
+        for direction in [StackDirection::Across, StackDirection::Down] {
             // The last one can end inside of a chroma sample.
             let sizes = [8, 20, 11].map(|length| match direction {
-                Direction::Across => [length, 10],
+                StackDirection::Across => [length, 10],
                 _ => [10, length],
             });
             let mut seed = 0;
@@ -398,7 +404,7 @@ fn pictures_go_next_to_each_other() {
             for plane in 0..layout.plane_count() {
                 let parts = clips.each_ref().map(|clip| rows(&rendered(clip, 1), plane));
                 let expected: Vec<Vec<u8>> = match direction {
-                    Direction::Across => (0..parts[0].len())
+                    StackDirection::Across => (0..parts[0].len())
                         .map(|y| parts.iter().flat_map(|part| part[y].clone()).collect())
                         .collect(),
                     _ => parts.concat(),
@@ -412,22 +418,26 @@ fn pictures_go_next_to_each_other() {
         }
     }
     let part = |size| clip(0, PlaneLayout::Yuv420, size, 2);
-    let error = failure(part([8, 8]).stack([part([8, 10])], Direction::Across));
+    let error = failure(part([8, 8]).stack([part([8, 10])], StackDirection::Across));
     assert!(error.contains("clip 1"), "{error}");
-    let error = failure(part([9, 8]).stack([part([8, 8])], Direction::Across));
+    let error = failure(part([9, 8]).stack([part([8, 8])], StackDirection::Across));
     assert!(error.contains("start at 9"), "{error}");
-    let error =
-        failure(part([8, 8]).stack([clip(0, PlaneLayout::Yuv444, [8, 8], 2)], Direction::Down));
+    let error = failure(part([8, 8]).stack(
+        [clip(0, PlaneLayout::Yuv444, [8, 8], 2)],
+        StackDirection::Down,
+    ));
     assert!(error.contains("Yuv444"), "{error}");
     let deep = FrameShape::new(SampleFormat::U10, PlaneLayout::Yuv420, 8, 8);
     let deep = ClipInfo::try_new(deep, 2).expect("a valid clip");
     let deep = revontulet_testkit::generated_clip(deep);
-    let error = failure(part([8, 8]).stack([deep], Direction::Down));
+    let error = failure(part([8, 8]).stack([deep], StackDirection::Down));
     assert!(error.contains("U10"), "{error}");
-    let error = failure(part([8, 8]).stack(vec![part([8, 8]); 14], Direction::Down));
+    let error = failure(part([8, 8]).stack(vec![part([8, 8]); 14], StackDirection::Down));
     assert!(error.contains("15 clips"), "{error}");
-    let error =
-        failure(part([8, 8]).stack([clip(0, PlaneLayout::Yuv420, [8, 8], 3)], Direction::Down));
+    let error = failure(part([8, 8]).stack(
+        [clip(0, PlaneLayout::Yuv420, [8, 8], 3)],
+        StackDirection::Down,
+    ));
     assert!(
         error.contains("others") && error.contains("3 frames"),
         "{error}"
@@ -511,7 +521,7 @@ fn rows_of_interlaced_frames_stay_where_they_are() {
     for refused in [
         interlaced().turn(Turn::FlipDown),
         interlaced().turn(Turn::Left),
-        below(15, FieldOrder::Progressive).stack([interlaced()], Direction::Down),
+        below(15, FieldOrder::Progressive).stack([interlaced()], StackDirection::Down),
         interlaced().add_borders(top, [0.0; 3]),
         // The colours would move by one row.
         colours().add_borders(two, [0.0; 3]),
@@ -525,10 +535,10 @@ fn rows_of_interlaced_frames_stay_where_they_are() {
     bottom.bottom = 3;
     for made in [
         interlaced().turn(Turn::FlipAcross),
-        interlaced().stack([interlaced()], Direction::Across),
+        interlaced().stack([interlaced()], StackDirection::Across),
         interlaced().add_borders(bottom, [0.0; 3]),
         // An even number of rows leaves each in its field.
-        interlaced().stack([interlaced()], Direction::Down),
+        interlaced().stack([interlaced()], StackDirection::Down),
         interlaced().add_borders(two, [0.0; 3]),
         colours().add_borders(four, [0.0; 3]),
     ] {

@@ -7,9 +7,9 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
-use revontulet_filters::Shape;
+use revontulet_filters::SampleRead;
 
 /// Lets `found` grow by one sample at a time, but only to where `allowed` is white too. It
 /// begins where both are.
@@ -17,7 +17,7 @@ pub(crate) fn followed(found: Clip, allowed: &Clip, samples: usize) -> Result<Cl
     let both = PlaneFormulas::all(Formula::clip(0).min(Formula::clip(1)));
     let mut found = found.calculate([allowed.clone()], &both)?;
     for _ in 0..samples {
-        let near = found.grow(1, Shape::Square)?;
+        let near = found.grow(1, MaskShape::Square)?;
         found = near.calculate([allowed.clone()], &both)?;
     }
     Ok(found)
@@ -25,7 +25,7 @@ pub(crate) fn followed(found: Clip, allowed: &Clip, samples: usize) -> Result<Cl
 
 /// The mean of the eight samples around each one, where that is larger.
 pub(crate) fn inflated(clip: Clip) -> Result<Clip> {
-    let around = Read::clip(0).weighted([[1.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0]]);
+    let around = SampleRead::clip(0).weighted([[1.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0]]);
     let formula = Formula::clip(0).max(around / 8.0);
     clip.calculate([], &PlaneFormulas::all(formula))
 }

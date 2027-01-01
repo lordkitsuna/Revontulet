@@ -11,7 +11,7 @@ use revontulet_edges::EdgesExt;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 
 use crate::levels;
 
@@ -40,7 +40,7 @@ pub(crate) fn dark_edge_mask(clip: Clip, blur: f32) -> Result<Clip> {
     // The smallest of a sample and those at its corners.
     let corners = [(-1, -1), (1, -1), (-1, 1), (1, 1)];
     let thin = corners.into_iter().fold(Formula::clip(0), |least, (x, y)| {
-        least.min(Read::clip(0).shifted(x, y))
+        least.min(SampleRead::clip(0).shifted(x, y))
     });
     let thin = dark.calculate([], &PlaneFormulas::all(thin))?;
     let sum = (Formula::clip(1) + kirsch()).min(white);
@@ -55,7 +55,7 @@ fn kirsch() -> Formula {
         [[-3.0, -3.0, 5.0], [-3.0, 0.0, 5.0], [-3.0, -3.0, 5.0]],
         [[-3.0, -3.0, -3.0], [-3.0, 0.0, 5.0], [-3.0, 5.0, 5.0]],
     ];
-    let strengths = kernels.map(|kernel| Read::clip(0).weighted(kernel).abs());
+    let strengths = kernels.map(|kernel| SampleRead::clip(0).weighted(kernel).abs());
     strengths
         .into_iter()
         .fold(Formula::from(0.0), |most, strength| most.max(strength))

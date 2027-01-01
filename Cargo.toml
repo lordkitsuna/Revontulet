@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "plugins/*"]
-# Patched, and only until upstream has the fixes: see its FOXDEN.md.
+# Not ours: see vendor/cros-codecs/FOXDEN.md.
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
@@ -13,7 +13,9 @@ repository = "https://github.com/lordkitsuna/Revontulet"
 publish = false
 
 [workspace.dependencies]
-cros-codecs = { version = "0.0.6", default-features = false }
+# Patched, and only until upstream has the fixes: see its FOXDEN.md. By its path, as
+# `[patch]` would not reach scripts, which have a workspace of their own.
+cros-codecs = { path = "vendor/cros-codecs", default-features = false }
 # The CPU decoders, tested in docs/cpu-decoders.md. Exact versions: a new one
 # has to pass those tests first.
 heifer-av1-dec = "=1.11.0"
@@ -43,9 +45,6 @@ revontulet-source = { path = "crates/revontulet-source" }
 revontulet-testkit = { path = "crates/revontulet-testkit" }
 revontulet-vulkan = { path = "crates/revontulet-vulkan" }
 vulkanalia = { version = "0.35.0", default-features = false, features = ["std", "libloading"] }
-
-[patch.crates-io]
-cros-codecs = { path = "vendor/cros-codecs" }
 
 [workspace.lints.rust]
 # "deny" only so that revontulet-vulkan can allow one module (ADR 0002). Every

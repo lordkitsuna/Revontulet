@@ -7,7 +7,7 @@ use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 
 use crate::floats;
 use crate::scene_starts;
@@ -130,11 +130,11 @@ fn mean_over_time(frames: usize, frame_count: usize, knows_scenes: bool) -> Form
     for (length, direction, there_are) in [(1, -1, Formula::frame()), (2, 1, from_end)] {
         let mut nearest = Formula::clip(0);
         for distance in 1..=frames {
-            let there = Read::clip(0).later(direction * distance.cast_signed());
+            let there = SampleRead::clip(0).later(direction * distance.cast_signed());
             let least = distance as f32 - 0.5;
             let mut next = there_are.is_above(least).choose(there, &nearest);
             if knows_scenes {
-                let is_in_scene = Formula::from(Read::clip(length).plane(0)).is_above(least);
+                let is_in_scene = Formula::from(SampleRead::clip(length).plane(0)).is_above(least);
                 next = is_in_scene.choose(next, nearest);
             }
             sum = sum + &next;

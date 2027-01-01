@@ -11,14 +11,14 @@ pub(super) const FARTHEST: i32 = 1 << 24;
 ///
 /// ```
 /// use revontulet_filters::Formula;
-/// use revontulet_filters::Read;
+/// use revontulet_filters::SampleRead;
 ///
 /// // How much the first clip changed since the frame before.
-/// let before = Read::clip(0).later(-1);
+/// let before = SampleRead::clip(0).later(-1);
 /// let change = (Formula::clip(0) - before).abs();
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Read {
+pub struct SampleRead {
     pub(super) source: Source,
     pub(super) right: i32,
     pub(super) down: i32,
@@ -34,7 +34,7 @@ pub(super) struct Source {
     pub plane: Option<usize>,
 }
 
-impl Read {
+impl SampleRead {
     /// The sample at the same place of a clip. 0 is the one that `calculate` is called on, and
     /// the others follow.
     #[must_use]
@@ -67,11 +67,11 @@ impl Read {
     ///
     /// ```
     /// use revontulet_filters::Formula;
-    /// use revontulet_filters::Read;
+    /// use revontulet_filters::SampleRead;
     ///
     /// // Waves that move the picture to the left and right.
     /// let moved = Formula::column() + (Formula::row() / 20.0).sin() * 8.0;
-    /// let waves = Read::clip(0).at(moved, Formula::row());
+    /// let waves = SampleRead::clip(0).at(moved, Formula::row());
     /// ```
     ///
     /// A place very near the middle between two samples can become one of them on the CPU and the
@@ -96,26 +96,26 @@ impl Read {
     /// brightness:
     ///
     /// ```
-    /// use revontulet_filters::Read;
+    /// use revontulet_filters::SampleRead;
     ///
-    /// let soft = Read::clip(0).weighted([[1.0, 2.0, 1.0]; 3]) / 12.0;
+    /// let soft = SampleRead::clip(0).weighted([[1.0, 2.0, 1.0]; 3]) / 12.0;
     /// ```
     ///
-    /// With an even number of weights, there is one more to the left, or above.
+    /// With an even number of weights, there is one more to the left, or above. Rows can be lists
+    /// too, if their length is only known when a program runs. Each has its own middle.
     #[must_use]
-    pub fn weighted<const ACROSS: usize, const DOWN: usize>(
-        self,
-        weights: [[f32; ACROSS]; DOWN],
-    ) -> Formula {
+    pub fn weighted<Row: AsRef<[f32]>>(self, weights: impl AsRef<[Row]>) -> Formula {
+        let weights = weights.as_ref();
         let mut parts = Vec::new();
         for (down, row) in weights.iter().enumerate() {
+            let row = row.as_ref();
             for (right, &weight) in row.iter().enumerate() {
                 if weight == 0.0 {
                     continue;
                 }
                 let read = Self {
-                    right: moved(self.right, right, ACROSS),
-                    down: moved(self.down, down, DOWN),
+                    right: moved(self.right, right, row.len()),
+                    down: moved(self.down, down, weights.len()),
                     ..self
                 };
                 parts.push(Formula::from(read) * weight);

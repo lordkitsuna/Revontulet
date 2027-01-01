@@ -8,7 +8,7 @@ use revontulet_filters::Condition;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 
 use crate::VinverseSettings;
 use crate::vinverse;
@@ -110,19 +110,19 @@ fn first_sample(clip: Clip) -> Result<Clip> {
 
 /// Whether a clip is not black, so many frames later. After the last frame, that one counts.
 fn is_set(clip: usize, later: isize) -> Condition {
-    Formula::from(Read::clip(clip).later(later)).is_above(0.5)
+    Formula::from(SampleRead::clip(clip).later(later)).is_above(0.5)
 }
 
 /// The picture of another frame, with what the current one states.
 fn moved(clip: &Clip, later: isize) -> Result<Clip> {
-    let other = Formula::from(Read::clip(0).later(later));
+    let other = Formula::from(SampleRead::clip(0).later(later));
     clip.clone().calculate([], &PlaneFormulas::all(other))
 }
 
 /// The picture B for each frame that is a blend of A and B, with one of B and C after it. It is what is
 /// left of both blends without half of A and half of C.
 fn taken_apart(matched: &Clip, source: BlendedSource) -> Result<Clip> {
-    let read = |clip, later| Formula::from(Read::clip(clip).later(later));
+    let read = |clip, later| Formula::from(SampleRead::clip(clip).later(later));
     let last = matched.info().frame_count as f32 - 1.0;
     // Where there is no such frame, the last one counts.
     let second_after = |clip| {

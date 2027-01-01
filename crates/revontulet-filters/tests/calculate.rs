@@ -11,7 +11,7 @@ use revontulet_api::SampleFormat;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_testkit::Position;
 
 const SIZE: [usize; 2] = [150, 20];
@@ -130,7 +130,7 @@ fn reads_can_be_calculated_with() {
     let clip = painted(SampleFormat::F32, PlaneLayout::Grey, |at| {
         at.x as f32 / 255.0
     });
-    let read = Read::clip(0);
+    let read = SampleRead::clip(0);
     let formula = (2.0 * read.shifted(1, 0) - read) / 2.0 + -read;
     let clip = clip.calculate([], &PlaneFormulas::all(formula));
     let found = made(&clip.expect("valid"), 0, 0)[2][40] * 255.0;
@@ -275,7 +275,7 @@ fn reads_find_their_samples() {
         (-200, 0, 2),
         (i32::MAX, i32::MIN, 0),
     ] {
-        let read = Read::clip(0).shifted(right, down).later(later);
+        let read = SampleRead::clip(0).shifted(right, down).later(later);
         let formulas = PlaneFormulas::new([Some(read.into()), Some(read.plane(2).into()), None]);
         let clip = first.clone().calculate([], &formulas).expect("valid");
         for n in 0..4 {
@@ -295,11 +295,11 @@ fn reads_find_their_samples() {
     }
     // A plane of floats without colour is grey in the first one.
     let float = painted(SampleFormat::F32, PlaneLayout::Yuv444, |_| 0.0);
-    let grey = float.calculate([], &PlaneFormulas::first(Read::clip(0).plane(1)));
+    let grey = float.calculate([], &PlaneFormulas::first(SampleRead::clip(0).plane(1)));
     let found = made(&grey.expect("valid"), 0, 0)[0][0];
     assert!((found - 128.0 / 255.0).abs() < 1e-5, "{found}");
     // Another clip with another format.
-    let masked = first.calculate([mask], &PlaneFormulas::first(Read::clip(1).later(1)));
+    let masked = first.calculate([mask], &PlaneFormulas::first(SampleRead::clip(1).later(1)));
     let found = made(&masked.expect("valid"), 2, 0);
     assert_eq!((found[0][0], found[11][149]), (100.0, 111.0));
 }
@@ -334,12 +334,46 @@ fn formulas_can_be_sorted() {
 }
 
 #[test]
+fn lists_are_sorted_like_arrays() {
+    for count in [0, 1, 2, 3, 7, 12] {
+        let numbers = (0..count).map(|number| (number * 5 % 13) as f32);
+        let mut expected: Vec<f32> = numbers.clone().collect();
+        expected.sort_by(f32::total_cmp);
+        let sorted = Formula::sorted_list(numbers.map(Formula::from));
+        assert_eq!(sorted.len(), expected.len(), "{count} formulas");
+        for (place, (formula, expected)) in sorted.into_iter().zip(expected).enumerate() {
+            let clip = painted(SampleFormat::U8, PlaneLayout::Grey, |_| 0.0);
+            let clip = clip.calculate([], &PlaneFormulas::all(formula));
+            let found = made(&clip.expect("valid"), 0, 0)[0][0];
+            assert_eq!(found, expected, "place {place} of {count}");
+        }
+    }
+}
+
+/// Each row has its own middle: the first adds the sample to the left and the one itself, and
+/// the last that and both neighbours. The one between adds nothing.
+#[test]
+fn weights_can_be_lists_of_any_length() {
+    let paint = |at: Position| (at.x * 3 + at.y * 7) as f32;
+    let clip = painted(SampleFormat::F32, PlaneLayout::Grey, paint);
+    let weights: Vec<Vec<f32>> = vec![vec![1.0, 2.0], vec![], vec![4.0, 8.0, 16.0]];
+    let formula = SampleRead::clip(0).weighted(&weights);
+    let clip = clip.calculate([], &PlaneFormulas::all(formula));
+    let found = made(&clip.expect("valid"), 0, 0)[6][10];
+    let at = |x: usize, y: usize| (x * 3 + y * 7) as f32;
+    let above = at(9, 5) + 2.0 * at(10, 5);
+    let below = 4.0 * at(9, 7) + 8.0 * at(10, 7) + 16.0 * at(11, 7);
+    let expected = above + below;
+    assert!((found - expected).abs() < 0.001, "{found}, not {expected}");
+}
+
+#[test]
 fn places_can_be_calculated() {
     let number = |x: usize, y: usize, frame: usize| (x * 3 + y * 29 + frame * 50) % 251;
     let (x, y) = (Formula::column, Formula::row);
     let last = [SIZE[0] as isize - 1, SIZE[1] as isize - 1];
     type Expected = fn(isize, isize) -> [isize; 2];
-    let from = Read::clip(0);
+    let from = SampleRead::clip(0);
     let cases: [(Formula, Expected); 7] = [
         (from.at(149.0 - x(), 19.0 - y()), |x, y| [149 - x, 19 - y]),
         // Mirrored at the left and the top.
@@ -404,7 +438,7 @@ fn a_place_that_is_no_number_is_the_first() {
             at.x as f32 / 255.0
         }
     });
-    let formula = Read::clip(0).shifted(5, 4).at(Formula::clip(0), 0.0);
+    let formula = SampleRead::clip(0).shifted(5, 4).at(Formula::clip(0), 0.0);
     let clip = clip.calculate([], &PlaneFormulas::all(formula));
     let made = made(&clip.expect("a valid formula"), 0, 0);
     assert!(
@@ -423,7 +457,7 @@ fn calculated_places_are_in_the_right_plane() {
         paint(at) + 100.0 / 255.0
     });
     let first = || Formula::from(0.0);
-    let read = Read::clip(1).later(1).plane(0);
+    let read = SampleRead::clip(1).later(1).plane(0);
     let formula = read.at(first() + 7.0, Formula::row()) + read - Formula::column();
     let made_clip = clip.calculate([other], &PlaneFormulas::new([None, None, Some(formula)]));
     let made = made(&made_clip.expect("valid"), 2, 2);
@@ -440,7 +474,7 @@ fn weighted_sums_have_their_weights_in_place() {
     let paint = |at: Position| ((at.x * at.x + 3 * at.y * at.y + at.x * at.y) % 97) as f32;
     let clip = painted(SampleFormat::U8, PlaneLayout::Grey, paint);
     let weights = [[1.0, -2.0, 3.0], [0.0, 5.0, 0.0]];
-    let formula = Read::clip(0).shifted(2, 1).weighted(weights) / 8.0 + 60.0;
+    let formula = SampleRead::clip(0).shifted(2, 1).weighted(weights) / 8.0 + 60.0;
     let made = made(
         &clip
             .calculate([], &PlaneFormulas::all(formula))
@@ -461,7 +495,7 @@ fn weighted_sums_have_their_weights_in_place() {
         let expected = sum / 8.0 + 60.0;
         assert!((made[y][x] - expected).abs() <= 0.5, "{x}, {y}");
     }
-    let nothing = PlaneFormulas::all(Read::clip(0).weighted([[0.0]]));
+    let nothing = PlaneFormulas::all(SampleRead::clip(0).weighted([[0.0]]));
     let clip = painted(SampleFormat::U8, PlaneLayout::Grey, |_| 9.0);
     assert_eq!(
         self::made(&clip.calculate([], &nothing).expect("valid"), 0, 0)[0][0],
@@ -495,21 +529,21 @@ fn rows_of_interlaced_frames_stay_apart() {
             made.expect("valid")
         };
         // The other clip is not interlaced.
-        let read = Read::clip(0).shifted(3, 0) + Read::clip(1).shifted(0, 1);
+        let read = SampleRead::clip(0).shifted(3, 0) + SampleRead::clip(1).shifted(0, 1);
         let fine = calculated(read);
         assert_eq!(made(&fine, 0, 0)[0][0], 57.0);
         let (right, row) = (|| Formula::column() + 3.0, Formula::row);
-        let read = Read::clip(0).at(right(), row()) + Read::clip(1).at(right(), 0.0);
+        let read = SampleRead::clip(0).at(right(), row()) + SampleRead::clip(1).at(right(), 0.0);
         assert_eq!(made(&calculated(read), 0, 0)[0][0], 57.0);
         let frame = revontulet_testkit::render_frame(&fine, 0).expect("it renders");
         assert_eq!(frame.properties().field_order, order, "it states the same");
         for mixed in [
-            Read::clip(0).shifted(0, 1) + 1.0,
-            Read::clip(0).shifted(0, -1) + Read::clip(0),
-            Read::clip(0) + Read::clip(0).shifted(0, 2),
-            Read::clip(0).at(0.0, row() + 2.0),
-            Read::clip(0).at(0.0, Formula::column()),
-            Read::clip(0).shifted(0, 1).at(0.0, row()),
+            SampleRead::clip(0).shifted(0, 1) + 1.0,
+            SampleRead::clip(0).shifted(0, -1) + SampleRead::clip(0),
+            SampleRead::clip(0) + SampleRead::clip(0).shifted(0, 2),
+            SampleRead::clip(0).at(0.0, row() + 2.0),
+            SampleRead::clip(0).at(0.0, Formula::column()),
+            SampleRead::clip(0).shifted(0, 1).at(0.0, row()),
         ] {
             let mixed = calculated(mixed);
             let error = revontulet_testkit::render_frame(&mixed, 0).expect_err("interlaced");
@@ -530,19 +564,19 @@ fn what_cannot_be_calculated_is_refused() {
     let all = |formula: Formula| failure(PlaneFormulas::all(formula));
     assert!(all(Formula::clip(2)).contains("clip 2, but there are 2"));
     assert!(all(Formula::clip(1)).contains("clip 1 has no plane 1"));
-    assert!(all(Read::clip(0).plane(1).into()).contains("75 by 10"));
+    assert!(all(SampleRead::clip(0).plane(1).into()).contains("75 by 10"));
     assert!(all(Formula::clip(0) + f32::NAN).contains("NaN"));
     assert!(all(Formula::from(1e30) * 1e30).contains("inf"));
     let many = |count| {
         // Both name the same plane.
-        let first = Formula::clip(0) + Read::clip(0).plane(0);
-        (1..count).fold(first, |sum, later| sum + Read::clip(0).later(later))
+        let first = Formula::clip(0) + SampleRead::clip(0).plane(0);
+        (1..count).fold(first, |sum, later| sum + SampleRead::clip(0).later(later))
     };
     assert!(failure(PlaneFormulas::first(many(15))).contains("15 different"));
     let most = grey.clone().calculate([], &PlaneFormulas::first(many(14)));
     revontulet_testkit::check_gpu(&most.expect("14 are possible"), 1.0);
     // The same plane by its number, and at a calculated place, is no other one.
-    let again = Read::clip(0).at(0.0, 0.0) + Read::clip(0).plane(0).at(1.0, 0.0);
+    let again = SampleRead::clip(0).at(0.0, 0.0) + SampleRead::clip(0).plane(0).at(1.0, 0.0);
     let most = grey
         .clone()
         .calculate([], &PlaneFormulas::first(many(14) + again));
@@ -555,7 +589,7 @@ fn what_cannot_be_calculated_is_refused() {
     assert!(clip().calculate([], &longest).is_ok());
     let other_way = (0..100_000).fold(Formula::clip(0), |sum, number| number as f32 + sum);
     assert!(all(other_way).contains("1000 operations"));
-    let wide = Read::clip(0).weighted([[1.0; 65]; 65]);
+    let wide = SampleRead::clip(0).weighted([[1.0; 65]; 65]);
     assert!(failure(PlaneFormulas::first(wide)).contains("4096 operations"));
 
     let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 32, 32);
@@ -580,7 +614,7 @@ fn many_weights_can_be_added_up() {
     let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
     let paint = |at: revontulet_testkit::Position| (at.x * 5 + at.y) as f32 / 255.0;
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-    let mean = Read::clip(0).weighted([[1.0; 33]; 33]) / 1089.0;
+    let mean = SampleRead::clip(0).weighted([[1.0; 33]; 33]) / 1089.0;
     let made = clip
         .calculate([], &PlaneFormulas::all(mean))
         .expect("valid");

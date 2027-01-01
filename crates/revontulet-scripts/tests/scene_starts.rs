@@ -11,7 +11,7 @@ use revontulet_api::SampleFormat;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_scripts::ScriptsExt;
 use revontulet_testkit::Position;
 
@@ -135,7 +135,7 @@ fn formulas_can_look_ahead() {
         .clone()
         .scene_starts(25.3)
         .expect("a valid threshold");
-    let is_next = Formula::from(Read::clip(1).later(1)).is_above(0.0);
+    let is_next = Formula::from(SampleRead::clip(1).later(1)).is_above(0.0);
     let is_end = is_next & Formula::frame().is_below(last);
     let ends = source.calculate([mask], &PlaneFormulas::all(is_end.choose(255.0, 0.0)));
     let ends = ends.expect("every plane fits");

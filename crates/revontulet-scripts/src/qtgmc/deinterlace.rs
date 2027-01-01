@@ -8,7 +8,7 @@ use revontulet_doubling::FilledRows;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_motion::DegrainSettings;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
@@ -349,7 +349,8 @@ impl Deinterlacer<'_> {
         if self.settings.source_match == QtgmcSourceMatch::Once {
             return Ok(matched);
         }
-        let soft = Read::clip(0).weighted([[1.0, 2.0, 1.0], [2.0, 4.0, 2.0], [1.0, 2.0, 1.0]]);
+        let soft =
+            SampleRead::clip(0).weighted([[1.0, 2.0, 1.0], [2.0, 4.0, 2.0], [1.0, 2.0, 1.0]]);
         let own = Formula::clip(0);
         let sharp = &own + (&own - soft / 16.0) * ENHANCEMENT;
         let sharp = matched.calculate([], &PlaneFormulas::all(sharp))?;

@@ -21,8 +21,8 @@ use revontulet_filters::Conversion;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
 use revontulet_filters::ResizeKernel;
+use revontulet_filters::SampleRead;
 use revontulet_grain::DebandSettings;
 use revontulet_grain::GrainExt;
 use revontulet_motion::CompensateSettings;
@@ -287,7 +287,7 @@ fn all_lines(clip: Clip) -> Result<Clip> {
     let thin = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
         .into_iter()
         .fold(Formula::clip(0), |least, (x, y)| {
-            least.min(Read::clip(0).shifted(x, y))
+            least.min(SampleRead::clip(0).shifted(x, y))
         });
     let mut masks = Vec::new();
     for cut in [0.000_125, 0.002_5, 0.005_5] {
@@ -410,7 +410,7 @@ fn mirrored(right: f32) -> Formula {
     let from_left = (place + 0.5).abs() - 0.5;
     let beyond = from_left.clone() - (Formula::width() - 1.0);
     let column = from_left - (beyond * 2.0 - 1.0).max(0.0);
-    Read::clip(0).at(column, Formula::row())
+    SampleRead::clip(0).at(column, Formula::row())
 }
 
 #[test]

@@ -10,8 +10,8 @@ use revontulet_filters::Borders;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
 use revontulet_filters::ResizeKernel;
+use revontulet_filters::SampleRead;
 
 use crate::levels;
 
@@ -156,7 +156,7 @@ pub(crate) fn overlay(clip: Clip, over: Clip, settings: &OverlaySettings) -> Res
     let mask = placed(mask)?;
     let mut clips = vec![placed(over)?, mask.clone()];
     let mixed = |mask| {
-        let share = Formula::from(Read::clip(mask).plane(0)) / white;
+        let share = Formula::from(SampleRead::clip(mask).plane(0)) / white;
         Formula::clip(0) + (Formula::clip(1) - Formula::clip(0)) * share
     };
     let luma = info.plane_size(0);

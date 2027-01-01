@@ -17,8 +17,8 @@ use revontulet_doubling::Nnedi3Window;
 use revontulet_fields::FieldsExt;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Shape;
 use revontulet_scripts::QtgmcBackBlend;
 use revontulet_scripts::QtgmcLossless;
 use revontulet_scripts::QtgmcNoise;
@@ -301,9 +301,9 @@ fn the_last_limit_holds_the_result() {
     let bobbed = bobbed(source, order);
     let least = bobbed
         .clone()
-        .shrink(1, Shape::Square)
+        .shrink(1, MaskShape::Square)
         .expect("a valid radius");
-    let most = bobbed.grow(1, Shape::Square).expect("a valid radius");
+    let most = bobbed.grow(1, MaskShape::Square).expect("a valid radius");
     let [least, most] = [least, most].map(|clip| render(&clip, 4));
     let rows = made.rows::<u8>(0).expect("8 bits");
     let least = least.rows::<u8>(0).expect("8 bits");

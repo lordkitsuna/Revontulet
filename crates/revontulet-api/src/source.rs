@@ -27,7 +27,8 @@ pub trait Source: Send + Sync + 'static {
 
 /// Reads the frames of one [`Source`] for one render.
 pub trait SourceReader {
-    /// Reads frame `n`. Frames may be asked for in any order, mostly rising.
+    /// Reads frame `n`, into main memory. The engine takes it to the GPU where
+    /// that is needed. Frames may be asked for in any order, mostly rising.
     /// The same number must always give the same frame.
     ///
     /// # Errors

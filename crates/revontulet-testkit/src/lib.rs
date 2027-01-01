@@ -1,12 +1,15 @@
 //! Test clips, comparisons and plugin tests.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 mod blend_previous;
 mod checksum;
 mod difference;
 mod generated;
 mod gpu;
+#[cfg(doctest)]
+mod guide;
 mod painted;
 mod reference;
 

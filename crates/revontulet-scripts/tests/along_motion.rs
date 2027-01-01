@@ -14,7 +14,7 @@ use revontulet_api::SampleFormat;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_motion::Motion;
 use revontulet_motion::MotionExt;
 use revontulet_motion::MotionSearchSettings;
@@ -140,7 +140,7 @@ fn the_row_has_the_frames_around_in_their_order() {
     for offset in -2_isize..=2 {
         let made = clip.clone().filter_along_motion(&motion, 2, |row| {
             assert_eq!(row.info().frame_count, 5 * FRAMES, "five for each");
-            let other = Formula::from(Read::clip(0).later(offset));
+            let other = Formula::from(SampleRead::clip(0).later(offset));
             row.calculate([], &PlaneFormulas::all(other))
         });
         let made = made.expect("valid");

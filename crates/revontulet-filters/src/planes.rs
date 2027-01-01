@@ -6,7 +6,7 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 
 use crate::Formula;
-use crate::Read;
+use crate::SampleRead;
 use crate::calculate;
 use crate::calculate::Kind;
 use crate::calculate::Parts;
@@ -31,7 +31,7 @@ pub(crate) fn plane(clip: Clip, plane: usize) -> Result<Clip> {
     let parts = Parts {
         name: NAME,
         output,
-        formulas: &[Some(Read::clip(0).plane(plane).into())],
+        formulas: &[Some(SampleRead::clip(0).plane(plane).into())],
         kind: Kind::Calculates,
     };
     calculate::apply(vec![clip], parts)
@@ -70,7 +70,7 @@ pub(crate) fn join_planes(clips: [Clip; 3], layout: PlaneLayout) -> Result<Clip>
         }
     }
     let formulas: Vec<Option<Formula>> = (0..clips.len())
-        .map(|clip| Some(Read::clip(clip).plane(0).into()))
+        .map(|clip| Some(SampleRead::clip(clip).plane(0).into()))
         .collect();
     let parts = Parts {
         name: NAME,

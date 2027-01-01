@@ -5,12 +5,12 @@ use revontulet_api::Result;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
+use revontulet_filters::SampleRead;
 use revontulet_smooth::SmoothExt;
 
 /// A mean of 3x3 samples that count 1, 2 or 4 times.
 pub(super) fn soft() -> Formula {
-    Read::clip(0).weighted([[1.0, 2.0, 1.0], [2.0, 4.0, 2.0], [1.0, 2.0, 1.0]]) / 16.0
+    SampleRead::clip(0).weighted([[1.0, 2.0, 1.0], [2.0, 4.0, 2.0], [1.0, 2.0, 1.0]]) / 16.0
 }
 
 /// The one in the middle of the clip itself, a binomial mean of it and its median. That smooths
@@ -20,7 +20,7 @@ pub(super) fn least_changed(clip: Clip, radius: usize) -> Result<Clip> {
         soft()
     } else {
         let weights = [1.0, 4.0, 6.0, 4.0, 1.0];
-        Read::clip(0).weighted(weights.map(|down| weights.map(|right| down * right))) / 256.0
+        SampleRead::clip(0).weighted(weights.map(|down| weights.map(|right| down * right))) / 256.0
     };
     let soft = clip.clone().calculate([], &PlaneFormulas::all(soft))?;
     let median = clip.clone().median(radius)?;
@@ -35,8 +35,8 @@ pub(super) fn least_changed(clip: Clip, radius: usize) -> Result<Clip> {
 /// How strong edges are, by the operator of Prewitt.
 pub(crate) fn edges(clip: Clip) -> Result<Clip> {
     let sides = [1.0, 0.0, -1.0];
-    let across = Read::clip(0).weighted([sides; 3]);
-    let down = Read::clip(0).weighted(sides.map(|weight| [weight; 3]));
+    let across = SampleRead::clip(0).weighted([sides; 3]);
+    let down = SampleRead::clip(0).weighted(sides.map(|weight| [weight; 3]));
     let strength = (&across * &across + &down * &down).sqrt();
     let strength = strength.clamp(0.0, 255.0);
     clip.calculate([], &PlaneFormulas::all(strength))

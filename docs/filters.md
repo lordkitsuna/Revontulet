@@ -41,17 +41,17 @@ Formulas are Rust values (decision 0021). This is how to write what `Expr` has:
 
 | `akarin.Expr` | `calculate` |
 |---|---|
-| `x[-1,2]` | `Read::clip(0).shifted(-1, 2)` |
+| `x[-1,2]` | `SampleRead::clip(0).shifted(-1, 2)` |
 | `X`, `Y`, `N`, `width`, `height` | `Formula::column()`, `row()`, `frame()`, `width()`, `height()` |
-| `x[]` | `Read::clip(0).at(column, row)` |
+| `x[]` | `SampleRead::clip(0).at(column, row)` |
 | `sin`, `cos`, `floor`, `round`, `trunc`, `clamp` | `.sin()`, `.cos()`, `.floor()`, `.round()`, `.trunc()`, `.clamp(.., ..)` |
 | `**`, `%` | `.pow(..)`, `%` |
 | `sort3`, `sort5` and so on | `Formula::sorted([..])`, the smallest first |
 | variables | Rust variables |
-| `x[-1,2]:m`, mirrored edges | `Read::clip(0).at(..)` with a place that turns back, as below |
+| `x[-1,2]:m`, mirrored edges | `SampleRead::clip(0).at(..)` with a place that turns back, as below |
 | `x.Prop`, operations on bits | missing |
 
-`Read::clip(0).later(1)` reads another frame, for which neither has a word.
+`SampleRead::clip(0).later(1)` reads another frame, for which neither has a word.
 
 Some filters are one formula here. `AdaptiveBinarize(clip, blurred, c)` of vszip makes white where
 `clip` is darker than its blurred self by `c` or more:
@@ -66,7 +66,7 @@ fn mirrored(right: f32) -> Formula {
     let from_left = (place + 0.5).abs() - 0.5;
     let beyond = from_left.clone() - (Formula::width() - 1.0);
     let column = from_left - (beyond * 2.0 - 1.0).max(0.0);
-    Read::clip(0).at(column, Formula::row())
+    SampleRead::clip(0).at(column, Formula::row())
 }
 ```
 
@@ -91,7 +91,7 @@ The rest of the small functions of VapourSynth that scripts are made of:
 | `PlaneStats`, `PlaneMinMax`, `PlaneAverage` | `plane_minimum`, `plane_maximum`, `plane_average` |
 | `MaskedMerge` | `merge` |
 | `BoxBlur`, a plain `TCanny` | `blur` with `Blur::Mean`, `Blur::Gaussian` |
-| `Convolution`, `Sobel`, `Prewitt` | `Read::weighted` in a formula |
+| `Convolution`, `Sobel`, `Prewitt` | `SampleRead::weighted` in a formula |
 | `Merge`, `MakeDiff`, `MergeDiff`, `Binarize`, `Invert`, `Levels`, `Limiter`, `Lut` | a formula |
 | `ShufflePlanes`, `SplitPlanes` | `plane`, `join_planes` |
 | `SelectEvery`, `Interleave`, `Reverse`, `AssumeFPS` | `select_every`, `interleave`, `reverse`, `set_frame_rate` |
@@ -1637,8 +1637,8 @@ Other masks take a few lines. This shows how much the samples around differ, as 
 vs-jetpack does with its default radius:
 
 ```rust
-let largest = clip.clone().grow(2, Shape::Round)?;
-let smallest = clip.shrink(2, Shape::Round)?;
+let largest = clip.clone().grow(2, MaskShape::Round)?;
+let smallest = clip.shrink(2, MaskShape::Round)?;
 let difference = PlaneFormulas::all(Formula::clip(0) - Formula::clip(1));
 let mask = largest.calculate([smallest], &difference)?;
 ```
@@ -1740,7 +1740,7 @@ edges.blur = 1.0;
 let thin = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
     .into_iter()
     .fold(Formula::clip(0), |least, (x, y)| {
-        least.min(Read::clip(0).shifted(x, y))
+        least.min(SampleRead::clip(0).shifted(x, y))
     });
 let mut masks = Vec::new();
 for cut in [0.000_125, 0.002_5, 0.005_5] {
@@ -1794,7 +1794,7 @@ Differences on purpose:
 - `scene_starts` makes white and black frames in the format of the clip, where `SCDetect` writes
   frame properties. `threshold` is in steps of 8-bit video: 0.1 is 25.5 here. RGB is refused, and
   the original takes red for it. The first frame begins none, where the original marks it if the
-  second one begins a scene. For `_SceneChangeNext`, read `Read::clip(1).later(1)`. In the last frame
+  second one begins a scene. For `_SceneChangeNext`, read `SampleRead::clip(1).later(1)`. In the last frame
   that is the frame itself, so leave it out with `Formula::frame().is_below(last)`.
 - `combed_frames` makes white and black frames too, where `IsCombed` writes a property, and also
   takes floats. It counts the combed samples as the original's C++ code does (2026-12-31): on eight

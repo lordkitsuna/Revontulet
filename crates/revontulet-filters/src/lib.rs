@@ -1,6 +1,7 @@
 //! Built-in filters, written as ordinary plugins.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 mod blur;
 mod calculate;
@@ -31,13 +32,13 @@ pub use blur::Blur;
 pub use calculate::Condition;
 pub use calculate::Formula;
 pub use calculate::PlaneFormulas;
-pub use calculate::Read;
+pub use calculate::SampleRead;
 pub use compose::Borders;
-pub use compose::Direction;
+pub use compose::StackDirection;
 pub use convert::Conversion;
 pub use convert::Dither;
 pub use filters_ext::FiltersExt;
-pub use masks::Shape;
-pub use rearrange::Pick;
+pub use masks::MaskShape;
+pub use rearrange::FramePick;
 pub use resize_kernel::ResizeKernel;
 pub use turn::Turn;

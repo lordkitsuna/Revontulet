@@ -8,8 +8,8 @@ use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Shape;
 
 use super::detail;
 use crate::dehalo;
@@ -92,7 +92,7 @@ pub(crate) fn texture_mask(clip: Clip, settings: &TextureMaskSettings) -> Result
     let calm = |strongest: f32, samples| {
         let is_calm = Formula::clip(0).is_below(strongest).choose(WHITE, 0.0);
         let calm = edges.clone().calculate([], &PlaneFormulas::all(is_calm))?;
-        calm.shrink(samples, Shape::Square)
+        calm.shrink(samples, MaskShape::Square)
     };
     let [own, far_calm, near_calm] = [0, 1, 2].map(Formula::clip);
     let all = PlaneFormulas::all(own.min(far_calm).min(near_calm));

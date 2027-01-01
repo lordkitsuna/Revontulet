@@ -44,7 +44,7 @@ pub(crate) fn splice(clips: Vec<Clip>) -> Result<Clip> {
 }
 
 fn invalid(reason: String) -> Error {
-    Error::invalid_argument(NAME, "clips", reason)
+    Error::invalid_argument(NAME, "others", reason)
 }
 
 struct Splice {

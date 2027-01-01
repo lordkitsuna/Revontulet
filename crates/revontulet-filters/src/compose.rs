@@ -6,7 +6,7 @@ use revontulet_api::Error;
 use revontulet_api::Result;
 
 use crate::Formula;
-use crate::Read;
+use crate::SampleRead;
 use crate::calculate;
 use crate::calculate::Kind;
 use crate::calculate::Parts;
@@ -19,7 +19,7 @@ const MAX_CLIPS: usize = 14;
 /// Which way pictures follow each other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Direction {
+pub enum StackDirection {
     /// From left to right.
     Across,
     /// From top to bottom.
@@ -41,7 +41,7 @@ pub struct Borders {
 }
 
 /// There is at least one clip.
-pub(crate) fn stack(clips: Vec<Clip>, direction: Direction) -> Result<Clip> {
+pub(crate) fn stack(clips: Vec<Clip>, direction: StackDirection) -> Result<Clip> {
     const NAME: &str = "stack";
     let invalid = |reason| Error::invalid_argument(NAME, "others", reason);
     if clips.len() > MAX_CLIPS {
@@ -53,13 +53,13 @@ pub(crate) fn stack(clips: Vec<Clip>, direction: Direction) -> Result<Clip> {
     let mut output = clips[0].info().clone();
     // How long a clip is in the direction, and to the side.
     let sides = |info: &ClipInfo| match direction {
-        Direction::Across => (info.width, info.height),
-        Direction::Down => (info.height, info.width),
+        StackDirection::Across => (info.width, info.height),
+        StackDirection::Down => (info.height, info.width),
     };
     let step = chroma_grid::subsampling(output.layout);
     let step = match direction {
-        Direction::Across => step.width,
-        Direction::Down => step.height,
+        StackDirection::Across => step.width,
+        StackDirection::Down => step.height,
     };
     let mut ends = Vec::with_capacity(clips.len());
     let mut length = 0_usize;
@@ -92,25 +92,25 @@ pub(crate) fn stack(clips: Vec<Clip>, direction: Direction) -> Result<Clip> {
         ends.push(length);
     }
     match direction {
-        Direction::Across => output.width = length,
-        Direction::Down => output.height = length,
+        StackDirection::Across => output.width = length,
+        StackDirection::Down => output.height = length,
     }
     output.validate()?;
     let mut formulas = Vec::with_capacity(output.plane_count());
     for plane in 0..output.plane_count() {
         let step = if plane == 0 { 1 } else { step };
         let place = match direction {
-            Direction::Across => Formula::column(),
-            Direction::Down => Formula::row(),
+            StackDirection::Across => Formula::column(),
+            StackDirection::Down => Formula::row(),
         };
         let mut formula: Option<Formula> = None;
         for clip in (0..clips.len()).rev() {
             let start = clip.checked_sub(1).map_or(0, |before| ends[before] / step);
             let back = -(start as i32);
-            let read = Read::clip(clip);
+            let read = SampleRead::clip(clip);
             let own = Formula::from(match direction {
-                Direction::Across => read.shifted(back, 0),
-                Direction::Down => read.shifted(0, back),
+                StackDirection::Across => read.shifted(back, 0),
+                StackDirection::Down => read.shifted(0, back),
             });
             // The one of the clips after it otherwise.
             formula = Some(match formula {
@@ -186,7 +186,7 @@ pub(crate) fn add_borders(clip: Clip, borders: Borders, colour: [f32; 3]) -> Res
         let is_inside =
             within(Formula::column(), left, size.width) & within(Formula::row(), top, size.height);
         let colour = Scale::new(&inner, plane).to_sample(*colour);
-        let picture = Read::clip(0).shifted(-(left as i32), -(top as i32));
+        let picture = SampleRead::clip(0).shifted(-(left as i32), -(top as i32));
         formulas.push(Some(is_inside.choose(picture, colour)));
     }
     let parts = Parts {

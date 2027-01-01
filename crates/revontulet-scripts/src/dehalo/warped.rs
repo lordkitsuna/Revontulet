@@ -5,8 +5,8 @@ use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Shape;
 use revontulet_sharpen::SharpenExt;
 use revontulet_sharpen::WarpBlur;
 use revontulet_sharpen::WarpSharpSettings;
@@ -166,7 +166,7 @@ pub(crate) fn yahr(clip: Clip, settings: &YahrSettings) -> Result<Clip> {
         return clip.calculate([made], &PlaneFormulas::first(Formula::clip(1)));
     };
 
-    let bright = brightness.clone().grow(2, Shape::Square)?;
+    let bright = brightness.clone().grow(2, MaskShape::Square)?;
     let edge = (Formula::clip(1) - Formula::clip(0) - settings.weakest) * 128.0;
     let edge = PlaneFormulas::all(edge.clamp(0.0, 255.0));
     let edge = brightness.calculate([bright], &edge)?;

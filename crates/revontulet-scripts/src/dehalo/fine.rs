@@ -7,9 +7,9 @@ use revontulet_api::Result;
 use revontulet_filters::Blur;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
+use revontulet_filters::MaskShape;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
-use revontulet_filters::Shape;
+use revontulet_filters::SampleRead;
 
 use super::alpha;
 use super::settings;
@@ -41,7 +41,7 @@ fn mask(brightness: Clip, settings: &FineDehaloSettings) -> Result<Clip> {
     let strong = edges
         .clone()
         .calculate([], &between(&settings.strong_edges))?;
-    let around = strong.clone().grow(radius, Shape::Square)?;
+    let around = strong.clone().grow(radius, MaskShape::Square)?;
     let (kept, others) = if settings.keeps_between_edges {
         // Edges that are close together become one area, which stays one when it shrinks.
         let area = edges.calculate([], &between(&settings.all_edges))?;
@@ -68,12 +68,12 @@ fn mask(brightness: Clip, settings: &FineDehaloSettings) -> Result<Clip> {
 }
 
 /// Growing by one sample in each of these shapes makes about a circle.
-fn rounds(radius: usize) -> impl Iterator<Item = Shape> {
+fn rounds(radius: usize) -> impl Iterator<Item = MaskShape> {
     (1..=radius).rev().map(|left| {
         if left % 3 == 1 {
-            Shape::Square
+            MaskShape::Square
         } else {
-            Shape::Diamond
+            MaskShape::Diamond
         }
     })
 }
@@ -84,7 +84,7 @@ fn softened(mask: Clip) -> Result<Clip> {
 
 /// Robinson's operator: the strongest difference between opposite sides, in four directions.
 fn edges(brightness: Clip) -> Result<Clip> {
-    let sample = |right, down| Formula::from(Read::clip(0).shifted(right, down));
+    let sample = |right, down| Formula::from(SampleRead::clip(0).shifted(right, down));
     let difference = |side: [(i32, i32); 3]| {
         let mut sum = Formula::from(0.0);
         for (right, down) in side {
@@ -107,8 +107,8 @@ mod tests {
     #[test]
     fn every_third_step_has_corners() {
         let shapes = |radius| rounds(radius).collect::<Vec<_>>();
-        assert_eq!(shapes(1), [Shape::Square]);
-        let (square, diamond) = (Shape::Square, Shape::Diamond);
+        assert_eq!(shapes(1), [MaskShape::Square]);
+        let (square, diamond) = (MaskShape::Square, MaskShape::Diamond);
         assert_eq!(shapes(5), [diamond, square, diamond, diamond, square]);
     }
 }

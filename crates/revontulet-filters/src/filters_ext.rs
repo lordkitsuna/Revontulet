@@ -12,11 +12,11 @@ use revontulet_api::Result;
 use crate::Blur;
 use crate::Borders;
 use crate::Conversion;
-use crate::Direction;
-use crate::Pick;
+use crate::FramePick;
+use crate::MaskShape;
 use crate::PlaneFormulas;
 use crate::ResizeKernel;
-use crate::Shape;
+use crate::StackDirection;
 use crate::Turn;
 use crate::blur;
 use crate::calculate;
@@ -146,14 +146,14 @@ pub trait FiltersExt: Sealed + Sized {
     ///
     /// # Errors
     /// If the radius is too large. Also, when rendering, if a frame is interlaced.
-    fn grow(self, radius: usize, shape: Shape) -> Result<Clip>;
+    fn grow(self, radius: usize, shape: MaskShape) -> Result<Clip>;
 
     /// Makes each sample the smallest one around it, so that what is bright shrinks. See
     /// [`grow`](Self::grow).
     ///
     /// # Errors
     /// If the radius is too large. Also, when rendering, if a frame is interlaced.
-    fn shrink(self, radius: usize, shape: Shape) -> Result<Clip>;
+    fn shrink(self, radius: usize, shape: MaskShape) -> Result<Clip>;
 
     /// Fills each plane with its smallest sample, so that formulas can use the number for every
     /// sample:
@@ -200,12 +200,12 @@ pub trait FiltersExt: Sealed + Sized {
     /// use revontulet_api::Clip;
     /// use revontulet_api::Result;
     /// use revontulet_filters::FiltersExt;
-    /// use revontulet_filters::Pick;
+    /// use revontulet_filters::FramePick;
     ///
     /// /// Takes frames 100 to 199 from another clip.
     /// fn replaced(clip: Clip, other: Clip) -> Result<Clip> {
     ///     let count = clip.info().frame_count;
-    ///     clip.rearrange([other], count, |n| Pick::new(usize::from((100..200).contains(&n)), n))
+    ///     clip.rearrange([other], count, |n| FramePick::new(usize::from((100..200).contains(&n)), n))
     /// }
     /// ```
     ///
@@ -219,7 +219,7 @@ pub trait FiltersExt: Sealed + Sized {
         self,
         others: impl IntoIterator<Item = Clip>,
         frame_count: usize,
-        choose: impl Fn(usize) -> Pick + Send + Sync + 'static,
+        choose: impl Fn(usize) -> FramePick + Send + Sync + 'static,
     ) -> Result<Clip>;
 
     /// Shows, in each frame, this clip or one of `others`, as `choice` says: the first sample of
@@ -302,7 +302,11 @@ pub trait FiltersExt: Sealed + Sized {
     /// # Errors
     /// If a clip has another sample format, layout or length, or does not fit next to the
     /// others. Also, when rendering, if interlaced frames would start at an odd row.
-    fn stack(self, others: impl IntoIterator<Item = Clip>, direction: Direction) -> Result<Clip>;
+    fn stack(
+        self,
+        others: impl IntoIterator<Item = Clip>,
+        direction: StackDirection,
+    ) -> Result<Clip>;
 
     /// Adds rows and columns of one colour around the picture. `colour` is a number from 0 to
     /// 255 for each plane, whatever the format. Black is `[16.0, 128.0, 128.0]` for whole numbers
@@ -362,11 +366,11 @@ impl FiltersExt for Clip {
         masks::merge(self, other, mask)
     }
 
-    fn grow(self, radius: usize, shape: Shape) -> Result<Clip> {
+    fn grow(self, radius: usize, shape: MaskShape) -> Result<Clip> {
         masks::extreme(self, Extreme::Largest, radius, shape)
     }
 
-    fn shrink(self, radius: usize, shape: Shape) -> Result<Clip> {
+    fn shrink(self, radius: usize, shape: MaskShape) -> Result<Clip> {
         masks::extreme(self, Extreme::Smallest, radius, shape)
     }
 
@@ -390,7 +394,7 @@ impl FiltersExt for Clip {
         self,
         others: impl IntoIterator<Item = Clip>,
         frame_count: usize,
-        choose: impl Fn(usize) -> Pick + Send + Sync + 'static,
+        choose: impl Fn(usize) -> FramePick + Send + Sync + 'static,
     ) -> Result<Clip> {
         rearrange::rearrange(joined(self, others), frame_count, choose)
     }
@@ -423,7 +427,11 @@ impl FiltersExt for Clip {
         turn::turn(self, turn)
     }
 
-    fn stack(self, others: impl IntoIterator<Item = Clip>, direction: Direction) -> Result<Clip> {
+    fn stack(
+        self,
+        others: impl IntoIterator<Item = Clip>,
+        direction: StackDirection,
+    ) -> Result<Clip> {
         compose::stack(joined(self, others), direction)
     }
 

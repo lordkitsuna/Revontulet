@@ -1,11 +1,13 @@
 //! The public API of Revontulet: clips, frames, formats, errors and the
 //! [`Filter`] trait.
 //!
-//! Scripts and plugins need nothing else. A plugin implements [`Filter`] and
-//! never sees threads, caches or the graph. A [`GpuFilter`] does the same work
-//! on a GPU.
+//! Plugins need nothing else, and scripts import `revontulet`, which has all of
+//! this and more. A plugin implements [`Filter`] and never sees threads, caches or
+//! the graph. A [`GpuFilter`] does the same work on a GPU. `docs/writing-a-plugin.md`
+//! has an example of both.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 mod clip;
 mod clip_info;

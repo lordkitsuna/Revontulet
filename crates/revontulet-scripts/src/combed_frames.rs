@@ -11,8 +11,8 @@ use revontulet_filters::Borders;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
 use revontulet_filters::PlaneFormulas;
-use revontulet_filters::Read;
 use revontulet_filters::ResizeKernel;
+use revontulet_filters::SampleRead;
 
 use crate::comb_mask::Combs;
 use crate::floats;
@@ -105,7 +105,7 @@ pub(crate) fn combed_frames(clip: Clip, settings: &CombedFramesSettings) -> Resu
         most.resize(width, height, ResizeKernel::Point)
     };
     let mark = |number: usize| {
-        let count = Formula::from(Read::clip(number).plane(0));
+        let count = Formula::from(SampleRead::clip(number).plane(0));
         // Halves, as the counts are whole numbers.
         let is_combed = count.is_above(settings.most_combed as f32 + 0.5);
         Some(is_combed.choose(white, 0.0))
@@ -133,7 +133,7 @@ fn combed(brightness: Clip, settings: &CombedFramesSettings) -> Result<Clip> {
     let format = floats::format_of(brightness.clone())?;
     let combed = format.calculate([brightness], &PlaneFormulas::all(combs.white_or(255.0)))?;
 
-    let near = |down| Formula::from(Read::clip(0).shifted(0, down));
+    let near = |down| Formula::from(SampleRead::clip(0).shifted(0, down));
     let all = near(-1).min(near(0)).min(near(1));
     // The outermost rows do not have both.
     let from_top = Formula::row().min(height - 1.0 - Formula::row());
@@ -153,7 +153,7 @@ fn most_in_a_block(combed: Clip, settings: &CombedFramesSettings) -> Result<Clip
     borders.bottom = down * height - combed.info().height;
     let shares = combed.add_borders(borders, [0.0; 3])?;
     let shares = shares.resize(across, down, ResizeKernel::Mean)?;
-    let quarter = |right, down| Formula::from(Read::clip(0).shifted(right, down));
+    let quarter = |right, down| Formula::from(SampleRead::clip(0).shifted(right, down));
     let block = quarter(0, 0) + quarter(1, 0) + quarter(0, 1) + quarter(1, 1);
     // White is 1 in floats, of which sums are exact.
     let count = block / 255.0 * (width * height) as f32;
