@@ -34,9 +34,10 @@ pub struct BasedAaSettings {
     pub enlargement: f32,
     /// What enlarges the picture. By default `nnedi3` with its default settings. The original takes
     /// [`Doubler::ArtCnn`] with the weights `R8F64`, for which the clip has to be in floats.
+    /// With an `enlargement` of 1 it has nothing to do.
     pub doubler: Doubler,
-    /// How `eedi3` finds edges. Its `rows` and `fallback` are ignored. The defaults are those of the
-    /// original.
+    /// How `eedi3` finds edges. The defaults are those of the original.
+    /// `fallback` has to stay `None`, as the picture itself is taken.
     pub directions: Eedi3Settings,
     /// From which strength on edges are smoothed, from 0 to 255: `mask_thr`. 60 by default.
     /// `None` smooths everywhere.
@@ -74,6 +75,10 @@ impl BasedAaSettings {
         dehalo::check(NAME, "scaling", self.scaling, [0.0, 1.0])?;
         if let Some(strength) = self.edge_strength {
             dehalo::check(NAME, "edge_strength", strength, [0.0, 255.0])?;
+        }
+        if self.directions.fallback.is_some() {
+            let reason = "the picture itself is taken: leave it `None`";
+            return Err(Error::invalid_argument(NAME, "directions.fallback", reason));
         }
         Ok(())
     }
@@ -168,9 +173,9 @@ fn both_ways(clip: Clip, settings: &Eedi3Settings) -> Result<Clip> {
 fn of_both_fields(clip: Clip, guide: Clip, settings: &Eedi3Settings) -> Result<Clip> {
     let mut settings = settings.clone();
     settings.fallback = Some(guide);
-    let mut from = |kept| {
-        settings.rows = FilledRows::replaced(kept, [true; 3]);
-        clip.clone().eedi3(&settings)
+    let from = |kept| {
+        let rows = FilledRows::replaced(kept, [true; 3]);
+        clip.clone().eedi3(rows, &settings)
     };
     let (top, bottom) = (from(KeptField::Top)?, from(KeptField::Bottom)?);
     let mean = (Formula::clip(0) + Formula::clip(1)) * 0.5;

@@ -1,4 +1,19 @@
-//! What to choose for DPIR.
+//! What to choose for FFDNet and DPIR.
+
+/// How [`ffdnet`](crate::NetworksExt::ffdnet) removes noise.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct FfdnetSettings {
+    /// How far samples usually are from the true ones, in steps of 8-bit video, from 0 to 100. 5 by
+    /// default.
+    pub strength: f32,
+}
+
+impl Default for FfdnetSettings {
+    fn default() -> Self {
+        Self { strength: 5.0 }
+    }
+}
 
 /// What to remove. Each needs weights that were trained for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

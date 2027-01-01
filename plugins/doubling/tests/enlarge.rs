@@ -239,21 +239,9 @@ fn settings_of_the_methods_count() {
 
 fn doubled(clip: Clip, method: &Enlarger, rows: FilledRows) -> Result<Clip> {
     match method {
-        Enlarger::Nnedi3(settings) => {
-            let mut settings = settings.clone();
-            settings.rows = rows;
-            clip.nnedi3(&settings)
-        }
-        Enlarger::Eedi2(settings) => {
-            let mut settings = settings.clone();
-            settings.rows = rows;
-            clip.eedi2(&settings)
-        }
-        Enlarger::Sangnom(settings) => {
-            let mut settings = settings.clone();
-            settings.rows = rows;
-            clip.sangnom(&settings)
-        }
+        Enlarger::Nnedi3(settings) => clip.nnedi3(rows, settings),
+        Enlarger::Eedi2(settings) => clip.eedi2(rows, settings),
+        Enlarger::Sangnom(settings) => clip.sangnom(rows, settings),
         _ => panic!("a method without a test"),
     }
 }
@@ -315,9 +303,8 @@ fn colours_in_422_are_searched_as_far() {
             step * if is_right { 180.0 } else { 60.0 }
         };
         let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-        let mut settings = Eedi2Settings::default();
-        settings.rows = FilledRows::DoubledWidth(KeptField::Top);
-        let made = clip.eedi2(&settings).expect("valid");
+        let rows = FilledRows::DoubledWidth(KeptField::Top);
+        let made = clip.eedi2(rows, &Eedi2Settings::default()).expect("valid");
         revontulet_testkit::render_frame(&made, 0).expect("it renders")
     };
     let (colours, grey) = (made(PlaneLayout::Yuv422, 64), made(PlaneLayout::Grey, 32));

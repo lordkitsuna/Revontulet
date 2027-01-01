@@ -7,7 +7,7 @@ use revontulet_api::FieldOrder;
 use revontulet_api::Result;
 use revontulet_doubling::DoublingExt;
 use revontulet_doubling::FilledRows;
-use revontulet_fields::DeinterlaceSettings;
+use revontulet_fields::BwdifSettings;
 use revontulet_fields::FieldsExt;
 use revontulet_filters::FiltersExt;
 use revontulet_filters::Formula;
@@ -134,11 +134,11 @@ fn repaired(clip: Clip, original: &Clip, settings: &FieldLeftoversSettings) -> R
 
 /// The pictures that the upper and the lower rows alone make.
 fn bobbed(clip: &Clip, settings: &FieldLeftoversSettings) -> Result<[Clip; 2]> {
-    let mut network = linear_light::strong_network();
-    network.rows = FilledRows::of_both_fields(settings.order);
-    let mut bobbed = clip.clone().nnedi3(&network)?;
+    let network = linear_light::strong_network();
+    let rows = FilledRows::of_both_fields(settings.order);
+    let mut bobbed = clip.clone().nnedi3(rows, &network)?;
     if settings.compares_frames {
-        let mut deinterlace = DeinterlaceSettings::default();
+        let mut deinterlace = BwdifSettings::default();
         deinterlace.order = settings.order;
         deinterlace.fallback = Some(bobbed);
         bobbed = clip.clone().bwdif(&deinterlace)?;

@@ -31,9 +31,29 @@ struct Flux {
     spatial: Option<f32>,
 }
 
-/// Thresholds are in steps of 8-bit video.
-pub(crate) fn flux_smooth(clip: Clip, temporal: f32, spatial: Option<f32>) -> Result<Clip> {
+/// How [`flux_smooth`](crate::SmoothExt::flux_smooth) works.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct FluxSmoothSettings {
+    /// How far samples in the frames before and after may differ and still count, in steps of 8-bit
+    /// video from 0 to 255. 7 by default.
+    pub temporal: f32,
+    /// The same for the samples around in the same frame. 7 by default, and `None` leaves them out.
+    pub spatial: Option<f32>,
+}
+
+impl Default for FluxSmoothSettings {
+    fn default() -> Self {
+        Self {
+            temporal: 7.0,
+            spatial: Some(7.0),
+        }
+    }
+}
+
+pub(crate) fn flux_smooth(clip: Clip, settings: &FluxSmoothSettings) -> Result<Clip> {
     const NAME: &str = "flux_smooth";
+    let &FluxSmoothSettings { temporal, spatial } = settings;
     for (argument, threshold) in [("temporal", Some(temporal)), ("spatial", spatial)] {
         let threshold = threshold.unwrap_or(0.0);
         if !(0.0..=255.0).contains(&threshold) {

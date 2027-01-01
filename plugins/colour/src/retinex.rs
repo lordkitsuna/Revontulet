@@ -4,6 +4,7 @@ mod builder;
 mod filter;
 mod surroundings;
 
+pub use filter::RetinexRgbSettings;
 pub use filter::RetinexSettings;
 pub(crate) use filter::retinex;
 pub(crate) use filter::retinex_rgb;

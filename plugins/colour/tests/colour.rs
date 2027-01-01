@@ -13,6 +13,7 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 use revontulet_colour::ColourExt;
+use revontulet_colour::RetinexRgbSettings;
 use revontulet_colour::RetinexSettings;
 use revontulet_colour::ToneCurve;
 use revontulet_colour::TweakSettings;
@@ -72,6 +73,14 @@ fn scene(sample: SampleFormat, layout: PlaneLayout, range: ColourRange) -> Clip 
 }
 
 const YUV: PlaneLayout = PlaneLayout::Yuv444;
+
+fn in_rgb(settings: &RetinexSettings, restore: f32) -> RetinexRgbSettings {
+    let mut in_rgb = RetinexRgbSettings::default();
+    in_rgb.sizes.clone_from(&settings.sizes);
+    (in_rgb.cut_dark, in_rgb.cut_bright) = (settings.cut_dark, settings.cut_bright);
+    in_rgb.restore = restore;
+    in_rgb
+}
 
 #[test]
 fn tweak_does_what_the_original_does() {
@@ -261,7 +270,7 @@ fn retinex_is_the_same_on_the_gpu() {
             revontulet_testkit::check_gpu(&clip, tolerance);
         }
         if layout == PlaneLayout::Rgb {
-            let clip = scene(sample, layout, range).retinex_rgb(&settings, 125.0);
+            let clip = scene(sample, layout, range).retinex_rgb(&in_rgb(&settings, 125.0));
             revontulet_testkit::check_gpu(&clip.expect("valid"), tolerance);
         }
     }
@@ -309,7 +318,10 @@ fn retinex_gives_the_numbers_of_the_originals() {
     for (clip, expected) in [
         (scene(PlaneLayout::Rgb).retinex(&settings), FOLLOWED_RGB),
         (scene(YUV).retinex(&settings), FOLLOWED_YUV),
-        (scene(PlaneLayout::Rgb).retinex_rgb(&settings, 125.0), APART),
+        (
+            scene(PlaneLayout::Rgb).retinex_rgb(&in_rgb(&settings, 125.0)),
+            APART,
+        ),
     ] {
         let clip = clip.expect("valid");
         revontulet_testkit::check_gpu(&clip, 1e-4);
@@ -433,7 +445,7 @@ fn a_picture_of_one_colour_stays() {
     let usual = RetinexSettings::default();
     for same in [
         clip.clone().retinex(&usual),
-        clip.retinex_rgb(&usual, 125.0),
+        clip.retinex_rgb(&in_rgb(&usual, 125.0)),
     ] {
         let same = same.expect("valid");
         revontulet_testkit::check_gpu(&same, 0.0);
@@ -519,8 +531,14 @@ fn settings_out_of_range_are_refused() {
         assert_eq!(wrong_argument(yuv().retinex(&settings)), wrong);
     }
     let usual = RetinexSettings::default();
-    assert_eq!(wrong_argument(yuv().retinex_rgb(&usual, 125.0)), "clip");
-    assert_eq!(wrong_argument(rgb().retinex_rgb(&usual, 0.0)), "restore");
+    assert_eq!(
+        wrong_argument(yuv().retinex_rgb(&in_rgb(&usual, 125.0))),
+        "clip"
+    );
+    assert_eq!(
+        wrong_argument(rgb().retinex_rgb(&in_rgb(&usual, 0.0))),
+        "restore"
+    );
     let small = scene(SampleFormat::U8, PlaneLayout::Yuv420, ColourRange::Limited);
     assert_eq!(wrong_argument(small.retinex(&usual)), "clip");
 }

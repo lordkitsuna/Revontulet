@@ -93,12 +93,31 @@ pub use qtgmc::QtgmcNoiseRows;
 pub use qtgmc::QtgmcSettings;
 pub use qtgmc::QtgmcSharpenLimit;
 pub use qtgmc::QtgmcSourceMatch;
+pub use qtgmc::RepairDeinterlacedSettings;
 pub use remove_banding::BandingMethod;
 pub use remove_banding::RemoveBandingSettings;
-/// For [`QtgmcSettings::interpolation`], and for [`BasedAaSettings`].
-pub use revontulet_doubling as doubling;
-/// For [`DeblockQedSettings`].
+// What settings and functions here take from the plugins.
+pub use revontulet_doubling::Eedi2Settings;
+pub use revontulet_doubling::Eedi3DirectionCheck;
+pub use revontulet_doubling::Eedi3Settings;
+pub use revontulet_doubling::Eedi3Strictness;
+pub use revontulet_doubling::Enlarger;
+pub use revontulet_doubling::Nnedi3Neurons;
+pub use revontulet_doubling::Nnedi3Prescreen;
+pub use revontulet_doubling::Nnedi3Settings;
+pub use revontulet_doubling::Nnedi3TrainedFor;
+pub use revontulet_doubling::Nnedi3Window;
+pub use revontulet_doubling::SangnomSettings;
 pub use revontulet_edges::DeblockSettings;
+pub use revontulet_fields::CombMetric;
+pub use revontulet_filters::Blur;
+pub use revontulet_frequency::DfttestRule;
+pub use revontulet_frequency::DfttestSettings;
+pub use revontulet_frequency::DfttestSigma;
+pub use revontulet_frequency::DfttestSigmaPoint;
+pub use revontulet_frequency::DfttestWindow;
+pub use revontulet_motion::Motion;
+pub use revontulet_networks::NetworkWeights;
 pub use scripts_ext::ScriptsExt;
 pub use soothe::SootheSettings;
 pub use vinverse::VinverseSettings;

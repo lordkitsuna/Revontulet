@@ -79,16 +79,6 @@ impl FilledRows {
     }
 }
 
-/// The bottom field of all planes is made anew.
-impl Default for FilledRows {
-    fn default() -> Self {
-        Self::Replaced {
-            kept: KeptField::Top,
-            planes: [true; 3],
-        }
-    }
-}
-
 impl KeptField {
     /// Its first row in the frame.
     pub(crate) fn first_row(self) -> usize {

@@ -2,6 +2,7 @@
 //! `deblock_qed` of vs-jetpack (MIT), whose idea is Didée's.
 
 use revontulet_api::Clip;
+use revontulet_api::Error;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_edges::DeblockSettings;
@@ -28,7 +29,7 @@ pub struct DeblockQedSettings {
     /// of a block is carried into it. By default with a strength of 26 and offsets of 1 and 2.
     pub insides: DeblockSettings,
     /// What happens to U and V. This alone decides about them: `filters_chroma` of `borders` and
-    /// `insides` has no effect.
+    /// `insides` has to stay on.
     pub colours: DeblockedColours,
 }
 
@@ -65,6 +66,15 @@ impl Default for DeblockQedSettings {
 }
 
 pub(crate) fn deblock_qed(clip: Clip, settings: &DeblockQedSettings) -> Result<Clip> {
+    for (argument, way) in [
+        ("borders.filters_chroma", &settings.borders),
+        ("insides.filters_chroma", &settings.insides),
+    ] {
+        if !way.filters_chroma {
+            let reason = "leave it on: `colours` decides about U and V";
+            return Err(Error::invalid_argument("deblock_qed", argument, reason));
+        }
+    }
     let colours = match clip.info().layout {
         PlaneLayout::Grey | PlaneLayout::Rgb => DeblockedColours::LikeBrightness,
         _ => settings.colours,

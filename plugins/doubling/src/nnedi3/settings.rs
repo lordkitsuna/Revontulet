@@ -1,13 +1,9 @@
 //! The settings of nnedi3.
 
-use crate::FilledRows;
-
 /// How [`nnedi3`](crate::DoublingExt::nnedi3) fills in rows.
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct Nnedi3Settings {
-    /// Which rows to fill in.
-    pub rows: FilledRows,
     /// How much of the picture around a sample the network looks at. 32 by 4 by default.
     pub window: Nnedi3Window,
     /// How many neurons the network has. More are slower and a little better. 32 by default.

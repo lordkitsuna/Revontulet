@@ -4,14 +4,10 @@ use revontulet_api::Clip;
 use revontulet_api::Error;
 use revontulet_api::Result;
 
-use crate::FilledRows;
-
 /// How [`eedi3`](crate::DoublingExt::eedi3) fills in rows.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Eedi3Settings {
-    /// Which rows to fill in.
-    pub rows: FilledRows,
     /// How much it counts that the samples around fit along a direction, from 0 to 1: `alpha` of
     /// the original. More connects more lines, and makes more mistakes. 0.2 by default.
     pub connects: f32,
@@ -38,7 +34,6 @@ pub struct Eedi3Settings {
 impl Default for Eedi3Settings {
     fn default() -> Self {
         Self {
-            rows: FilledRows::default(),
             connects: 0.2,
             steepens: 0.25,
             straightens: 20.0,

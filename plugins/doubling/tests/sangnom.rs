@@ -84,10 +84,14 @@ const FLOATS: [[f32; 32]; 12] = [
     [46.0, 46.0, 44.44, 51.56, 48.19, 47.56, 43.5, 43.38, 48.5, 46.56, 50.5, 47.5, 55.5, 42.0, 40.5, 50.5, 55.5, 55.5, 50.0, 48.0, 41.0, 48.5, 47.25, 46.81, 43.12, 44.5, 50.06, 49.0, 46.19, 49.0, 49.0, 52.62],
 ];
 
-fn settings(kept: KeptField, strength: f32) -> SangnomSettings {
+/// Keeps one field in all planes, and makes the other one.
+fn replaced(kept: KeptField) -> FilledRows {
+    FilledRows::replaced(kept, [true; 3])
+}
+
+fn settings(threshold: [f32; 3]) -> SangnomSettings {
     let mut settings = SangnomSettings::default();
-    settings.rows = FilledRows::replaced(kept, [true; 3]);
-    settings.threshold = [strength; 3];
+    settings.threshold = threshold;
     settings
 }
 
@@ -100,7 +104,9 @@ fn equal_samples<T: Sample + Into<u16>>(
 ) -> usize {
     let properties = FrameProperties::default();
     let clip = common::clip(sample, PlaneLayout::Grey, (32, 24), properties);
-    let made = clip.sangnom(&settings(kept, strength)).expect("valid");
+    let made = clip
+        .sangnom(replaced(kept), &settings([strength; 3]))
+        .expect("valid");
     let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
     let rows = frame.rows::<T>(0).expect("the right type");
     let missing = rows.skip(usize::from(kept == KeptField::Top)).step_by(2);
@@ -127,7 +133,7 @@ fn nearly_all_floats_equal_the_original() {
     let properties = FrameProperties::default();
     let clip = common::clip(SampleFormat::F32, PlaneLayout::Grey, (32, 24), properties);
     let made = clip
-        .sangnom(&settings(KeptField::Bottom, 5.0))
+        .sangnom(replaced(KeptField::Bottom), &settings([5.0; 3]))
         .expect("valid");
     let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
     let missing = frame.rows::<f32>(0).expect("the right type").step_by(2);
@@ -155,9 +161,10 @@ fn all_formats_are_the_same_on_the_gpu() {
                     (KeptField::Top, [48.0, 5.0, 128.0]),
                     (KeptField::Bottom, [0.0; 3]),
                 ] {
-                    let mut settings = settings(kept, 0.0);
-                    settings.threshold = strength;
-                    let made = clip.clone().sangnom(&settings).expect("valid");
+                    let made = clip
+                        .clone()
+                        .sangnom(replaced(kept), &settings(strength))
+                        .expect("valid");
                     let is_float = sample == SampleFormat::F32;
                     revontulet_testkit::check_gpu(&made, if is_float { 1e-6 } else { 0.0 });
                 }
@@ -181,7 +188,7 @@ fn strong_contrast_stays_in_the_range() {
     };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
     let made = clip
-        .sangnom(&settings(KeptField::Top, 128.0))
+        .sangnom(replaced(KeptField::Top), &settings([128.0; 3]))
         .expect("valid");
     let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
     let rows: Vec<&[u16]> = frame.rows(0).expect("the right type").collect();
@@ -207,9 +214,10 @@ fn without_strength_edges_are_the_mean_of_two_rows() {
         (32, 24),
         FrameProperties::default(),
     );
-    let mut settings = settings(KeptField::Top, 0.0);
-    settings.threshold = [48.0, 0.0, 48.0];
-    let made = clip.sangnom(&settings).expect("valid");
+    let settings = settings([48.0, 0.0, 48.0]);
+    let made = clip
+        .sangnom(replaced(KeptField::Top), &settings)
+        .expect("valid");
     let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
     let plain = [0, 1, 2].map(|plane| {
         let rows: Vec<&[u8]> = frame.rows(plane).expect("the right type").collect();
@@ -236,7 +244,10 @@ fn wrong_strengths_are_refused() {
     for wrong in [-1.0, 128.5, f32::NAN] {
         let mut settings = SangnomSettings::default();
         settings.threshold[2] = wrong;
-        let error = clip.clone().sangnom(&settings).expect_err("out of range");
+        let error = clip
+            .clone()
+            .sangnom(replaced(KeptField::Top), &settings)
+            .expect_err("out of range");
         let is_right = matches!(
             &error,
             Error::InvalidArgument { argument, .. } if argument == "threshold"

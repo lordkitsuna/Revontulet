@@ -29,10 +29,10 @@ use crate::times::Moment;
 use crate::timing::Timing;
 use crate::yadif;
 
-/// How to deinterlace.
+/// How [`bwdif`](crate::FieldsExt::bwdif) deinterlaces.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct DeinterlaceSettings {
+pub struct BwdifSettings {
     /// Makes a frame of each field, so twice as many, and motion stays smooth. If
     /// not, the second field only helps to fill in the first. On by default.
     pub both_fields: bool,
@@ -40,17 +40,39 @@ pub struct DeinterlaceSettings {
     /// states, and leaves progressive frames as they are. The others treat every
     /// frame as interlaced. `Progressive` is an error.
     pub order: FieldOrder,
-    /// Whether the rows further up and down also decide what is allowed. Only for
-    /// `yadif`. On by default: without it more details flicker less, but motion can
-    /// leave combs.
-    pub checks_rows: bool,
     /// A clip that another filter has deinterlaced, with as many frames as the
-    /// result. Its samples are the guesses. `bwdif` still makes its own where the rows
-    /// above and below differ more than the fields before and after.
+    /// result. Its samples are the guesses, but for places where the rows above and below
+    /// differ more than the fields before and after.
     pub fallback: Option<Clip>,
 }
 
-impl Default for DeinterlaceSettings {
+impl Default for BwdifSettings {
+    fn default() -> Self {
+        Self {
+            both_fields: true,
+            order: FieldOrder::Unspecified,
+            fallback: None,
+        }
+    }
+}
+
+/// How [`yadif`](crate::FieldsExt::yadif) deinterlaces.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct YadifSettings {
+    /// The same as for [`BwdifSettings::both_fields`]. On by default.
+    pub both_fields: bool,
+    /// The same as for [`BwdifSettings::order`]. `Unspecified` by default.
+    pub order: FieldOrder,
+    /// Whether the rows further up and down also decide what is allowed. On by default: without it
+    /// more details flicker less, but motion can leave combs.
+    pub checks_rows: bool,
+    /// A clip that another filter has deinterlaced, with as many frames as the result. Its samples
+    /// are the guesses.
+    pub fallback: Option<Clip>,
+}
+
+impl Default for YadifSettings {
     fn default() -> Self {
         Self {
             both_fields: true,
@@ -61,8 +83,24 @@ impl Default for DeinterlaceSettings {
     }
 }
 
+pub(crate) fn bwdif(clip: Clip, settings: &BwdifSettings) -> Result<Clip> {
+    deinterlaced(clip, "bwdif", Method::Bwdif, settings)
+}
+
+pub(crate) fn yadif(clip: Clip, settings: &YadifSettings) -> Result<Clip> {
+    let method = Method::Yadif {
+        checks_rows: settings.checks_rows,
+    };
+    let settings = BwdifSettings {
+        both_fields: settings.both_fields,
+        order: settings.order,
+        fallback: settings.fallback.clone(),
+    };
+    deinterlaced(clip, "yadif", method, &settings)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Method {
+enum Method {
     Bwdif,
     Yadif { checks_rows: bool },
 }
@@ -75,11 +113,11 @@ struct Deinterlace {
     shader: GpuShader,
 }
 
-pub(crate) fn deinterlace(
+fn deinterlaced(
     clip: Clip,
     name: &'static str,
     method: Method,
-    settings: &DeinterlaceSettings,
+    settings: &BwdifSettings,
 ) -> Result<Clip> {
     let input = clip.info().clone();
     let guide = settings.fallback.as_ref();

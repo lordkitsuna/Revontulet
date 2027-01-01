@@ -20,6 +20,7 @@ use revontulet_api::GpuWork;
 use revontulet_api::Result;
 use revontulet_api::Sample;
 
+use crate::FilledRows;
 use crate::filled;
 use crate::filled::Input;
 use crate::filled::Method;
@@ -62,9 +63,9 @@ struct Marks {
     picture: GpuPicture,
 }
 
-pub(crate) fn nnedi3(clip: Clip, settings: &Nnedi3Settings) -> Result<Clip> {
-    let content = Content::of(&settings.rows);
-    filled::filled(clip, None, &settings.rows, |output| {
+pub(crate) fn nnedi3(clip: Clip, rows: &FilledRows, settings: &Nnedi3Settings) -> Result<Clip> {
+    let content = Content::of(rows);
+    filled::filled(clip, None, rows, |output| {
         let most = output.sample.max_value();
         let prescreener = Prescreener::new(settings.prescreen, most);
         let predictors = weights::predictors(settings);

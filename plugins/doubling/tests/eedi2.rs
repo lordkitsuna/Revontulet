@@ -74,10 +74,9 @@ fn clip(picture: Picture, sample: SampleFormat, layout: PlaneLayout, size: (usiz
     revontulet_testkit::painted_clip(info, FrameProperties::default(), paint)
 }
 
-fn settings(kept: KeptField) -> Eedi2Settings {
-    let mut settings = Eedi2Settings::default();
-    settings.rows = FilledRows::replaced(kept, [true; 3]);
-    settings
+/// Keeps one field in all planes, and makes the other one.
+fn replaced(kept: KeptField) -> FilledRows {
+    FilledRows::replaced(kept, [true; 3])
 }
 
 fn sum(frame: &Frame, kept: KeptField) -> u64 {
@@ -288,13 +287,13 @@ fn all_settings_equal_the_original() {
         },
     ];
     for (number, case) in cases.into_iter().enumerate() {
-        let mut settings = settings(case.kept);
+        let mut settings = Eedi2Settings::default();
         (case.change)(&mut settings);
         let is_halved = case.layout == PlaneLayout::Yuv420;
         let scale = if is_halved { 2 } else { 1 };
         let size = (SIZE.0 * scale, SIZE.1 * scale);
         let clip = clip(case.picture, case.sample, case.layout, size);
-        let made = clip.eedi2(&settings).expect("valid");
+        let made = clip.eedi2(replaced(case.kept), &settings).expect("valid");
         let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
         assert_eq!(sum(&frame, case.kept), case.sum, "case {number}");
         revontulet_testkit::check_gpu(&made, 0.0);
@@ -306,11 +305,11 @@ fn all_settings_equal_the_original() {
 fn flat_edges_are_the_same_on_the_gpu() {
     for sample in [SampleFormat::U8, SampleFormat::U12] {
         let mut settings = Eedi2Settings::default();
-        settings.rows = FilledRows::Doubled(KeptField::Bottom);
+        let rows = FilledRows::Doubled(KeptField::Bottom);
         settings.checks_corners = true;
         let properties = FrameProperties::default();
         let clip = common::clip(sample, PlaneLayout::Yuv422, (160, 48), properties);
-        let made = clip.eedi2(&settings).expect("valid");
+        let made = clip.eedi2(rows, &settings).expect("valid");
         revontulet_testkit::check_gpu(&made, 0.0);
     }
 }
@@ -319,9 +318,10 @@ fn flat_edges_are_the_same_on_the_gpu() {
 #[test]
 fn tiny_frames_can_be_filled_in() {
     for size in [(1, 2), (2, 4), (5, 6), (9, 14)] {
-        let mut settings = settings(KeptField::Top);
+        let mut settings = Eedi2Settings::default();
         settings.checks_corners = true;
-        let made = clip(Picture::Board, SampleFormat::U8, PlaneLayout::Grey, size).eedi2(&settings);
+        let made = clip(Picture::Board, SampleFormat::U8, PlaneLayout::Grey, size)
+            .eedi2(replaced(KeptField::Top), &settings);
         revontulet_testkit::check_gpu(&made.expect("valid"), 0.0);
     }
 }
@@ -339,9 +339,11 @@ fn samples_beyond_the_format_do_no_harm() {
         }
     };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-    let mut settings = settings(KeptField::Top);
+    let mut settings = Eedi2Settings::default();
     settings.checks_corners = true;
-    let made = clip.eedi2(&settings).expect("valid");
+    let made = clip
+        .eedi2(replaced(KeptField::Top), &settings)
+        .expect("valid");
     let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
     let rows = frame.rows::<u16>(0).expect("the right type");
     for row in rows.skip(1).step_by(2).take(11) {
@@ -360,7 +362,7 @@ fn wrong_settings_are_refused() {
         ("tolerance", |settings| settings.tolerance = 257),
     ];
     for (name, change) in changes {
-        let mut settings = settings(KeptField::Top);
+        let mut settings = Eedi2Settings::default();
         change(&mut settings);
         let made = clip(
             Picture::Board,
@@ -368,7 +370,7 @@ fn wrong_settings_are_refused() {
             PlaneLayout::Grey,
             (16, 16),
         )
-        .eedi2(&settings);
+        .eedi2(replaced(KeptField::Top), &settings);
         let error = made.expect_err("out of range").to_string();
         assert!(error.contains(name), "{error}");
     }
@@ -382,6 +384,8 @@ fn floats_are_refused() {
         PlaneLayout::Grey,
         (16, 16),
     );
-    let error = clip.eedi2(&settings(KeptField::Top)).expect_err("floats");
+    let error = clip
+        .eedi2(replaced(KeptField::Top), &Eedi2Settings::default())
+        .expect_err("floats");
     assert!(error.to_string().contains("floats"), "{error}");
 }

@@ -25,6 +25,7 @@ use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 use revontulet_api::Sample;
 
+use crate::FilledRows;
 use crate::KeptField;
 use crate::filled;
 use crate::filled::Input;
@@ -43,7 +44,7 @@ struct Eedi2 {
     shaders: Shaders,
 }
 
-pub(crate) fn eedi2(clip: Clip, settings: &Eedi2Settings) -> Result<Clip> {
+pub(crate) fn eedi2(clip: Clip, rows: &FilledRows, settings: &Eedi2Settings) -> Result<Clip> {
     settings.validate()?;
     let info = clip.info();
     let Some(most) = info.sample.max_value() else {
@@ -53,7 +54,7 @@ pub(crate) fn eedi2(clip: Clip, settings: &Eedi2Settings) -> Result<Clip> {
             "it has floats, but only whole numbers work: convert it first",
         ));
     };
-    let content = Content::of(&settings.rows);
+    let content = Content::of(rows);
     // Columns take the place of rows then, and those of 4:2:2 have all their samples.
     let is_narrow = match info.layout {
         PlaneLayout::Yuv420 => true,
@@ -61,7 +62,7 @@ pub(crate) fn eedi2(clip: Clip, settings: &Eedi2Settings) -> Result<Clip> {
         _ => false,
     };
     let numbers = [false, is_narrow].map(|is_narrow| Numbers::new(settings, most, is_narrow));
-    filled::filled(clip, None, &settings.rows, |_| Eedi2 {
+    filled::filled(clip, None, rows, |_| Eedi2 {
         settings: settings.clone(),
         shaders: Shaders::new(settings, &numbers[0], content),
         numbers,

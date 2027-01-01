@@ -38,6 +38,7 @@ pub use hdr::HdrGamut;
 pub use hdr::HdrGamutMapping;
 pub use hdr::HdrToSdrSettings;
 pub use hdr::HdrToneCurve;
+pub use retinex::RetinexRgbSettings;
 pub use retinex::RetinexSettings;
 pub use tone_map::ToneCurve;
 pub use tweak::TweakSettings;

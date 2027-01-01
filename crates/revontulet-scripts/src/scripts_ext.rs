@@ -33,6 +33,7 @@ use crate::LinearLightSettings;
 use crate::OverlaySettings;
 use crate::QtgmcSettings;
 use crate::RemoveBandingSettings;
+use crate::RepairDeinterlacedSettings;
 use crate::ReplaceRepeatedSettings;
 use crate::RingingMaskSettings;
 use crate::SootheSettings;
@@ -62,7 +63,6 @@ use crate::masks;
 use crate::missing_frames;
 use crate::overlay;
 use crate::qtgmc;
-use crate::qtgmc::Work;
 use crate::remove_banding;
 use crate::scene_starts;
 use crate::sealed::Sealed;
@@ -113,8 +113,8 @@ pub trait ScriptsExt: Sealed + Sized {
     /// again. Only strong edges change, and only the brightness. Slow.
     ///
     /// # Errors
-    /// The same as for [`dehalo_alpha`](Self::dehalo_alpha). With an `enlargement` of 1 also if
-    /// the width or height is odd. With [`Doubler::ArtCnn`] and a larger one also as for
+    /// The same as for [`dehalo_alpha`](Self::dehalo_alpha), and if `directions` has a `fallback`.
+    /// With an `enlargement` of 1 also if the width or height is odd. With [`Doubler::ArtCnn`] and a larger one also as for
     /// [`artcnn`](revontulet_networks::NetworksExt::artcnn), such as for clips that are not in
     /// floats.
     ///
@@ -139,21 +139,24 @@ pub trait ScriptsExt: Sealed + Sized {
     /// taken to show one field, the first one that of `order`, and the next one the other. The
     /// rows of the other field are filled in anew where the frame differs from the next one, and
     /// then the steps are those of [`qtgmc`](Self::qtgmc). There are as many frames as before.
-    /// `rows` of the noise does nothing.
     ///
     /// With the wrong `order` it throws away the good rows. Try both.
     ///
     /// # Errors
-    /// The same as for [`qtgmc`](Self::qtgmc).
-    fn repair_deinterlaced(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip>;
+    /// The same as for [`qtgmc`](Self::qtgmc), or if the noise has other `rows` than by default.
+    fn repair_deinterlaced(
+        self,
+        order: FieldOrder,
+        settings: &RepairDeinterlacedSettings,
+    ) -> Result<Clip>;
 
     /// Removes shimmer from full frames: thin horizontal lines and edges that flicker, as bad
     /// deinterlacing or shrinking leaves them. The steps are those of [`qtgmc`](Self::qtgmc)
-    /// without filling in rows. So `interpolation`, `lossless` and `rows` of the noise do
-    /// nothing.
+    /// without filling in rows, so `interpolation` does nothing.
     ///
     /// # Errors
-    /// If the clip is RGB, or a setting is out of range. When rendering, if a frame is
+    /// If the clip is RGB, a setting is out of range, or the settings name rows that are not there:
+    /// with `lossless`, or other `rows` of the noise than by default. When rendering, if a frame is
     /// interlaced.
     fn remove_shimmer(self, settings: &QtgmcSettings) -> Result<Clip>;
 
@@ -334,7 +337,7 @@ pub trait ScriptsExt: Sealed + Sized {
     /// use revontulet_api::Clip;
     /// use revontulet_api::FieldOrder;
     /// use revontulet_api::Result;
-    /// use revontulet_fields::DeinterlaceSettings;
+    /// use revontulet_fields::BwdifSettings;
     /// use revontulet_fields::FieldsExt;
     /// use revontulet_filters::FiltersExt;
     /// use revontulet_filters::Formula;
@@ -345,7 +348,7 @@ pub trait ScriptsExt: Sealed + Sized {
     /// /// Deinterlaces the frames that need it. The upper field has to be the first one.
     /// fn without_combs(clip: Clip) -> Result<Clip> {
     ///     let clip = clip.set_field_order(FieldOrder::TopFirst);
-    ///     let mut settings = DeinterlaceSettings::default();
+    ///     let mut settings = BwdifSettings::default();
     ///     settings.both_fields = false;
     ///     let whole = clip.clone().bwdif(&settings)?;
     ///     let brightness = clip.clone().plane(0)?;
@@ -441,11 +444,12 @@ pub trait ScriptsExt: Sealed + Sized {
     /// use revontulet_motion::MotionExt;
     /// use revontulet_motion::MotionSearchSettings;
     /// use revontulet_scripts::ScriptsExt;
+    /// use revontulet_smooth::FluxSmoothSettings;
     /// use revontulet_smooth::SmoothExt;
     ///
     /// fn cleaned(clip: Clip) -> Result<Clip> {
     ///     let motion = clip.clone().find_motion(&MotionSearchSettings::default())?;
-    ///     clip.filter_along_motion(&motion, 1, |row| row.flux_smooth(7.0, Some(7.0)))
+    ///     clip.filter_along_motion(&motion, 1, |row| row.flux_smooth(&FluxSmoothSettings::default()))
     /// }
     /// ```
     ///
@@ -470,10 +474,11 @@ pub trait ScriptsExt: Sealed + Sized {
     /// use revontulet_api::Clip;
     /// use revontulet_api::Result;
     /// use revontulet_scripts::ScriptsExt;
+    /// use revontulet_smooth::FluxSmoothSettings;
     /// use revontulet_smooth::SmoothExt;
     ///
     /// fn cleaned(clip: Clip) -> Result<Clip> {
-    ///     clip.clone().flux_smooth(7.0, Some(7.0))?.contrasharpen(clip, 1)
+    ///     clip.clone().flux_smooth(&FluxSmoothSettings::default())?.contrasharpen(clip, 1)
     /// }
     /// ```
     ///
@@ -536,8 +541,8 @@ pub trait ScriptsExt: Sealed + Sized {
     /// `deblock`. Crop only by multiples of 8 before this, or 16 where U and V have half the size.
     ///
     /// # Errors
-    /// If a setting is out of its range. When rendering, if a frame is interlaced: separate its fields
-    /// first.
+    /// If a setting is out of its range, or `borders` or `insides` leave U and V out. When rendering,
+    /// if a frame is interlaced: separate its fields first.
     fn deblock_qed(self, settings: &DeblockQedSettings) -> Result<Clip>;
 
     /// Repairs fades to or from one colour that were made after telecine, so that every second row of
@@ -720,15 +725,19 @@ impl ScriptsExt for Clip {
     }
 
     fn qtgmc(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {
-        qtgmc::qtgmc(self, Work::Deinterlace(order), settings)
+        qtgmc::qtgmc(self, order, settings)
     }
 
-    fn repair_deinterlaced(self, order: FieldOrder, settings: &QtgmcSettings) -> Result<Clip> {
-        qtgmc::qtgmc(self, Work::Repair(order), settings)
+    fn repair_deinterlaced(
+        self,
+        order: FieldOrder,
+        settings: &RepairDeinterlacedSettings,
+    ) -> Result<Clip> {
+        qtgmc::repair_deinterlaced(self, order, settings)
     }
 
     fn remove_shimmer(self, settings: &QtgmcSettings) -> Result<Clip> {
-        qtgmc::qtgmc(self, Work::RemoveShimmer, settings)
+        qtgmc::remove_shimmer(self, settings)
     }
 
     fn crossfade(self, next: Clip, frames: usize) -> Result<Clip> {

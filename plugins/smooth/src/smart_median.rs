@@ -25,8 +25,30 @@ struct SmartMedian {
     threshold: f32,
 }
 
-pub(crate) fn smart_median(clip: Clip, radius: usize, threshold: f32) -> Result<Clip> {
+/// How [`smart_median`](crate::SmoothExt::smart_median) works.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct SmartMedianSettings {
+    /// How far the square reaches to each side, from 1 to 3 samples. 1 by default.
+    pub radius: usize,
+    /// 13 times how far the two samples in the middle may be from the mean together, in steps of
+    /// 8-bit video from 0 to 255: 50 allows about 4 steps and 255 about 20. 50 by default, which
+    /// suits a radius of 1. 128 suits larger ones.
+    pub threshold: f32,
+}
+
+impl Default for SmartMedianSettings {
+    fn default() -> Self {
+        Self {
+            radius: 1,
+            threshold: 50.0,
+        }
+    }
+}
+
+pub(crate) fn smart_median(clip: Clip, settings: &SmartMedianSettings) -> Result<Clip> {
     const NAME: &str = "smart_median";
+    let &SmartMedianSettings { radius, threshold } = settings;
     ranks::check_radius(NAME, radius)?;
     if !(0.0..=255.0).contains(&threshold) {
         return Err(Error::invalid_argument(

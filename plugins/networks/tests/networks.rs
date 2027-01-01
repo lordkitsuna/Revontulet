@@ -13,6 +13,7 @@ use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 use revontulet_networks::DpirSettings;
 use revontulet_networks::DpirTask;
+use revontulet_networks::FfdnetSettings;
 use revontulet_networks::NetworkWeights;
 use revontulet_networks::NetworksExt;
 
@@ -66,11 +67,17 @@ fn check(made: &Clip, name: &str) {
     revontulet_testkit::check_gpu(made, 2e-5);
 }
 
+fn with_strength(strength: f32) -> FfdnetSettings {
+    let mut settings = FfdnetSettings::default();
+    settings.strength = strength;
+    settings
+}
+
 #[test]
 fn ffdnet_equals_the_reference() -> Result<()> {
-    let colour = floats(PlaneLayout::Rgb).ffdnet(&weights("ffdnet_color"), 20.0)?;
+    let colour = floats(PlaneLayout::Rgb).ffdnet(&weights("ffdnet_color"), &with_strength(20.0))?;
     check(&colour, "ffdnet_color");
-    let grey = floats(PlaneLayout::Grey).ffdnet(&weights("ffdnet_gray"), 20.0)?;
+    let grey = floats(PlaneLayout::Grey).ffdnet(&weights("ffdnet_gray"), &with_strength(20.0))?;
     check(&grey, "ffdnet_gray");
     Ok(())
 }
@@ -111,7 +118,7 @@ fn artcnn_takes_only_what_fits() {
         let error = message(floats(PlaneLayout::Grey).artcnn(&other));
         assert!(error.contains("not of a network of ArtCNN"), "{error}");
     }
-    let error = message(floats(PlaneLayout::Grey).ffdnet(&small, 5.0));
+    let error = message(floats(PlaneLayout::Grey).ffdnet(&small, &with_strength(5.0)));
     assert!(error.ends_with("it has no table model.0.weight"), "{error}");
 }
 
@@ -124,7 +131,8 @@ fn message(made: Result<Clip>) -> String {
 
 #[test]
 fn weights_must_fit() {
-    let error = message(floats(PlaneLayout::Rgb).ffdnet(&weights("ffdnet_gray"), 5.0));
+    let error =
+        message(floats(PlaneLayout::Rgb).ffdnet(&weights("ffdnet_gray"), &with_strength(5.0)));
     assert!(
         error.ends_with("model.0.weight makes 7 planes of 5, but there are 13"),
         "{error}"
@@ -132,7 +140,8 @@ fn weights_must_fit() {
     let settings = DpirSettings::default();
     let error = message(floats(PlaneLayout::Rgb).dpir(&weights("ffdnet_color"), &settings));
     assert!(error.ends_with("it has no table m_head.weight"), "{error}");
-    let error = message(floats(PlaneLayout::Grey).ffdnet(&weights("drunet_gray"), 5.0));
+    let error =
+        message(floats(PlaneLayout::Grey).ffdnet(&weights("drunet_gray"), &with_strength(5.0)));
     assert!(error.ends_with("it has no table model.0.weight"), "{error}");
     let missing = NetworkWeights::open("tests/data/missing.pth");
     assert!(matches!(missing, Err(Error::Io { .. })), "{missing:?}");
@@ -144,13 +153,15 @@ fn weights_must_fit() {
 fn wrong_clips_and_strengths_are_refused() {
     let weights = weights("ffdnet_color");
     for strength in [-1.0, 101.0, f32::NAN] {
-        let error = message(floats(PlaneLayout::Rgb).ffdnet(&weights, strength));
+        let error = message(floats(PlaneLayout::Rgb).ffdnet(&weights, &with_strength(strength)));
         assert!(error.contains("invalid strength"), "{error}");
     }
     let plain = FrameProperties::default();
-    let made = clip(SampleFormat::U8, PlaneLayout::Rgb, plain.clone()).ffdnet(&weights, 5.0);
+    let made = clip(SampleFormat::U8, PlaneLayout::Rgb, plain.clone())
+        .ffdnet(&weights, &with_strength(5.0));
     assert!(matches!(made, Err(Error::UnsupportedSample { .. })));
-    let made = clip(SampleFormat::F32, PlaneLayout::Yuv444, plain).ffdnet(&weights, 5.0);
+    let made =
+        clip(SampleFormat::F32, PlaneLayout::Yuv444, plain).ffdnet(&weights, &with_strength(5.0));
     assert!(matches!(made, Err(Error::UnsupportedLayout { .. })));
 }
 
@@ -162,7 +173,8 @@ fn wrong_frames_are_refused() -> Result<()> {
     let mut interlaced = FrameProperties::default();
     interlaced.field_order = FieldOrder::TopFirst;
     for (properties, part) in [(linear, "linear light"), (interlaced, "interlaced")] {
-        let made = clip(SampleFormat::F32, PlaneLayout::Rgb, properties).ffdnet(&weights, 5.0)?;
+        let made = clip(SampleFormat::F32, PlaneLayout::Rgb, properties)
+            .ffdnet(&weights, &with_strength(5.0))?;
         let error = revontulet_testkit::render_frame(&made, 0).expect_err("it is refused");
         assert!(error.to_string().contains(part), "{error}");
         revontulet_testkit::check_gpu_refuses(&made, 0, part);

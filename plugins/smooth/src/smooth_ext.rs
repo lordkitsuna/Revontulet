@@ -7,7 +7,9 @@ use crate::BilateralSettings;
 use crate::ClenseFrames;
 use crate::DegrainMedianSettings;
 use crate::DotCrawlSettings;
+use crate::FluxSmoothSettings;
 use crate::LimitChangeSettings;
+use crate::SmartMedianSettings;
 use crate::TemporalRepairMode;
 use crate::TemporalSmoothSettings;
 use crate::average_frames;
@@ -105,11 +107,11 @@ pub trait SmoothExt: Sealed + Sized {
     /// below both: it takes the mean with those of the two that differ by no
     /// more than `temporal`. With `spatial`, neighbours in the same frame that
     /// differ by no more than that are part of the mean, and the outermost rows
-    /// and columns stay as they are. 7 is a good start for both.
+    /// and columns stay as they are.
     ///
     /// # Errors
-    /// If a threshold is not from 0 to 255.
-    fn flux_smooth(self, temporal: f32, spatial: Option<f32>) -> Result<Clip>;
+    /// If a setting is out of its range.
+    fn flux_smooth(self, settings: &FluxSmoothSettings) -> Result<Clip>;
 
     /// The median of each sample over up to `frames` frames before and after,
     /// from 1 to 6.
@@ -183,16 +185,12 @@ pub trait SmoothExt: Sealed + Sized {
     fn interquartile_mean(self, radius: usize) -> Result<Clip>;
 
     /// A median that leaves edges and details alone. Each sample is limited to the two in the middle
-    /// of those around it, in the square that reaches `radius` samples to each side, from 1 to 3.
-    /// That is only done where the two are close to the mean, as in even surfaces.
-    ///
-    /// `threshold` goes from 0 to 255. It is 13 times how far the two may be from the mean together, in
-    /// steps of 8-bit video: 50 allows about 4 steps and 255 about 20. 50 suits a radius of 1, and
-    /// 128 larger ones. Where the picture is not even, samples stay as they are at 255 too.
+    /// of those around it. That is only done where the two are close to the mean, as in even
+    /// surfaces. Elsewhere samples stay as they are, even with the highest threshold.
     ///
     /// # Errors
-    /// If a number is out of its range.
-    fn smart_median(self, radius: usize, threshold: f32) -> Result<Clip>;
+    /// If a setting is out of its range.
+    fn smart_median(self, settings: &SmartMedianSettings) -> Result<Clip>;
 
     /// Blurs while keeping edges.
     ///
@@ -228,8 +226,8 @@ impl SmoothExt for Clip {
         clense::clense(self, frames)
     }
 
-    fn flux_smooth(self, temporal: f32, spatial: Option<f32>) -> Result<Clip> {
-        flux_smooth::flux_smooth(self, temporal, spatial)
+    fn flux_smooth(self, settings: &FluxSmoothSettings) -> Result<Clip> {
+        flux_smooth::flux_smooth(self, settings)
     }
 
     fn temporal_median(self, frames: usize) -> Result<Clip> {
@@ -264,8 +262,8 @@ impl SmoothExt for Clip {
         interquartile_mean::interquartile_mean(self, radius)
     }
 
-    fn smart_median(self, radius: usize, threshold: f32) -> Result<Clip> {
-        smart_median::smart_median(self, radius, threshold)
+    fn smart_median(self, settings: &SmartMedianSettings) -> Result<Clip> {
+        smart_median::smart_median(self, settings)
     }
 
     fn bilateral(self, settings: &BilateralSettings) -> Result<Clip> {

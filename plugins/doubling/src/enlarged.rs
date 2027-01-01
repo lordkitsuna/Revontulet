@@ -39,7 +39,7 @@ pub enum EnlargeSides {
     Height,
 }
 
-/// What makes new samples. The `rows` in the settings are ignored.
+/// What makes new samples.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum Enlarger {
@@ -62,20 +62,11 @@ impl Default for EnlargeSettings {
 }
 
 impl Enlarger {
-    fn doubled(&mut self, clip: Clip, to: FilledRows) -> Result<Clip> {
+    fn doubled(&self, clip: Clip, rows: &FilledRows) -> Result<Clip> {
         match self {
-            Self::Nnedi3(settings) => {
-                settings.rows = to;
-                nnedi3::nnedi3(clip, settings)
-            }
-            Self::Eedi2(settings) => {
-                settings.rows = to;
-                eedi2::eedi2(clip, settings)
-            }
-            Self::Sangnom(settings) => {
-                settings.rows = to;
-                sangnom::sangnom(clip, settings)
-            }
+            Self::Nnedi3(settings) => nnedi3::nnedi3(clip, rows, settings),
+            Self::Eedi2(settings) => eedi2::eedi2(clip, rows, settings),
+            Self::Sangnom(settings) => sangnom::sangnom(clip, rows, settings),
         }
     }
 }
@@ -89,7 +80,6 @@ pub(crate) fn enlarge(mut clip: Clip, settings: &EnlargeSettings) -> Result<Clip
             format!("it is {times}, but must be 2, 4 or 8"),
         ));
     }
-    let mut method = settings.doubler.clone();
     let ways: &[fn(KeptField) -> FilledRows] = match settings.sides {
         EnlargeSides::Both => &[FilledRows::DoubledWidth, FilledRows::Doubled],
         EnlargeSides::Width => &[FilledRows::DoubledWidth],
@@ -98,9 +88,9 @@ pub(crate) fn enlarge(mut clip: Clip, settings: &EnlargeSettings) -> Result<Clip
     for to in ways {
         // The first moves the picture one way, and the others move it back in part. So it is
         // always half a new sample off.
-        clip = method.doubled(clip, to(KeptField::Top))?;
+        clip = settings.doubler.doubled(clip, &to(KeptField::Top))?;
         for _ in 1..times.ilog2() {
-            clip = method.doubled(clip, to(KeptField::Bottom))?;
+            clip = settings.doubler.doubled(clip, &to(KeptField::Bottom))?;
         }
     }
     let (across, down) = match settings.sides {

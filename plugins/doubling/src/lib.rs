@@ -10,9 +10,8 @@
 //! use revontulet_doubling::SangnomSettings;
 //!
 //! fn twice_as_high(clip: Clip) -> Result<Clip> {
-//!     let mut settings = SangnomSettings::default();
-//!     settings.rows = FilledRows::Doubled(KeptField::Top);
-//!     clip.sangnom(&settings)
+//!     let rows = FilledRows::Doubled(KeptField::Top);
+//!     clip.sangnom(rows, &SangnomSettings::default())
 //! }
 //! ```
 //!

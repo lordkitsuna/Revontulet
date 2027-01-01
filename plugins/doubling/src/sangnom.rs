@@ -37,8 +37,6 @@ use smoothed::Smoothed;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SangnomSettings {
-    /// Which rows to fill in.
-    pub rows: FilledRows,
     /// How much the rows above and below may differ along an edge, for each plane, from 0 to
     /// 128. Where they differ more in every direction, the mean of the samples right above
     /// and below is taken. By default 48 each.
@@ -48,7 +46,6 @@ pub struct SangnomSettings {
 impl Default for SangnomSettings {
     fn default() -> Self {
         Self {
-            rows: FilledRows::default(),
             threshold: [48.0; 3],
         }
     }
@@ -66,7 +63,7 @@ struct Sangnom {
     finish: GpuShader,
 }
 
-pub(crate) fn sangnom(clip: Clip, settings: &SangnomSettings) -> Result<Clip> {
+pub(crate) fn sangnom(clip: Clip, rows: &FilledRows, settings: &SangnomSettings) -> Result<Clip> {
     let is_wrong = |strength: &&f32| !(0.0..=128.0).contains(*strength);
     if let Some(strength) = settings.threshold.iter().find(is_wrong) {
         return Err(Error::invalid_argument(
@@ -75,9 +72,9 @@ pub(crate) fn sangnom(clip: Clip, settings: &SangnomSettings) -> Result<Clip> {
             format!("one is {strength}, but they must be from 0 to 128"),
         ));
     }
-    let content = Content::of(&settings.rows);
+    let content = Content::of(rows);
     let strength = settings.threshold;
-    filled::filled(clip, None, &settings.rows, |output| {
+    filled::filled(clip, None, rows, |output| {
         let levels = Levels::new(output.sample);
         Sangnom {
             limits: strength.map(|strength| levels.limit(strength)),

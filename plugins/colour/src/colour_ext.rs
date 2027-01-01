@@ -5,6 +5,7 @@ use revontulet_api::Result;
 
 use crate::ClaheSettings;
 use crate::HdrToSdrSettings;
+use crate::RetinexRgbSettings;
 use crate::RetinexSettings;
 use crate::ToneCurve;
 use crate::TweakSettings;
@@ -70,12 +71,11 @@ pub trait ColourExt: Sealed + Sized {
     fn retinex(self, settings: &RetinexSettings) -> Result<Clip>;
 
     /// The same for red, green and blue apart, which also removes a colour cast.
-    /// `restore` brings back some of the colour that is lost that way, from 0.1
-    /// to 10000. 125 is usual. `chroma_protect` does nothing here.
+    /// Some of the colour that is lost that way is brought back.
     ///
     /// # Errors
     /// As for [`retinex`](Self::retinex), and for all but RGB.
-    fn retinex_rgb(self, settings: &RetinexSettings, restore: f32) -> Result<Clip>;
+    fn retinex_rgb(self, settings: &RetinexRgbSettings) -> Result<Clip>;
 }
 
 impl ColourExt for Clip {
@@ -99,7 +99,7 @@ impl ColourExt for Clip {
         retinex::retinex(self, settings)
     }
 
-    fn retinex_rgb(self, settings: &RetinexSettings, restore: f32) -> Result<Clip> {
-        retinex::retinex_rgb(self, settings, restore)
+    fn retinex_rgb(self, settings: &RetinexRgbSettings) -> Result<Clip> {
+        retinex::retinex_rgb(self, settings)
     }
 }

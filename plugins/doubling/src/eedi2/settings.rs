@@ -3,15 +3,11 @@
 use revontulet_api::Error;
 use revontulet_api::Result;
 
-use crate::FilledRows;
-
 /// How [`eedi2`](crate::DoublingExt::eedi2) fills in rows. Differences between samples are in
 /// steps of 8-bit video.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Eedi2Settings {
-    /// Which rows to fill in.
-    pub rows: FilledRows,
     /// How steep an edge has to be, up to 510. 10 by default. Lower values find weaker edges.
     pub steepness: u16,
     /// How much a line has to stand out from both sides, up to 1020. 20 by default. Lower
@@ -42,7 +38,6 @@ pub struct Eedi2Settings {
 impl Default for Eedi2Settings {
     fn default() -> Self {
         Self {
-            rows: FilledRows::default(),
             steepness: 10,
             line_contrast: 20,
             variance: 20,

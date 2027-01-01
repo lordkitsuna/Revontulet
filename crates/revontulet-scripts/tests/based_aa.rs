@@ -246,12 +246,13 @@ fn a_network_can_enlarge() -> Result<()> {
 
 #[test]
 fn what_cannot_work_is_refused() {
-    let changes: [fn(&mut BasedAaSettings); 5] = [
+    let changes: [fn(&mut BasedAaSettings); 6] = [
         |settings| settings.enlargement = 0.9,
         |settings| settings.enlargement = f32::NAN,
         |settings| settings.scaling = 1.1,
         |settings| settings.edge_strength = Some(256.0),
         |settings| settings.directions.most_reach = 0,
+        |settings| settings.directions.fallback = Some(grey()),
     ];
     for (number, change) in changes.into_iter().enumerate() {
         let mut settings = BasedAaSettings::default();

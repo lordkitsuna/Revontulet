@@ -47,6 +47,37 @@ impl Default for RetinexSettings {
     }
 }
 
+/// How [`retinex_rgb`](crate::ColourExt::retinex_rgb) compares places with their surroundings.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct RetinexRgbSettings {
+    /// The same as for [`RetinexSettings::sizes`].
+    pub sizes: Vec<f32>,
+    /// The part of all samples that becomes black, from 0 to 0.4.
+    pub cut_dark: f32,
+    /// The part of all samples that becomes white, from 0 to 0.4.
+    pub cut_bright: f32,
+    /// How much to bring back of the colour that is lost, from 0.1 to 10000. 125 by default.
+    pub restore: f32,
+}
+
+impl Default for RetinexRgbSettings {
+    fn default() -> Self {
+        let RetinexSettings {
+            sizes,
+            cut_dark,
+            cut_bright,
+            ..
+        } = RetinexSettings::default();
+        Self {
+            sizes,
+            cut_dark,
+            cut_bright,
+            restore: 125.0,
+        }
+    }
+}
+
 impl RetinexSettings {
     fn check(&self, filter: &'static str, info: &ClipInfo) -> Result<()> {
         info.validate()?;
@@ -120,9 +151,16 @@ pub(crate) fn retinex(clip: Clip, settings: &RetinexSettings) -> Result<Clip> {
     Ok(builder.apply(NAME, clip))
 }
 
-pub(crate) fn retinex_rgb(clip: Clip, settings: &RetinexSettings, restore: f32) -> Result<Clip> {
+pub(crate) fn retinex_rgb(clip: Clip, settings: &RetinexRgbSettings) -> Result<Clip> {
     let info = clip.info().clone();
-    settings.check(NAME_RGB, &info)?;
+    let restore = settings.restore;
+    let compared = RetinexSettings {
+        sizes: settings.sizes.clone(),
+        cut_dark: settings.cut_dark,
+        cut_bright: settings.cut_bright,
+        ..RetinexSettings::default()
+    };
+    compared.check(NAME_RGB, &info)?;
     let invalid = |argument, reason| Err(Error::invalid_argument(NAME_RGB, argument, reason));
     if info.layout != PlaneLayout::Rgb {
         return invalid("clip", "it is not RGB: convert it first".to_owned());
@@ -136,7 +174,7 @@ pub(crate) fn retinex_rgb(clip: Clip, settings: &RetinexSettings, restore: f32) 
         filter: NAME_RGB,
         levels,
     };
-    let mut builder = Builder::new(&info, settings);
+    let mut builder = Builder::new(&info, &compared);
     for plane in 0..3 {
         let source = Source::Plane(plane);
         let rule = Brightness {

@@ -4,12 +4,13 @@
 //! The trained numbers are not part of this plugin: download them once, and name the file.
 //!
 //! ```no_run
+//! use revontulet_networks::FfdnetSettings;
 //! use revontulet_networks::NetworksExt;
 //! use revontulet_networks::NetworkWeights;
 //!
 //! # fn clean(clip: revontulet_api::Clip) -> revontulet_api::Result<()> {
 //! let weights = NetworkWeights::open("ffdnet_color.pth")?;
-//! let clean = clip.ffdnet(&weights, 5.0)?;
+//! let clean = clip.ffdnet(&weights, &FfdnetSettings::default())?;
 //! # Ok(())
 //! # }
 //! ```
@@ -29,4 +30,5 @@ mod weights;
 pub use networks_ext::NetworksExt;
 pub use settings::DpirSettings;
 pub use settings::DpirTask;
+pub use settings::FfdnetSettings;
 pub use weights::NetworkWeights;

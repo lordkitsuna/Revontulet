@@ -15,8 +15,9 @@ mod settings;
 mod sharpen;
 mod shimmer;
 
-pub(crate) use deinterlace::Work;
 pub(crate) use deinterlace::qtgmc;
+pub(crate) use deinterlace::remove_shimmer;
+pub(crate) use deinterlace::repair_deinterlaced;
 pub use settings::QtgmcBackBlend;
 pub use settings::QtgmcLossless;
 pub use settings::QtgmcNoise;
@@ -24,3 +25,4 @@ pub use settings::QtgmcNoiseRows;
 pub use settings::QtgmcSettings;
 pub use settings::QtgmcSharpenLimit;
 pub use settings::QtgmcSourceMatch;
+pub use settings::RepairDeinterlacedSettings;

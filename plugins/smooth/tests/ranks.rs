@@ -8,6 +8,7 @@ use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::SampleFormat;
+use revontulet_smooth::SmartMedianSettings;
 use revontulet_smooth::SmoothExt;
 
 const WIDTH: usize = 48;
@@ -138,6 +139,12 @@ const CASES: [Case; 3] = [
 
 const FORMATS: [SampleFormat; 3] = [SampleFormat::U8, SampleFormat::U10, SampleFormat::F32];
 
+fn smart(radius: usize, threshold: f32) -> SmartMedianSettings {
+    let mut settings = SmartMedianSettings::default();
+    (settings.radius, settings.threshold) = (radius, threshold);
+    settings
+}
+
 #[test]
 fn interquartile_mean_equals_the_original() {
     for case in &CASES {
@@ -183,7 +190,7 @@ fn interquartile_mean_equals_the_original() {
 fn smart_median_equals_the_original() {
     for case in &CASES {
         for (sample, expected) in FORMATS.into_iter().zip(case.medians) {
-            let made = clip(sample).smart_median(case.radius, case.threshold);
+            let made = clip(sample).smart_median(&smart(case.radius, case.threshold));
             check(&made.expect("valid settings"), expected, case.radius, 0.0);
         }
     }
@@ -210,7 +217,9 @@ fn extremes_do_not_count() {
         assert!((found - expected).abs() < 1e-4, "{found}, not {expected}");
         // Without the 60 in the middle place, 30 and 40 are in the middle of the others. The mean is
         // near them only without the 250.
-        let median = source.smart_median(1, 255.0).expect("valid settings");
+        let median = source
+            .smart_median(&smart(1, 255.0))
+            .expect("valid settings");
         let expected = if largest > 100.0 { 60.0 } else { 40.0 };
         let found = samples(&median)[4] * 255.0;
         assert!((found - expected).abs() < 1e-4, "{found}, not {expected}");
@@ -223,10 +232,13 @@ fn what_cannot_be_done_is_refused() {
     for (part, made) in [
         ("invalid radius", clip().interquartile_mean(0)),
         ("invalid radius", clip().interquartile_mean(4)),
-        ("invalid radius", clip().smart_median(4, 50.0)),
-        ("invalid threshold", clip().smart_median(1, -1.0)),
-        ("invalid threshold", clip().smart_median(1, 256.0)),
-        ("invalid threshold", clip().smart_median(1, f32::NAN)),
+        ("invalid radius", clip().smart_median(&smart(4, 50.0))),
+        ("invalid threshold", clip().smart_median(&smart(1, -1.0))),
+        ("invalid threshold", clip().smart_median(&smart(1, 256.0))),
+        (
+            "invalid threshold",
+            clip().smart_median(&smart(1, f32::NAN)),
+        ),
     ] {
         let error = made.expect_err("out of range").to_string();
         assert!(error.contains(part), "{error}");
@@ -242,5 +254,5 @@ fn what_cannot_be_done_is_refused() {
     properties.field_order = FieldOrder::TopFirst;
     let source = revontulet_testkit::painted_clip(info, properties, |_| 9.0);
     interlaced(source.clone().interquartile_mean(1));
-    interlaced(source.smart_median(1, 50.0));
+    interlaced(source.smart_median(&smart(1, 50.0)));
 }

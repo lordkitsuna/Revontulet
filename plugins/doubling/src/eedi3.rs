@@ -22,6 +22,7 @@ use revontulet_api::GpuShader;
 use revontulet_api::GpuWork;
 use revontulet_api::Result;
 
+use crate::FilledRows;
 use crate::filled;
 use crate::filled::Input;
 use crate::filled::Method;
@@ -60,12 +61,12 @@ struct Shaders {
     finish: GpuShader,
 }
 
-pub(crate) fn eedi3(clip: Clip, settings: &Eedi3Settings) -> Result<Clip> {
+pub(crate) fn eedi3(clip: Clip, rows: &FilledRows, settings: &Eedi3Settings) -> Result<Clip> {
     settings.check()?;
-    let content = Content::of(&settings.rows);
+    let content = Content::of(rows);
     let guide = settings.check.as_ref().and(settings.fallback.clone());
     let has_guide = guide.is_some();
-    filled::filled(clip, guide, &settings.rows, |output| {
+    filled::filled(clip, guide, rows, |output| {
         let most = output.sample.max_value();
         let costs = Costs::new(settings, output.sample);
         let limits = settings.check.as_ref();

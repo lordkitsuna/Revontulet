@@ -40,10 +40,9 @@ const PLACES: [(usize, usize); 8] = [
     (33, 23),
 ];
 
-fn settings(kept: KeptField) -> Nnedi3Settings {
-    let mut settings = Nnedi3Settings::default();
-    settings.rows = FilledRows::replaced(kept, [true; 3]);
-    settings
+/// Keeps one field in all planes, and makes the other one.
+fn replaced(kept: KeptField) -> FilledRows {
+    FilledRows::replaced(kept, [true; 3])
 }
 
 fn clip(sample: SampleFormat, layout: PlaneLayout, size: (usize, usize)) -> Clip {
@@ -231,9 +230,9 @@ fn all_settings_equal_the_original() {
         for (kept, change, samples, sum) in cases {
             let clip = clip.clone();
             scope.spawn(move || {
-                let mut settings = settings(kept);
+                let mut settings = Nnedi3Settings::default();
                 change(&mut settings);
-                let made = clip.nnedi3(&settings).expect("valid");
+                let made = clip.nnedi3(replaced(kept), &settings).expect("valid");
                 let frame = render(&made);
                 let rows: Vec<&[u16]> = frame.rows(0).expect("the right type").collect();
                 let up = usize::from(kept == KeptField::Bottom);
@@ -301,9 +300,10 @@ fn other_formats_equal_the_original() {
         ),
     ];
     for (sample, prescreen, samples, sum) in cases {
-        let mut settings = settings(KeptField::Top);
+        let mut settings = Nnedi3Settings::default();
         settings.prescreen = prescreen;
-        let made = clip(sample, PlaneLayout::Grey, (40, 24)).nnedi3(&settings);
+        let made =
+            clip(sample, PlaneLayout::Grey, (40, 24)).nnedi3(replaced(KeptField::Top), &settings);
         let rows = numbers(&render(&made.expect("valid")));
         for ((x, y), expected) in PLACES.into_iter().zip(samples) {
             let found = rows[y][x];
@@ -327,10 +327,9 @@ fn all_formats_are_the_same_on_the_gpu() {
             (SampleFormat::F32, PlaneLayout::Yuv444),
         ] {
             scope.spawn(move || {
-                let mut settings = Nnedi3Settings::default();
-                settings.rows = FilledRows::Doubled(KeptField::Bottom);
+                let rows = FilledRows::Doubled(KeptField::Bottom);
                 let made = clip(sample, layout, (38, 24))
-                    .nnedi3(&settings)
+                    .nnedi3(rows, &Nnedi3Settings::default())
                     .expect("valid");
                 let is_float = sample == SampleFormat::F32;
                 revontulet_testkit::check_gpu(&made, if is_float { 1e-5 } else { 1.0 });
@@ -348,7 +347,9 @@ fn whole_numbers_stay_in_their_range() {
         if (at.x + at.y) % 16 < 8 { 1023.0 } else { 0.0 }
     };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-    let made = clip.nnedi3(&settings(KeptField::Top)).expect("valid");
+    let made = clip
+        .nnedi3(replaced(KeptField::Top), &Nnedi3Settings::default())
+        .expect("valid");
     let frame = render(&made);
     let samples = frame.rows::<u16>(0).expect("the right type").flatten();
     assert_eq!(samples.copied().max(), Some(1023));
@@ -364,9 +365,12 @@ fn flat_pictures_stay_as_they_are() {
         let mut properties = FrameProperties::default();
         properties.field_order = FieldOrder::Progressive;
         let clip = revontulet_testkit::painted_clip(info, properties, move |_| level);
-        let mut settings = settings(KeptField::Top);
+        let mut settings = Nnedi3Settings::default();
         settings.prescreen = Nnedi3Prescreen::Off;
-        let made = clip.clone().nnedi3(&settings).expect("valid");
+        let made = clip
+            .clone()
+            .nnedi3(replaced(KeptField::Top), &settings)
+            .expect("valid");
         let difference = revontulet_testkit::first_difference(&render(&made), &render(&clip));
         assert_eq!(difference, None);
         revontulet_testkit::check_gpu(&made, 0.0);
@@ -380,9 +384,11 @@ fn the_faintest_noise_is_smoothed() {
     let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
     let paint = |at: Position| if at.x % 2 == 0 { 0.5 } else { 0.5005 };
     let clip = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
-    let mut settings = settings(KeptField::Top);
+    let mut settings = Nnedi3Settings::default();
     settings.prescreen = Nnedi3Prescreen::Off;
-    let made = clip.nnedi3(&settings).expect("valid");
+    let made = clip
+        .nnedi3(replaced(KeptField::Top), &settings)
+        .expect("valid");
     let rows = numbers(&render(&made));
     // Away from the edges, where the mirror changes the mean.
     for sample in &rows[5][16..48] {
@@ -401,11 +407,11 @@ fn small_planes_work() {
             Nnedi3Prescreen::Level0,
         ] {
             let mut settings = Nnedi3Settings::default();
-            settings.rows = FilledRows::Doubled(KeptField::Top);
+            let rows = FilledRows::Doubled(KeptField::Top);
             settings.window = Nnedi3Window::W48H6;
             settings.prescreen = prescreen;
             let clip = clip(SampleFormat::U8, PlaneLayout::Grey, size);
-            let made = clip.nnedi3(&settings).expect("valid");
+            let made = clip.nnedi3(rows, &settings).expect("valid");
             revontulet_testkit::check_gpu(&made, 1.0);
         }
     }

@@ -14,9 +14,10 @@ use revontulet_api::FrameShape;
 use revontulet_api::PlaneLayout;
 use revontulet_api::Rational;
 use revontulet_api::SampleFormat;
-use revontulet_fields::DeinterlaceSettings;
+use revontulet_fields::BwdifSettings;
 use revontulet_fields::FieldChoice;
 use revontulet_fields::FieldsExt;
+use revontulet_fields::YadifSettings;
 use revontulet_testkit::Position;
 
 const SIZE: (usize, usize) = (70, 36);
@@ -94,6 +95,14 @@ fn differs_in_ffmpeg(info: &ClipInfo, place: usize, all: usize) -> bool {
     false
 }
 
+/// The same settings for the other filter.
+fn for_yadif(settings: &BwdifSettings) -> YadifSettings {
+    let mut same = YadifSettings::default();
+    (same.both_fields, same.order) = (settings.both_fields, settings.order);
+    same.fallback = settings.fallback.clone();
+    same
+}
+
 #[test]
 fn deinterlacing_equals_ffmpeg() {
     for (sample, layout, pixels) in [
@@ -108,14 +117,17 @@ fn deinterlacing_equals_ffmpeg() {
             let clip = scene(sample, layout, order);
             let input = common::raw(&clip);
             for both_fields in [false, true] {
-                let mut settings = DeinterlaceSettings::default();
+                let mut settings = BwdifSettings::default();
                 settings.both_fields = both_fields;
                 let rate = if both_fields { "field" } else { "frame" };
-                let mut without = settings.clone();
+                let mut without = for_yadif(&settings);
                 without.checks_rows = false;
                 for (made, name) in [
                     (clip.clone().bwdif(&settings), format!("bwdif=send_{rate}")),
-                    (clip.clone().yadif(&settings), format!("yadif=send_{rate}")),
+                    (
+                        clip.clone().yadif(&for_yadif(&settings)),
+                        format!("yadif=send_{rate}"),
+                    ),
                     (
                         clip.clone().yadif(&without),
                         format!("yadif=send_{rate}_nospatial"),
@@ -144,19 +156,19 @@ fn deinterlacing_equals_ffmpeg() {
 #[test]
 fn floats_and_guides_are_the_same_on_the_gpu() {
     let order = FieldOrder::TopFirst;
-    let settings = DeinterlaceSettings::default();
+    let settings = BwdifSettings::default();
     let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Rgb, SIZE.0, SIZE.1);
     let info = ClipInfo::try_new(shape, FRAMES).expect("a valid clip");
     let floats = revontulet_testkit::painted_clip(info, stated(order), pattern);
     let bytes = scene(SampleFormat::U8, PlaneLayout::Yuv420, order);
     for (clip, tolerance) in [(floats, 1e-5), (bytes, 0.0)] {
-        let guide = clip.clone().yadif(&settings).expect("valid");
+        let guide = clip.clone().yadif(&for_yadif(&settings)).expect("valid");
         let mut guided = settings.clone();
         guided.fallback = Some(guide.clone());
         for made in [
             clip.clone().bwdif(&settings),
             clip.clone().bwdif(&guided),
-            clip.yadif(&guided),
+            clip.yadif(&for_yadif(&guided)),
         ] {
             revontulet_testkit::check_gpu(&made.expect("valid"), tolerance);
         }
@@ -190,7 +202,7 @@ fn bwdif_gives_the_numbers_of_the_original() {
         ((at.x * at.x * 37 + rows + moved + (at.x * at.y * 53) % 97 * 7) % 1024) as f32
     };
     let clip = revontulet_testkit::painted_clip(info, stated(FieldOrder::TopFirst), paint);
-    let mut settings = DeinterlaceSettings::default();
+    let mut settings = BwdifSettings::default();
     settings.both_fields = false;
     let frame = common::rendered(&clip.bwdif(&settings).expect("valid"), 1);
     for (y, (row, expected)) in frame
@@ -212,7 +224,7 @@ fn floats_agree_with_16_bits() {
     let info = ClipInfo::try_new(shape, FRAMES).expect("a valid clip");
     let paint = |at: Position| (pattern(at) * 65_535.0).floor() / 65_535.0;
     let floats = revontulet_testkit::painted_clip(info, stated(order), paint);
-    let settings = DeinterlaceSettings::default();
+    let settings = BwdifSettings::default();
     let (whole, floats) = (whole.bwdif(&settings), floats.bwdif(&settings));
     let (whole, floats) = (
         common::rendered(&whole.expect("valid"), 5),
@@ -236,14 +248,17 @@ fn floats_agree_with_16_bits() {
 #[test]
 fn a_guide_gives_the_guesses() {
     let clip = numbered(3, 12, FieldOrder::TopFirst);
-    let mut settings = DeinterlaceSettings::default();
+    let mut settings = BwdifSettings::default();
     let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 3, 12);
     for (first, second, expected) in [(0, 255, [0, 29]), (255, 0, [20, 9]), (17, 18, [17, 18])] {
         let info = ClipInfo::try_new(shape, 6).expect("a valid clip");
         let paint = move |at: Position| if at.frame == 2 { first } else { second } as f32;
         let guide = revontulet_testkit::painted_clip(info, FrameProperties::default(), paint);
         settings.fallback = Some(guide);
-        for made in [clip.clone().yadif(&settings), clip.clone().bwdif(&settings)] {
+        for made in [
+            clip.clone().yadif(&for_yadif(&settings)),
+            clip.clone().bwdif(&settings),
+        ] {
             let made = made.expect("valid");
             assert_eq!(rows(&made, 2)[4..6], [14, expected[0]]);
             assert_eq!(rows(&made, 3)[4..6], [expected[1], 15]);
@@ -255,7 +270,7 @@ fn a_guide_gives_the_guesses() {
 #[test]
 fn neighbours_of_other_colours_are_left_out() {
     let clip = coloured();
-    let mut settings = DeinterlaceSettings::default();
+    let mut settings = YadifSettings::default();
     settings.checks_rows = false;
     let shape = FrameShape::new(SampleFormat::U8, PlaneLayout::Grey, 3, 8);
     let info = ClipInfo::try_new(shape, 6).expect("a valid clip");
@@ -281,7 +296,7 @@ fn coloured() -> Clip {
 #[test]
 fn deinterlaced_frames_have_new_times() {
     let clip = numbered(3, 8, FieldOrder::TopFirst);
-    let mut settings = DeinterlaceSettings::default();
+    let mut settings = BwdifSettings::default();
     let made = clip.clone().bwdif(&settings).expect("valid");
     assert_eq!(made.info().frame_count, 6);
     assert_eq!(made.info().frame_rate, Some(Rational::new(60_000, 1001)));
@@ -306,7 +321,7 @@ fn deinterlaced_frames_have_new_times() {
 #[test]
 fn progressive_frames_stay_unless_an_order_is_given() {
     let clip = numbered(3, 8, FieldOrder::Progressive);
-    let mut settings = DeinterlaceSettings::default();
+    let mut settings = BwdifSettings::default();
     let made = clip.clone().bwdif(&settings).expect("valid");
     revontulet_testkit::check_gpu(&made, 0.0);
     assert_eq!(rows(&made, 3), rows(&clip, 1));
@@ -329,8 +344,11 @@ fn small_frames_work() {
         let info = ClipInfo::try_new(shape, 2).expect("a valid clip");
         let paint = |at| pattern(at) * 255.0;
         let clip = revontulet_testkit::painted_clip(info, stated(FieldOrder::BottomFirst), paint);
-        let settings = DeinterlaceSettings::default();
-        for made in [clip.clone().bwdif(&settings), clip.yadif(&settings)] {
+        let settings = BwdifSettings::default();
+        for made in [
+            clip.clone().bwdif(&settings),
+            clip.yadif(&for_yadif(&settings)),
+        ] {
             let made = made.expect("valid");
             for n in 0..4 {
                 assert_eq!(rows(&made, n).len(), height);
@@ -446,7 +464,7 @@ fn wrong_argument(result: Result<Clip, Error>) -> String {
 #[test]
 fn wrong_settings_are_refused() {
     let clip = numbered(3, 6, FieldOrder::Unspecified);
-    let mut settings = DeinterlaceSettings::default();
+    let mut settings = BwdifSettings::default();
     let made = clip.clone().bwdif(&settings).expect("valid");
     let error = revontulet_testkit::render_frame(&made, 0).expect_err("no order");
     assert!(error.to_string().contains("field_order"), "{error}");
@@ -456,7 +474,10 @@ fn wrong_settings_are_refused() {
         .expect("valid");
     assert!(revontulet_testkit::render_frame(&fields, 0).is_err());
     settings.order = FieldOrder::Progressive;
-    assert_eq!(wrong_argument(clip.clone().yadif(&settings)), "order");
+    assert_eq!(
+        wrong_argument(clip.clone().yadif(&for_yadif(&settings))),
+        "order"
+    );
     settings.order = FieldOrder::TopFirst;
     // The result has twice as many frames.
     settings.fallback = Some(clip.clone());

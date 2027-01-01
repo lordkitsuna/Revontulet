@@ -9,8 +9,7 @@ use revontulet_doubling::Nnedi3Settings;
 use revontulet_doubling::Nnedi3Window;
 use revontulet_frequency::DfttestSettings;
 
-/// How [`qtgmc`](crate::ScriptsExt::qtgmc),
-/// [`repair_deinterlaced`](crate::ScriptsExt::repair_deinterlaced) and
+/// How [`qtgmc`](crate::ScriptsExt::qtgmc) and
 /// [`remove_shimmer`](crate::ScriptsExt::remove_shimmer) work. The defaults suit most video.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -18,7 +17,7 @@ pub struct QtgmcSettings {
     /// Whether whole numbers use the full range, for the motion search. `Limited` by default, as
     /// in nearly all video. It makes no difference for floats.
     pub range: ColourRange,
-    /// How nnedi3 fills in the missing rows. `rows` does not count. By default it looks at 16 by
+    /// How nnedi3 fills in the missing rows. By default it looks at 16 by
     /// 6 samples with 256 neurons, both networks and the most careful of the newer prescreeners.
     pub interpolation: Nnedi3Settings,
     /// What to do with the noise of the source. The means take a part of it away. `None`, the
@@ -61,13 +60,42 @@ pub struct QtgmcSettings {
     pub final_frames: usize,
     /// The `most_difference` of that mean. 128 by default, for 256 in the original.
     pub final_difference: f32,
-    /// Only for [`repair_deinterlaced`](crate::ScriptsExt::repair_deinterlaced): how much a frame
-    /// has to differ from the next one (the one before, at the end of a scene), along the motion, for the rows that are filled in to take
-    /// the place of its own completely. Below that they are mixed. In the measure of
+}
+
+/// How [`repair_deinterlaced`](crate::ScriptsExt::repair_deinterlaced) works.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct RepairDeinterlacedSettings {
+    /// The steps that are those of [`qtgmc`](crate::ScriptsExt::qtgmc).
+    pub qtgmc: QtgmcSettings,
+    /// How much a frame has to differ from the next one, along the motion, for the rows that are
+    /// filled in to take the place of its own completely. Below that they are mixed. At the end of
+    /// a scene the frame before counts. In the measure of
     /// [`MotionMaskKind::Difference`](revontulet_motion::MotionMaskKind::Difference), 0 or from
     /// 0.001 to 16384. 0 always takes the filled in ones. 80 by default, which does about what 10
     /// does in the original.
-    pub repair_difference: f32,
+    pub difference: f32,
+}
+
+impl Default for RepairDeinterlacedSettings {
+    fn default() -> Self {
+        Self {
+            qtgmc: QtgmcSettings::default(),
+            difference: 80.0,
+        }
+    }
+}
+
+impl RepairDeinterlacedSettings {
+    pub(super) fn validate(&self, name: &'static str) -> Result<()> {
+        // The mask cannot tell less than the smallest.
+        if self.difference != 0.0 && !(0.001..=MOST_STRENGTH).contains(&self.difference) {
+            let found = self.difference;
+            let reason = format!("it is {found}, but must be 0 or from 0.001 to {MOST_STRENGTH}");
+            return Err(invalid(name, "difference", reason));
+        }
+        Ok(())
+    }
 }
 
 /// How to find noise before the means along the motion, to give a part of it back or to go on
@@ -83,8 +111,9 @@ pub struct QtgmcNoise {
     /// Whether all else is made from the source without its noise. Off by default: then the noise
     /// is only looked for to give it back.
     pub cleans_source: bool,
-    /// Where the noise of the missing rows comes from. Only for [`qtgmc`](crate::ScriptsExt::qtgmc),
-    /// as full frames have noise in all rows.
+    /// Where the noise of the missing rows comes from. Only [`qtgmc`](crate::ScriptsExt::qtgmc) takes
+    /// other than the default, as full frames have noise in all rows. This and
+    /// `is_steady` only count if a part is given back.
     pub rows: QtgmcNoiseRows,
     /// Whether to mix the noise with that of the next frame, so it flickers less. On by default.
     pub is_steady: bool,
@@ -250,7 +279,6 @@ impl Default for QtgmcSettings {
             limit_margin: 0.0,
             final_frames: 1,
             final_difference: 128.0,
-            repair_difference: 80.0,
         }
     }
 }
@@ -291,21 +319,12 @@ impl QtgmcSettings {
             ("limit_margin", self.limit_margin, 255.0),
             ("smooth_difference", self.smooth_difference, MOST_STRENGTH),
             ("final_difference", self.final_difference, MOST_STRENGTH),
-            ("repair_difference", self.repair_difference, MOST_STRENGTH),
         ];
         for (argument, found, most) in numbers {
             if !(0.0..=most).contains(&found) {
                 let reason = format!("it is {found}, but must be from 0 to {most}");
                 return Err(invalid(name, argument, reason));
             }
-        }
-        // The mask cannot tell less.
-        if self.repair_difference > 0.0 && self.repair_difference < 0.001 {
-            let reason = format!(
-                "it is {}, but must be 0 or from 0.001",
-                self.repair_difference
-            );
-            return Err(invalid(name, "repair_difference", reason));
         }
         if let Some(noise) = &self.noise {
             noise.validate(name)?;
@@ -315,6 +334,17 @@ impl QtgmcSettings {
             return Err(invalid(name, "source_match", reason));
         }
         Ok(())
+    }
+
+    /// Fails if noise is to come from other rows, where no rows are missing.
+    pub(super) fn refuse_noise_rows(&self, name: &'static str) -> Result<()> {
+        match &self.noise {
+            Some(noise) if noise.rows != QtgmcNoiseRows::default() => {
+                let reason = "full frames have noise in all rows: leave it at the default";
+                Err(invalid(name, "noise.rows", reason.to_owned()))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn matches_source(&self) -> bool {

@@ -236,17 +236,16 @@ fn grey_and_rgb_have_no_colours_to_set() {
 
 #[test]
 fn only_colours_decides_about_the_colours() {
-    let clip = blocky(SampleFormat::U8, PlaneLayout::Yuv420);
-    let mut settings = DeblockQedSettings::default();
-    let expected = clip.clone().deblock_qed(&settings).expect("valid settings");
-    settings.borders.filters_chroma = false;
-    settings.insides.filters_chroma = false;
-    let made = clip.deblock_qed(&settings).expect("valid settings");
-    for plane in [1, 2] {
-        assert!(
-            steps(&made, plane) == steps(&expected, plane),
-            "plane {plane}"
-        );
+    let changes: [fn(&mut DeblockQedSettings); 2] = [
+        |settings| settings.borders.filters_chroma = false,
+        |settings| settings.insides.filters_chroma = false,
+    ];
+    for change in changes {
+        let mut settings = DeblockQedSettings::default();
+        change(&mut settings);
+        let made = blocky(SampleFormat::U8, PlaneLayout::Yuv420).deblock_qed(&settings);
+        let error = made.expect_err("it would do nothing").to_string();
+        assert!(error.contains("filters_chroma"), "{error}");
     }
 }
 

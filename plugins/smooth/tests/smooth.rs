@@ -14,6 +14,7 @@ use revontulet_api::Result;
 use revontulet_api::SampleFormat;
 use revontulet_smooth::BilateralSettings;
 use revontulet_smooth::ClenseFrames;
+use revontulet_smooth::FluxSmoothSettings;
 use revontulet_smooth::SmoothExt;
 use revontulet_smooth::TemporalSmoothSettings;
 use revontulet_testkit::Position;
@@ -93,7 +94,11 @@ fn check_repair(modes: RangeInclusive<u8>) {
     }
 }
 
-// Several tests, so that they run at the same time.
+fn flux(temporal: f32, spatial: Option<f32>) -> FluxSmoothSettings {
+    let mut settings = FluxSmoothSettings::default();
+    (settings.temporal, settings.spatial) = (temporal, spatial);
+    settings
+}
 
 fn bilateral(spatial: f32, contrast: f32, guide: Option<Clip>) -> BilateralSettings {
     let mut settings = BilateralSettings::default();
@@ -102,6 +107,8 @@ fn bilateral(spatial: f32, contrast: f32, guide: Option<Clip>) -> BilateralSetti
     settings.guide = guide;
     settings
 }
+
+// Several tests, so that they run at the same time.
 
 #[test]
 fn blurs_have_the_documented_defaults() {
@@ -170,8 +177,8 @@ fn median_is_exact_on_the_gpu() {
 
 #[test]
 fn means_are_the_same_on_the_gpu() {
-    check(1.0, |clip| clip.flux_smooth(7.0, None));
-    check(1.0, |clip| clip.flux_smooth(20.0, Some(9.0)));
+    check(1.0, |clip| clip.flux_smooth(&flux(7.0, None)));
+    check(1.0, |clip| clip.flux_smooth(&flux(20.0, Some(9.0))));
     check(1.0, |clip| clip.average_frames(&[1.0, 2.0, 5.0, 2.0, -1.0]));
     check(1.0, |clip| clip.bilateral(&bilateral(1.5, 12.0, None)));
     check(1.0, |clip| {
@@ -226,8 +233,8 @@ fn spots_go_away() {
 fn thresholds_decide_what_is_mixed() {
     let short = || spot(|frame| frame == 2);
     let middle = |clip: Result<Clip>| rows(&render(&clip.expect("valid"), 2))[9][9];
-    assert_eq!(middle(short().flux_smooth(149.0, None)), 200);
-    assert_eq!(middle(short().flux_smooth(150.0, None)), 100);
+    assert_eq!(middle(short().flux_smooth(&flux(149.0, None))), 200);
+    assert_eq!(middle(short().flux_smooth(&flux(150.0, None))), 100);
     let mut settings = TemporalSmoothSettings::default();
     settings.frames = 1;
     settings.threshold = 150;
@@ -321,7 +328,7 @@ fn invalid_settings_are_refused() {
         ("no mode", clip().remove_grain(&[])),
         ("too many modes", clip().vertical_cleaner(&[1, 1])),
         ("another format", clip().repair(other, &[1])),
-        ("a threshold", clip().flux_smooth(f32::NAN, None)),
+        ("a threshold", clip().flux_smooth(&flux(f32::NAN, None))),
         ("a radius", clip().temporal_median(7)),
         ("another radius", clip().median(0)),
         ("an even number", clip().average_frames(&[1.0, 1.0])),

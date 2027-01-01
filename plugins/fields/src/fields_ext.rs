@@ -5,14 +5,14 @@ use revontulet_api::FieldOrder;
 use revontulet_api::Rational;
 use revontulet_api::Result;
 
+use crate::BwdifSettings;
 use crate::DecimateSettings;
-use crate::DeinterlaceSettings;
 use crate::FieldChoice;
 use crate::FieldMatchSettings;
 use crate::TdeintSettings;
+use crate::YadifSettings;
 use crate::decimate;
 use crate::deinterlace;
-use crate::deinterlace::Method;
 use crate::field_match;
 use crate::field_moves;
 use crate::sealed::Sealed;
@@ -33,13 +33,13 @@ pub trait FieldsExt: Sealed + Sized {
     /// If `order` is `Progressive`, or `fallback` has another format, size or length
     /// than the result. When rendering, if the field order is neither stated nor
     /// given.
-    fn bwdif(self, settings: &DeinterlaceSettings) -> Result<Clip>;
+    fn bwdif(self, settings: &BwdifSettings) -> Result<Clip>;
 
     /// The same with another guess: the mean along the edge that fits best.
     ///
     /// # Errors
     /// As for [`bwdif`](Self::bwdif).
-    fn yadif(self, settings: &DeinterlaceSettings) -> Result<Clip>;
+    fn yadif(self, settings: &YadifSettings) -> Result<Clip>;
 
     /// Looks at many fields around each moment, and weaves the fields together wherever the
     /// picture stands still over most of them. That keeps every detail there. What moves is
@@ -129,13 +129,12 @@ pub trait FieldsExt: Sealed + Sized {
 }
 
 impl FieldsExt for Clip {
-    fn bwdif(self, settings: &DeinterlaceSettings) -> Result<Clip> {
-        deinterlace::deinterlace(self, "bwdif", Method::Bwdif, settings)
+    fn bwdif(self, settings: &BwdifSettings) -> Result<Clip> {
+        deinterlace::bwdif(self, settings)
     }
 
-    fn yadif(self, settings: &DeinterlaceSettings) -> Result<Clip> {
-        let checks_rows = settings.checks_rows;
-        deinterlace::deinterlace(self, "yadif", Method::Yadif { checks_rows }, settings)
+    fn yadif(self, settings: &YadifSettings) -> Result<Clip> {
+        deinterlace::yadif(self, settings)
     }
 
     fn tdeint(self, settings: &TdeintSettings) -> Result<Clip> {

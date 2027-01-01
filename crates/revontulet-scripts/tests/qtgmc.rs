@@ -26,6 +26,7 @@ use revontulet_scripts::QtgmcNoiseRows;
 use revontulet_scripts::QtgmcSettings;
 use revontulet_scripts::QtgmcSharpenLimit;
 use revontulet_scripts::QtgmcSourceMatch;
+use revontulet_scripts::RepairDeinterlacedSettings;
 use revontulet_scripts::ScriptsExt;
 use revontulet_testkit::Position;
 
@@ -33,6 +34,12 @@ const WIDTH: usize = 64;
 const HEIGHT: usize = 48;
 
 type Change = fn(&mut QtgmcSettings);
+
+fn repair(qtgmc: &QtgmcSettings) -> RepairDeinterlacedSettings {
+    let mut settings = RepairDeinterlacedSettings::default();
+    settings.qtgmc = qtgmc.clone();
+    settings
+}
 
 /// With a small network, as the default one takes long on the CPU.
 fn settings(change: Change) -> QtgmcSettings {
@@ -112,9 +119,9 @@ fn distance(a: &Frame, b: &Frame) -> f32 {
 }
 
 fn bobbed(clip: Clip, order: FieldOrder) -> Clip {
-    let mut settings = settings(|_| ()).interpolation;
-    settings.rows = FilledRows::of_both_fields(order);
-    let bobbed = clip.set_field_order(order).nnedi3(&settings);
+    let settings = settings(|_| ()).interpolation;
+    let rows = FilledRows::of_both_fields(order);
+    let bobbed = clip.set_field_order(order).nnedi3(rows, &settings);
     bobbed.expect("valid settings")
 }
 
@@ -579,7 +586,9 @@ fn bad_deinterlacing_is_repaired() {
         // Many such clips still state that they are interlaced.
         let source = bad.clone().set_field_order(FieldOrder::TopFirst);
         let repaired = |order| {
-            let made = source.clone().repair_deinterlaced(order, &settings(|_| ()));
+            let made = source
+                .clone()
+                .repair_deinterlaced(order, &repair(&settings(|_| ())));
             made.expect("valid settings")
         };
         let made = repaired(order);
@@ -618,7 +627,7 @@ fn a_single_frame_is_repaired() {
     let order = FieldOrder::TopFirst;
     let truth = clip(SampleFormat::U8, PlaneLayout::Yuv420, 1, 1.0);
     let bad = doubled_rows(truth, order);
-    let made = bad.repair_deinterlaced(order, &settings(|_| ()));
+    let made = bad.repair_deinterlaced(order, &repair(&settings(|_| ())));
     let made = made.expect("valid settings");
     assert_eq!(made.info().frame_count, 1, "as many frames as before");
     render(&made, 0);
@@ -630,7 +639,9 @@ fn a_still_picture_is_repaired() {
     let order = FieldOrder::TopFirst;
     let truth = clip(SampleFormat::U8, PlaneLayout::Grey, 8, 0.0);
     let bad = doubled_rows(truth.clone(), order);
-    let made = bad.clone().repair_deinterlaced(order, &settings(|_| ()));
+    let made = bad
+        .clone()
+        .repair_deinterlaced(order, &repair(&settings(|_| ())));
     let made = made.expect("valid settings");
     let [before, after] = [&bad, &made].map(|clip| distance(&render(clip, 4), &render(&truth, 4)));
     assert!(after < 0.6 * before, "{after}, {before} before");
@@ -661,8 +672,8 @@ fn only_what_differs_is_filled_in_anew() {
         settings.final_frames = 0;
     };
     let check = |source: &Clip, n: usize, difference: f32, expected: &Clip| {
-        let mut settings = settings(only_mask);
-        settings.repair_difference = difference;
+        let mut settings = repair(&settings(only_mask));
+        settings.difference = difference;
         let made = source.clone().repair_deinterlaced(order, &settings);
         let made = render(&made.expect("valid settings"), n);
         let mut properties = render(source, n).properties().clone();
@@ -735,7 +746,7 @@ fn the_ends_of_scenes_are_repaired() {
         settings.smooth_frames = 0;
         settings.final_frames = 0;
     });
-    let made = bad.clone().repair_deinterlaced(order, &settings);
+    let made = bad.clone().repair_deinterlaced(order, &repair(&settings));
     let made = made.expect("valid settings");
     for n in [4, 5, 6, 10, 11] {
         let [before, after] =
@@ -758,7 +769,9 @@ fn repair_keeps_the_good_rows() {
         }),
     ];
     for (name, change) in changes {
-        let made = bad.clone().repair_deinterlaced(order, &settings(change));
+        let made = bad
+            .clone()
+            .repair_deinterlaced(order, &repair(&settings(change)));
         let made = made.expect("valid settings");
         for n in [3, 4] {
             let (made, source) = (render(&made, n), render(&bad, n));
@@ -813,12 +826,13 @@ fn full_frames_keep_their_noise() {
             noise.part_at_the_end = 1.0;
         });
     });
-    // So high that the mask of the repair takes nearly nothing from the filled in rows.
-    settings.repair_difference = 16_384.0;
     let order = FieldOrder::TopFirst;
     let far = |settings: &QtgmcSettings| {
         let steady = source.clone().remove_shimmer(settings);
-        let repaired = source.clone().repair_deinterlaced(order, settings);
+        let mut repairs = repair(settings);
+        // So high that the mask takes nearly nothing from the filled in rows.
+        repairs.difference = 16_384.0;
+        let repaired = source.clone().repair_deinterlaced(order, &repairs);
         [steady, repaired].map(|clip| {
             let clip = clip.expect("valid settings");
             distance(&render(&clip, 3), &render(&source, 3))
@@ -894,7 +908,7 @@ fn the_gpu_does_the_same() {
             let settings = settings(*change);
             let repaired = source
                 .clone()
-                .repair_deinterlaced(FieldOrder::TopFirst, &settings);
+                .repair_deinterlaced(FieldOrder::TopFirst, &repair(&settings));
             revontulet_testkit::check_gpu(&repaired.expect("valid settings"), tolerance);
             let steady = source.clone().remove_shimmer(&settings);
             revontulet_testkit::check_gpu(&steady.expect("valid settings"), tolerance);
@@ -903,9 +917,43 @@ fn the_gpu_does_the_same() {
 }
 
 #[test]
+fn settings_that_would_do_nothing_are_refused() {
+    let source = clip(SampleFormat::U8, PlaneLayout::Grey, 2, 0.0);
+    let order = FieldOrder::TopFirst;
+    let other_rows = settings(|settings| {
+        noise(settings, |noise| noise.rows = QtgmcNoiseRows::FromNextField);
+    });
+    let lossless = settings(|settings| settings.lossless = QtgmcLossless::AtTheEnd);
+    assert!(
+        source.clone().qtgmc(order, &other_rows).is_ok(),
+        "it has use"
+    );
+    for (name, made) in [
+        ("lossless", source.clone().remove_shimmer(&lossless)),
+        ("noise.rows", source.clone().remove_shimmer(&other_rows)),
+        (
+            "noise.rows",
+            source
+                .clone()
+                .repair_deinterlaced(order, &repair(&other_rows)),
+        ),
+    ] {
+        let error = made.expect_err(name).to_string();
+        assert!(error.contains(name), "{error}");
+    }
+    for difference in [-1.0, 0.0005, 16_385.0, f32::NAN] {
+        let mut settings = RepairDeinterlacedSettings::default();
+        settings.difference = difference;
+        let error = source.clone().repair_deinterlaced(order, &settings);
+        let error = error.expect_err("out of range").to_string();
+        assert!(error.contains("invalid difference"), "{error}");
+    }
+}
+
+#[test]
 fn what_cannot_be_done_is_refused() {
     let source = clip(SampleFormat::U8, PlaneLayout::Yuv420, 2, 0.0);
-    let changes: [(&str, Change); 18] = [
+    let changes: [(&str, Change); 16] = [
         ("smooth_frames", |settings| settings.smooth_frames = 4),
         ("final_frames", |settings| settings.final_frames = 4),
         ("limit_radius", |settings| settings.limit_radius = 0),
@@ -920,12 +968,6 @@ fn what_cannot_be_done_is_refused() {
         }),
         ("final_difference", |settings| {
             settings.final_difference = f32::NAN
-        }),
-        ("repair_difference", |settings| {
-            settings.repair_difference = 0.0005
-        }),
-        ("repair_difference", |settings| {
-            settings.repair_difference = f32::NAN;
         }),
         ("range", |settings| {
             settings.range = ColourRange::Unspecified;
@@ -959,7 +1001,7 @@ fn what_cannot_be_done_is_refused() {
     }
     let error = source
         .clone()
-        .repair_deinterlaced(FieldOrder::Progressive, &settings(|_| ()));
+        .repair_deinterlaced(FieldOrder::Progressive, &repair(&settings(|_| ())));
     let error = error.expect_err("no fields").to_string();
     assert!(
         error.contains("repair_deinterlaced: invalid order"),

@@ -1384,7 +1384,7 @@ matched twice.
 `repair_deinterlaced` is for video that was deinterlaced badly, with a frame for each field. It
 takes one field from each frame, as those rows are often untouched, and fills in the others anew.
 Where a frame hardly differs from the next one along the motion, it stays as it is
-(`repair_difference`). `remove_shimmer` is for full frames whose fields are no longer known. It
+(`difference`). `remove_shimmer` is for full frames whose fields are no longer known. It
 does the steps of QTGMC without filling in rows, so it cannot make bad rows good.
 
 On 2026-12-31 both were measured on the ten pieces of film from above, made interlaced and then
@@ -1420,7 +1420,7 @@ Differences from the original, on purpose:
 - The motion search is that of the motion plugin with its own `smoothness`.
 - Whether whole numbers use the full range is a setting, `range`. The original asks the frames.
 - `repair_deinterlaced` also takes an odd number of frames. The last frame of a scene is compared
-  with the one before it. The original never fills in rows there. `repair_difference` is about 8 times
+  with the one before it. The original never fills in rows there. `difference` is about 8 times
   the original's `ml`: 16 times as for `motion_mask`, and half of that for the reason above. The
   other settings of that mask are missing.
 - The motion blur is missing, as `motion_blur` of the motion plugin does that afterwards. Clips
@@ -2049,7 +2049,7 @@ The same with the smoothing plugin:
 | no filter | 3.6 | 3.1 |
 | `remove_grain`, mode 2 | 11 | 3.0 |
 | `temporal_median(1)`, then `repair`, mode 6 | 10 | 3.9 |
-| `flux_smooth(7, 7)` | 6.4 | 2.9 |
+| `flux_smooth`, 7 and 7 | 6.4 | 2.9 |
 | `temporal_median(2)` | 8.4 | 3.4 |
 | `temporal_smooth`, default settings | 11 | 3.0 |
 | `median(2)` | 31 | 3.0 |

@@ -5,6 +5,7 @@ use revontulet_api::Result;
 
 use crate::DpirSettings;
 use crate::DpirTask;
+use crate::FfdnetSettings;
 use crate::NetworkWeights;
 use crate::filter;
 use crate::filter::Task;
@@ -25,8 +26,8 @@ const BLOCK_STEPS: f32 = 100.0;
 /// that of BT.709 or sRGB. `convert` of `revontulet-filters` makes such clips. Samples are held
 /// between black and white before. Without a GPU these filters are very slow.
 pub trait NetworksExt: Sealed + Sized {
-    /// Removes noise with FFDNet, which is small and fast. `strength` is how far samples usually
-    /// are from the true ones, in steps of 8-bit video, from 0 to 100.
+    /// Removes noise with FFDNet, which is small and fast. The settings say
+    /// how strong the noise is.
     ///
     /// The weights are in `ffdnet_color.pth` for RGB and in `ffdnet_gray.pth` for grey clips. Those
     /// with `clip` in their names are for noise that was cut off at black and white.
@@ -35,7 +36,7 @@ pub trait NetworksExt: Sealed + Sized {
     /// If the weights are not those of FFDNet or are for the other kind of clip, if the clip is not
     /// RGB or grey in floats, if its frames are too large, or if the strength is out of range. When
     /// rendering, if a frame is interlaced or in linear light.
-    fn ffdnet(self, weights: &NetworkWeights, strength: f32) -> Result<Clip>;
+    fn ffdnet(self, weights: &NetworkWeights, settings: &FfdnetSettings) -> Result<Clip>;
 
     /// Removes noise or blocks with the network of DPIR, DRUNet. It is a little better than
     /// [`ffdnet`](Self::ffdnet) and takes about ten times as long.
@@ -58,12 +59,12 @@ pub trait NetworksExt: Sealed + Sized {
 }
 
 impl NetworksExt for Clip {
-    fn ffdnet(self, weights: &NetworkWeights, strength: f32) -> Result<Clip> {
+    fn ffdnet(self, weights: &NetworkWeights, settings: &FfdnetSettings) -> Result<Clip> {
         let task = Task {
             name: "ffdnet",
             weights,
             network: ffdnet::network,
-            strength,
+            strength: settings.strength,
             steps: NOISE_STEPS,
         };
         filter::filtered(self, &task)

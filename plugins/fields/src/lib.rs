@@ -3,11 +3,11 @@
 //! ```
 //! use revontulet_api::Clip;
 //! use revontulet_api::Result;
-//! use revontulet_fields::DeinterlaceSettings;
+//! use revontulet_fields::BwdifSettings;
 //! use revontulet_fields::FieldsExt;
 //!
 //! fn smooth_motion(clip: Clip) -> Result<Clip> {
-//!     clip.bwdif(&DeinterlaceSettings::default())
+//!     clip.bwdif(&BwdifSettings::default())
 //! }
 //! ```
 //!
@@ -34,7 +34,8 @@ mod wide;
 mod yadif;
 
 pub use decimate::DecimateSettings;
-pub use deinterlace::DeinterlaceSettings;
+pub use deinterlace::BwdifSettings;
+pub use deinterlace::YadifSettings;
 pub use field_match::CombCheck;
 pub use field_match::FieldMatchSettings;
 pub use field_moves::FieldChoice;

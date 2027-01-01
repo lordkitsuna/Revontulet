@@ -34,9 +34,7 @@ fn clip(order: FieldOrder) -> Clip {
 }
 
 fn filled(clip: &Clip, rows: FilledRows) -> Result<Clip, Error> {
-    let mut settings = SangnomSettings::default();
-    settings.rows = rows;
-    clip.clone().sangnom(&settings)
+    clip.clone().sangnom(rows, &SangnomSettings::default())
 }
 
 fn render(clip: &Clip, n: usize) -> Frame {
@@ -255,7 +253,7 @@ fn what_does_not_fit_is_refused() {
     let cases = [
         (
             grey(7, PlaneLayout::Grey),
-            FilledRows::default(),
+            replaced(KeptField::Top),
             "multiple of 2",
         ),
         (
