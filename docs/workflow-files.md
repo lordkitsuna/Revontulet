@@ -67,6 +67,29 @@ picture can say how much of it shows, white for all: `overlay logo mask=shape`.
 
 A file may have several `save` lines. They run one after another.
 
+## Formulas
+
+`formula` makes each sample by a formula, from the clip above and from others by their names:
+
+```text
+open film.mkv
+as film
+dfttest
+as clean
+
+# Half of what was removed comes back
+formula "(film + clean) / 2"
+
+# Brighter where the picture is dark, in the first plane only
+formula "if(clip < 64, clip * 1.1, clip)" planes=first
+save out.mkv
+```
+
+Samples are numbers from 0 to 255 for all numbers of bits, and U and V are around 128. `clip` is the
+clip above. `film[-1, 0]` is the sample to the left, and `film[0, 0, -1]` that of the frame before.
+`revontulet help formula` has all the rest. Other clips need the same size and planes; a picture
+stays for the whole clip.
+
 ## Sound
 
 `save` copies the sound of the opened file. After `trim`, `join` and `reverse`, or if the clip is
@@ -143,9 +166,8 @@ is enough for long films.
 
 ## What files cannot say yet
 
-These still need Rust: formulas for samples, choosing fields or frames one by one, filters
-of your own along motion or in linear light, and a few settings of settings, such as how `qtgmc` finds
-noise.
+These still need Rust: loops and functions, choosing fields or frames one by one, filters of your
+own along motion or in linear light, and a few settings of settings, such as how `qtgmc` finds noise.
 
 ## For developers
 

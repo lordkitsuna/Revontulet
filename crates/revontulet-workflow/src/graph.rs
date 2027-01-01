@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
+use crate::formula;
 use crate::problem::Problem;
 use crate::setting_info::Input;
 use crate::setting_info::SettingInfo;
@@ -13,6 +14,9 @@ use crate::workflow::Workflow;
 
 /// How the line begins that holds where the boxes are.
 const PLACES: &str = "# places:";
+
+/// The setting of a step with a formula that has the clips in it as wires.
+const FORMULA_CLIPS: &str = "clips";
 
 /// How far right or down a box can be, which is more than anybody scrolls.
 pub const FARTHEST: i32 = 100_000;
@@ -42,6 +46,9 @@ pub struct Node {
     pub input: Option<usize>,
     /// The settings that are clips, and the boxes that they come from.
     pub clips: BTreeMap<String, Vec<usize>>,
+    /// The names of clips in its formula, and the boxes that they come from. These are in `clips`
+    /// too.
+    pub(crate) in_formula: BTreeMap<String, usize>,
     /// What `as` calls its clip.
     pub name: Option<String>,
     /// The comments and empty lines above it.
@@ -147,6 +154,7 @@ impl Graph {
                 }
                 node.clips.insert(name, from);
             }
+            node.read_formula(&settings, &names);
             let id = graph.add(node).map_err(wrong)?;
             if step.name != "save" {
                 current = Some(id);
@@ -188,13 +196,17 @@ impl Graph {
             let mut arguments = Vec::new();
             let known = settings_of(&node.step).unwrap_or_default();
             for setting in &known {
-                let value = match node.clips.get(setting.name) {
+                let unsaid = node.unsaid(setting.name);
+                let value = match unsaid.as_ref() {
                     Some(from) if from.is_empty() => None,
                     Some(from) => {
                         let from: Vec<&str> = from.iter().map(|id| names[id].as_str()).collect();
                         Some(from.join(","))
                     }
-                    None => node.settings.get(setting.name).cloned(),
+                    None => {
+                        let value = node.settings.get(setting.name);
+                        value.map(|value| node.renamed(&setting.input, value, &names))
+                    }
                 };
                 if let Some(value) = value {
                     let name = setting.default.is_some().then_some(setting.name);
@@ -262,6 +274,7 @@ impl Graph {
             for from in node.clips.values_mut() {
                 from.retain(|from| *from != id);
             }
+            node.in_formula.retain(|_, from| *from != id);
         }
     }
 
@@ -426,6 +439,58 @@ impl Node {
         }
     }
 
+    /// Whether its formula names the clip of this box.
+    #[must_use]
+    pub fn formula_names(&self, id: usize) -> bool {
+        self.in_formula.values().any(|from| *from == id)
+    }
+
+    /// Connects what its formula names. Names that no clip has are left for `check` to tell.
+    fn read_formula(&mut self, settings: &[SettingInfo], names: &BTreeMap<String, usize>) {
+        for setting in settings {
+            let Some(text) = self.settings.get(setting.name) else {
+                continue;
+            };
+            if setting.input != Input::Formula {
+                continue;
+            }
+            let wires = self.clips.entry(FORMULA_CLIPS.to_owned()).or_default();
+            for word in formula::words(text) {
+                let Some(id) = names.get(word.name) else {
+                    continue;
+                };
+                self.in_formula.insert(word.name.to_owned(), *id);
+                if !wires.contains(id) {
+                    wires.push(*id);
+                }
+            }
+        }
+    }
+
+    /// The boxes of a setting, without those that the formula names anyway.
+    fn unsaid(&self, setting: &str) -> Option<Vec<usize>> {
+        let mut from = self.clips.get(setting)?.clone();
+        if setting == FORMULA_CLIPS {
+            from.retain(|id| !self.formula_names(*id));
+        }
+        Some(from)
+    }
+
+    /// A formula with the names that its clips have now.
+    fn renamed(&self, input: &Input, value: &str, names: &BTreeMap<usize, String>) -> String {
+        let mut text = value.to_owned();
+        if *input == Input::Formula {
+            // From the last on, so that the places of the others stay right.
+            for word in formula::words(value).into_iter().rev() {
+                let id = self.in_formula.get(word.name);
+                if let Some(name) = id.and_then(|id| names.get(id)) {
+                    text.replace_range(word.place, name);
+                }
+            }
+        }
+        text
+    }
+
     fn texts(&self) -> impl Iterator<Item = &String> {
         let name = self.name.iter().chain(&self.remark);
         name.chain(self.settings.values()).chain(&self.comments)
@@ -529,6 +594,44 @@ mod tests {
             "open a.mkv\ncrop left=2\nas clip1\nopen b.mkv\noverlay clip1\nsave c.mkv\n",
             "the crop is laid on b"
         );
+    }
+
+    #[test]
+    fn clips_in_formulas_are_wires() {
+        let text = "open a.mkv\nas film\nblur gaussian:1 gaussian:1\nas soft\nuse film\n\
+                    formula \"film * 2 - max(soft, soft)\"\nsave b.mkv\n";
+        let mut graph = drawn(text);
+        assert_eq!(graph.nodes[&3].clips["clips"], [1, 2], "each once");
+        assert_eq!(written(&graph), text, "the names say it");
+        let other = graph.add(Node::new("open")).expect("there is room");
+        let node = graph.nodes.get_mut(&3).expect("it is there");
+        node.clips
+            .get_mut("clips")
+            .expect("it has some")
+            .push(other);
+        let text = written(&graph);
+        assert!(text.contains("soft)\" clips=clip1\n"), "a new one: {text}");
+        let clashing = "open a\nas one\nopen b\nas one\nopen c\nformula clip-one\nsave d.mkv\n";
+        let text = written(&drawn(clashing));
+        assert!(
+            text.contains("open b\nas clip1\nopen c\nformula clip-clip1\n"),
+            "{text}"
+        );
+        let text = written(&drawn(
+            "open a\nas one\nas two\nformula clip-two\nsave d.mkv\n",
+        ));
+        assert!(text.contains("as one\nformula clip-one\n"), "{text}");
+        let unknown = "open a.mkv\nformula clip+flim\nsave b.mkv\n";
+        assert_eq!(written(&drawn(unknown)), unknown, "a mistake can be drawn");
+    }
+
+    #[test]
+    fn a_clip_is_not_taken_for_another_of_its_name() {
+        let text = "open a\nas one\nresize 64 48\nas soft\nopen b\nas one\nopen c\n\
+                    merge soft mask=one\nformula one/2\nsave d.mkv\n";
+        let graph = drawn(text);
+        let again = drawn(&written(&graph));
+        assert_eq!(graph.nodes[&5].clips, again.nodes[&5].clips, "the same");
     }
 
     #[test]

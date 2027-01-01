@@ -123,6 +123,9 @@ fn change(mut graph: Graph, selected: Option<usize>, fields: &Fields) -> Result<
                 "" => node.input = None,
                 name => {
                     let from = fields.number("from");
+                    if name == "clips" && from.is_some_and(|from| node.formula_names(from)) {
+                        return Err("the formula names that clip: change the formula".to_owned());
+                    }
                     let clips = node.clips.get_mut(name).ok_or("that connection is gone")?;
                     // The same clip may be there twice.
                     if let Some(place) = clips.iter().position(|clip| Some(*clip) == from) {
@@ -428,6 +431,27 @@ mod tests {
             (drawing.selected, drawing.before),
             (None, vec![1, 3]),
             "what was what"
+        );
+    }
+
+    #[test]
+    fn a_wire_of_a_formula_goes_with_its_name() {
+        let text = "open a\nas a\nopen b\nformula \"a + clip\"\nsave c.mkv\n";
+        let unwire = [
+            ("action", "unwire"),
+            ("box", "3"),
+            ("input", "clips"),
+            ("from", "1"),
+        ];
+        let drawing = after(text, "", &unwire);
+        assert!(drawing.refusal.is_some(), "it would come back");
+        let set = [("action", "set"), ("box", "3"), ("set.formula", "clip * 2")];
+        let drawing = after(text, "", &set);
+        let graph = drawing.graph.expect("it can be drawn");
+        assert!(
+            graph.nodes[&3].clips["clips"].is_empty(),
+            "{}",
+            drawing.text
         );
     }
 

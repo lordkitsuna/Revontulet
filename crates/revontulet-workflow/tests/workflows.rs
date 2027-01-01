@@ -873,3 +873,39 @@ fn networks_read_their_weights_from_the_folder() {
     );
     assert!(weights.exists(), "they are still there");
 }
+
+#[test]
+fn formulas_read_clips_by_their_names() {
+    let folder = Folder::new("formulas");
+    folder
+        .run(
+            "open h264_bframes.mkv\n\
+             trim to=5\n\
+             as film\n\
+             formula \"film / 2\" planes=first\n\
+             as half\n\
+             formula \"clip + half - film + if(frame < 0, 9, 0)\" planes=first\n\
+             save out.mkv codec=ffv1 audio=none",
+        )
+        .expect("it runs");
+    assert_eq!(folder.streams("out.mkv", "nb_read_packets"), "5", "frames");
+    for (line, expected) in [
+        ("formula \"clip + grey\"", "`planes=first`"),
+        ("formula \"clip + small\"", "Use `resize`"),
+        ("formula \"clip + short\"", "3 frames"),
+        ("formula \"clip + shrot\"", "Did you mean `short`?"),
+        ("formula clip + grey", "`+` is too much"),
+        ("formula \"clip +\"", "`clip +`"),
+    ] {
+        let text = format!(
+            "open h264_bframes.mkv\nas film\nplane 0\nas grey\nuse film\nresize 32 32\nas small\n\
+             use film\ntrim to=3\nas short\nuse film\n{line}\nsave no.mkv codec=ffv1 audio=none"
+        );
+        let problem = folder.run(&text).expect_err("it cannot be calculated");
+        assert_eq!(problem.line, 12, "{line}: {problem}");
+        assert!(problem.text.contains(expected), "{line}: {problem}");
+    }
+    let picture = "open h264_bframes.mkv\ntrim to=1\nas still\nopen h264_bframes.mkv\n\
+                   formula \"(clip + still) / 2\"\nsave held.mkv codec=ffv1 audio=none";
+    folder.run(picture).expect("one frame stays for all");
+}

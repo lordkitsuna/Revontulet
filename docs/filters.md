@@ -25,7 +25,8 @@ of a fractal with noise, without dithering:
 ## Formulas
 
 `calculate` does what `Expr` does in VapourSynth, and in part what akarin's version adds.
-Formulas are Rust values (decision 0021). This is how to write what `Expr` has:
+Formulas are Rust values (decision 0021). Workflow files write them as text, with the step
+`formula` (decision 0040). This is how to write what `Expr` has in Rust:
 
 | `std.Expr` | `calculate` |
 |---|---|

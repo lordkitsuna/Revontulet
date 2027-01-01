@@ -91,6 +91,7 @@ mod tests {
                         Input::Clip => false,
                         Input::File
                         | Input::Phrase(_)
+                        | Input::Formula
                         | Input::Text
                         | Input::List(_)
                         | Input::OrNone(_) => !default.contains("cannot name"),

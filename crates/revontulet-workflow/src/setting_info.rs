@@ -38,6 +38,8 @@ pub enum Input {
     File,
     /// A word with numbers behind it. This says which there are.
     Phrase(&'static str),
+    /// A formula for samples, such as `(film + clean) / 2`, with names of clips in it.
+    Formula,
     /// Any text.
     Text,
     /// Several, with commas between them.
@@ -91,6 +93,7 @@ impl Input {
                 let limits = limits.trim_start_matches([':', ' ']);
                 format!("{which}. Limits: {limits}")
             }
+            Self::Formula => "a formula".to_owned(),
             Self::Text => "text".to_owned(),
             Self::List(each) => {
                 format!(

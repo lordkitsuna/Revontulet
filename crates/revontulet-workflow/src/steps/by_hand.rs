@@ -21,6 +21,7 @@ use revontulet_scripts::OverlaySettings;
 use revontulet_scripts::ScriptsExt;
 
 use crate::assumed_colour;
+use crate::formula;
 use crate::given::Description;
 use crate::given::Given;
 use crate::save_settings::SaveSettings;
@@ -194,6 +195,7 @@ pub(super) const STEPS: &[StepInfo] = &[
         },
         apply: Apply::Filter(overlay),
     },
+    formula::STEP,
 ];
 
 fn describe_sides(list: &mut Description) {

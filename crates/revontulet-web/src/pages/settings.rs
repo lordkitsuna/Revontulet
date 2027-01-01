@@ -64,8 +64,13 @@ fn wire(
     takes_several: bool,
 ) -> Markup {
     let named = |id: usize| {
-        let step = graph.nodes.get(&id).map_or("", |node| node.step.as_str());
-        format!("{}, node {id}", step.replace('_', " "))
+        let node = graph.nodes.get(&id);
+        let step = node.map_or("", |node| node.step.as_str()).replace('_', " ");
+        match node.and_then(|node| node.name.as_ref()) {
+            // Formulas need it.
+            Some(name) => format!("{step}, node {id}, named {name}"),
+            None => format!("{step}, node {id}"),
+        }
     };
     let can_come = |from: usize, node: &Node| node.step != "save" && !graph.depends(from, id);
     html! {

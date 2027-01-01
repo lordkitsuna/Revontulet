@@ -90,6 +90,11 @@ impl<'line> Given<'line> {
         Ok(network)
     }
 
+    /// The clips above that have a name.
+    pub(crate) fn clips(&self) -> &'line Clips {
+        self.clips
+    }
+
     /// How many networks were read.
     pub(crate) fn network_count(&self) -> usize {
         self.network_count

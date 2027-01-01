@@ -18,6 +18,7 @@ mod assumed_colour;
 mod child;
 mod compare;
 mod files;
+mod formula;
 mod gathered;
 mod given;
 mod graph;
