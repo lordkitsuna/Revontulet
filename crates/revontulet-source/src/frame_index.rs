@@ -135,19 +135,24 @@ impl FrameIndex {
 
     /// The first of `rates` that every frame's time agrees with, allowing for
     /// times rounded to the time base. Failing that, the first common one that they
-    /// agree with except for what rounding adds up to in a file joined from several.
+    /// agree with except for rounding to milliseconds, or for what rounding adds up to in
+    /// a file joined from several.
     pub(crate) fn frame_rate(&self, time_base: Rational, rates: &[Rational]) -> Option<Rational> {
         match &self.frames {
             Frames::Timed(times) => {
                 let fits = |rate: Rational, rounding| is_constant(times, time_base, rate, rounding);
                 let mut exact = rates.iter().copied();
-                let mut common = rates
+                let common = rates
                     .iter()
                     .copied()
                     .filter(|rate| COMMON_RATES.contains(rate));
                 exact
                     .find(|&rate| fits(rate, Rounding::Once))
-                    .or_else(|| common.find(|&rate| fits(rate, Rounding::AddsUp)))
+                    .or_else(|| {
+                        let mut common = common.clone();
+                        common.find(|&rate| fits(rate, Rounding::ToMilliseconds))
+                    })
+                    .or_else(|| common.clone().find(|&rate| fits(rate, Rounding::AddsUp)))
             }
             // Formats without times have a constant rate by design.
             Frames::Counted(_) => rates.first().copied(),
@@ -160,6 +165,9 @@ impl FrameIndex {
 enum Rounding {
     /// Each time was rounded by itself.
     Once,
+    /// The same, but to milliseconds, as in a file made of a Matroska one without encoding
+    /// it again. Its own times can be finer.
+    ToMilliseconds,
     /// Each gap was. In all, they stay within half a frame, so that the sound still fits.
     AddsUp,
 }
@@ -169,8 +177,13 @@ fn is_constant(times: &[i64], time_base: Rational, rate: Rational, rounding: Rou
     // by rate.numerator * time_base.denominator to stay exact.
     let unit = i128::from(time_base.numerator) * i128::from(rate.numerator);
     let step = i128::from(time_base.denominator) * i128::from(rate.denominator);
+    let millisecond = (i128::from(time_base.denominator) * i128::from(rate.numerator)) / 1000 + 1;
+    let once = match rounding {
+        Rounding::Once | Rounding::AddsUp => unit,
+        Rounding::ToMilliseconds => unit.max(millisecond),
+    };
     let limit = match rounding {
-        Rounding::Once => unit,
+        Rounding::Once | Rounding::ToMilliseconds => once,
         Rounding::AddsUp => step / 2,
     };
     let first = times.first().map_or(0, |&time| i128::from(time));
@@ -182,7 +195,7 @@ fn is_constant(times: &[i64], time_base: Rational, rate: Rational, rounding: Rou
             return false;
         };
         let error = found - expected;
-        if error.abs() > limit || (error - last_error).abs() > 2 * unit {
+        if error.abs() > limit || (error - last_error).abs() > 2 * once {
             return false;
         }
         last_error = error;
@@ -277,6 +290,22 @@ mod tests {
         packets[5].time = Some(250);
         let index = FrameIndex::from_packets(&packets).expect("ordinary packets");
         assert_eq!(index.frame_rate(milliseconds, &rates), None, "a late frame");
+    }
+
+    /// As FFmpeg makes an MP4 file of a Matroska one without encoding it again.
+    #[test]
+    fn times_can_be_milliseconds_in_finer_steps() {
+        let film = Rational::new(24_000, 1001);
+        let fine = Rational::new(1, 16_000);
+        let found = |late: i64| {
+            let times = (0..100).map(|n| (n * 1001 + 12) / 24 * 16 + n / 99 * late);
+            let packets: Vec<Packet> = times.map(|time| packet(time, true)).collect();
+            let index = FrameIndex::from_packets(&packets).expect("ordinary packets");
+            let odd = Rational::new(23_977, 1000);
+            index.frame_rate(fine, &[odd, film])
+        };
+        assert_eq!(found(0), Some(film), "rounded to milliseconds");
+        assert_eq!(found(40), None, "2.5 milliseconds late");
     }
 
     #[test]
