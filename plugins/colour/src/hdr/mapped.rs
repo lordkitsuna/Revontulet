@@ -1,6 +1,7 @@
 //! Applies the curve to the brightness, and the table to the colours.
 
 use std::f32::consts::PI;
+use std::sync::OnceLock;
 
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
@@ -21,6 +22,8 @@ use revontulet_api::TransferFunction;
 
 use crate::hdr::curve;
 use crate::hdr::curve::Curve;
+use crate::hdr::detail;
+use crate::hdr::detail::HdrDetail;
 use crate::hdr::filter::HdrCurve;
 use crate::hdr::filter::NAME;
 use crate::hdr::gamut;
@@ -37,7 +40,8 @@ struct Mapped {
     output: ClipInfo,
     /// Whether there is a curve for each frame, or one for all.
     curves: usize,
-    to_cones: Matrix,
+    /// [`HdrDetail::strength`], if the surroundings are the fourth input.
+    strength: Option<f32>,
     from_ipt: Matrix,
     from_cones: Matrix,
     vectors: GpuShader,
@@ -45,7 +49,12 @@ struct Mapped {
 }
 
 /// What [`Mapped`] makes of `clip`, with the clips of [`curve`] and [`gamut`].
-pub(crate) fn mapped(clip: Clip, curves: Clip, table: Clip) -> Result<Clip> {
+pub(crate) fn mapped(
+    clip: Clip,
+    curves: Clip,
+    table: Clip,
+    detail: Option<HdrDetail>,
+) -> Result<Clip> {
     let plane = |plane: &str| {
         let text = format!("fn pixel(at: vec2<i32>) -> f32 {{ return source(at).{plane}; }}");
         GpuShader::new(text).vector_source("source")
@@ -53,13 +62,17 @@ pub(crate) fn mapped(clip: Clip, curves: Clip, table: Clip) -> Result<Clip> {
     let filter = Mapped {
         output: clip.info().clone(),
         curves: curves.info().frame_count,
-        to_cones: Primaries::Bt2020.light_to_cones(),
+        strength: detail.map(|detail| detail.strength),
         from_ipt: gamut::from_ipt(),
         from_cones: Primaries::Bt709.cones_to_light(),
-        vectors: shader(),
+        vectors: shader(detail),
         planes: ["x", "y", "z"].map(plane),
     };
-    Ok(Clip::from_filter(vec![clip, curves, table], filter))
+    let mut inputs = vec![clip.clone(), curves, table];
+    if let Some(detail) = detail {
+        inputs.push(detail::surroundings(clip, detail)?);
+    }
+    Ok(Clip::from_filter(inputs, filter))
 }
 
 fn stated(properties: &FrameProperties) -> FrameProperties {
@@ -89,9 +102,48 @@ fn screen() -> (f32, f32) {
     ((1.0 - lift).powf(GAMMA), lift / (1.0 - lift))
 }
 
-fn shader() -> GpuShader {
+/// The intensity of a colour and its two differences, in PQ. The shader does the same.
+fn ipt(samples: [f32; 3], curve: HdrCurve) -> [f32; 3] {
+    let light = light::of_samples(samples, curve).map(f64::from);
+    let cones = gamut::apply(to_cones(), light);
+    gamut::apply(&gamut::TO_IPT, cones.map(light::to_pq)).map(|value| value as f32)
+}
+
+/// The first of them, which the curve works on.
+pub(super) fn intensity(samples: [f32; 3], curve: HdrCurve) -> f32 {
+    ipt(samples, curve)[0]
+}
+
+/// Worked out once, as it is needed for every sample.
+fn to_cones() -> &'static Matrix {
+    static MATRIX: OnceLock<Matrix> = OnceLock::new();
+    MATRIX.get_or_init(|| Primaries::Bt2020.light_to_cones())
+}
+
+/// WGSL with `ipt(samples, curve)`, and with what [`light::text`] has.
+pub(super) fn ipt_text() -> String {
+    format!(
+        "
+{}
+fn ipt(samples: vec3<f32>, curve: f32) -> vec3<f32> {{
+    return {} * to_pq({} * light(samples, curve));
+}}
+",
+        light::text(),
+        matrix_text(&gamut::TO_IPT),
+        matrix_text(to_cones()),
+    )
+}
+
+fn shader(detail: Option<HdrDetail>) -> GpuShader {
     let (darkest, brightest) = ends();
     let (scale, lift) = screen();
+    let after = detail.map_or("curved(before)".to_owned(), |detail| {
+        format!(
+            "with_detail(before, surroundings(at), {:?})",
+            detail.strength
+        )
+    });
     let text = format!(
         "
 {}
@@ -116,10 +168,9 @@ fn moved(ipt: vec3<f32>) -> vec3<f32> {{
     return mix(mix(rows[0], rows[1], near.y), mix(rows[2], rows[3], near.y), near.z);
 }}
 fn pixel(at: vec2<i32>) -> vec4<f32> {{
-    let light = light(vec3(red(at), green(at), blue(at)), hdr_curve());
-    var ipt = {} * to_pq({} * light);
+    var ipt = ipt(vec3(red(at), green(at), blue(at)), hdr_curve());
     let before = ipt.x;
-    ipt.x = curved(before);
+    ipt.x = {after};
     let hull = ((vec2(before, ipt.x) - 6.0) * vec2(before, ipt.x) + 9.0) * vec2(before, ipt.x);
     ipt = vec3(ipt.x, ipt.yz * min(before / ipt.x, hull.y / hull.x));
     let shown = {} * from_pq(FROM_IPT * moved(ipt)) * {:?};
@@ -127,25 +178,27 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
     return vec4(clamp(sample, vec3(0.0), vec3(1.0)), 0.0);
 }}
 ",
-        light::text(),
+        ipt_text(),
         curve::text(),
         matrix_text(&gamut::from_ipt()),
         0.5 / PI,
         1.0 / (brightest - darkest),
         1.0 / gamut::MOST_COLOUR as f32,
-        matrix_text(&gamut::TO_IPT),
-        matrix_text(&Primaries::Bt2020.light_to_cones()),
         matrix_text(&Primaries::Bt709.cones_to_light()),
         1.0 / light::WHITE as f32,
         1.0 / scale,
         1.0 / GAMMA,
     );
-    [
+    let mut shader = GpuShader::new(text);
+    for name in [
         "red", "green", "blue", "curve", "table_i", "table_p", "table_t",
-    ]
-    .into_iter()
-    .fold(GpuShader::new(text), |shader, name| shader.source(name))
-    .number("hdr_curve")
+    ] {
+        shader = shader.source(name);
+    }
+    if detail.is_some() {
+        shader = shader.source("surroundings");
+    }
+    shader.number("hdr_curve")
 }
 
 /// Black and white of ordinary video in PQ.
@@ -193,11 +246,8 @@ impl Table<'_> {
 }
 
 impl Mapped {
-    fn colour(&self, light: [f32; 3], curve: &Curve<'_>, table: &Table<'_>) -> [f32; 3] {
-        let cones = gamut::apply(&self.to_cones, light.map(f64::from));
-        let ipt = gamut::apply(&gamut::TO_IPT, cones.map(light::to_pq));
-        let [before, p, t] = ipt.map(|value| value as f32);
-        let after = curve.at(before);
+    /// Makes a colour of an intensity with two differences, and the intensity afterwards.
+    fn colour(&self, [before, p, t]: [f32; 3], after: f32, table: &Table<'_>) -> [f32; 3] {
         let hull = |x: f32| ((x - 6.0) * x + 9.0) * x;
         // Colours do not grow with the brightness, and fade where there is less room for them.
         let gain = (before / after).min(hull(after) / hull(before));
@@ -225,6 +275,9 @@ impl Filter for Mapped {
         requests.frame(0, n);
         requests.frame(1, n.min(self.curves - 1));
         requests.frame(2, 0);
+        if self.strength.is_some() {
+            requests.frame(3, n);
+        }
     }
 
     fn render(&self, n: usize, inputs: &Inputs, context: &RenderContext<'_>) -> Result<Frame> {
@@ -237,15 +290,26 @@ impl Filter for Mapped {
         let table = Table {
             planes: [plane(0)?, plane(1)?, plane(2)?],
         };
+        let mut surroundings = match self.strength {
+            Some(_) => Some(inputs.get(3, n)?.rows::<f32>(0)?),
+            None => None,
+        };
         let mut output = context.new_frame_like(input);
         *output.properties_mut() = stated(input.properties());
         let (red, green, blue) = (input.rows::<f32>(0)?, input.rows(1)?, input.rows(2)?);
         let mut made = vec![[0.0; 3]; self.output.width];
         for (y, (red, (green, blue))) in red.zip(green.zip(blue)).enumerate() {
+            let around = surroundings.as_mut().and_then(Iterator::next);
             let samples = red.iter().zip(green.iter().zip(blue));
-            for (made, (red, (green, blue))) in made.iter_mut().zip(samples) {
-                let light = light::of_samples([*red, *green, *blue], hdr_curve);
-                *made = self.colour(light, &curve, &table);
+            for (x, (made, (red, (green, blue)))) in made.iter_mut().zip(samples).enumerate() {
+                let ipt = ipt([*red, *green, *blue], hdr_curve);
+                let after = match (around, self.strength) {
+                    (Some(around), Some(strength)) => {
+                        curve.with_detail(ipt[0], around[x], strength)
+                    }
+                    _ => curve.at(ipt[0]),
+                };
+                *made = self.colour(ipt, after, &table);
             }
             for plane in 0..3 {
                 let mut rows = output.rows_mut::<f32>(plane)?;
@@ -278,6 +342,9 @@ impl GpuFilter for Mapped {
         pass = pass.read(&curves.plane(0));
         for plane in 0..3 {
             pass = pass.read(&table.plane(plane));
+        }
+        if self.strength.is_some() {
+            pass = pass.read(&inputs.get(3, n)?.plane(0));
         }
         work.run(pass.number(curve.number()));
         for (plane, shader) in self.planes.iter().enumerate() {

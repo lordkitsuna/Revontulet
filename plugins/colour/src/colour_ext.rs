@@ -53,7 +53,8 @@ pub trait ColourExt: Sized {
     ///
     /// # Errors
     /// If a setting is out of its range, or the clip has another format. When rendering, it refuses
-    /// frames that do not state those primaries and one of those curves.
+    /// frames that do not state those primaries and one of those curves, and interlaced ones if
+    /// `detail` is set.
     fn hdr_to_sdr(self, settings: &HdrToSdrSettings) -> Result<Clip>;
 
     /// Brings out what hides in the dark: each place is compared with its

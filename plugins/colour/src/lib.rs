@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 mod balance;
+mod blur;
 mod clahe;
 mod colour_ext;
 mod extremes;
@@ -31,6 +32,7 @@ mod tweak;
 pub use clahe::ClaheSettings;
 pub use colour_ext::ColourExt;
 pub use hdr::HdrBrightness;
+pub use hdr::HdrDetail;
 pub use hdr::HdrGamut;
 pub use hdr::HdrToSdrSettings;
 pub use hdr::HdrToneCurve;

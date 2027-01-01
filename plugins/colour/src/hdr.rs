@@ -4,10 +4,12 @@
 //! - [`measured`]: how bright each frame is, as two samples.
 //! - [`curve`]: averages that over the frames before, and makes a curve from it.
 //! - [`tone`]: the curves to choose from.
+//! - [`detail`]: how bright the surroundings of each sample are.
 //! - [`gamut`]: a table of where each colour goes.
-//! - [`mapped`]: applies both.
+//! - [`mapped`]: applies all of them.
 
 mod curve;
+mod detail;
 mod filter;
 mod gamut;
 mod light;
@@ -15,6 +17,7 @@ mod mapped;
 mod measured;
 mod tone;
 
+pub use detail::HdrDetail;
 pub use filter::HdrBrightness;
 pub use filter::HdrGamut;
 pub use filter::HdrToSdrSettings;

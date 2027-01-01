@@ -382,6 +382,10 @@ let sdr = hdr
   HLG is shown as on a screen of 1000 candela per square metre, and was 0.04 apart.
   The other curves were at most 1.6 steps apart on a small picture of all hues, and 0.17 to 0.27 on
   average, of which rounding the original to 8 bits is 0.25.
+  With `detail`, which is `contrast_recovery`, they were at most 1.5 apart on waves of 96x64, and up
+  to 10 near the edges: the original mirrors the picture there, and here the last sample repeats.
+  The original was not the same each time it ran on a software GPU if the size of the picture
+  could not be divided by that of the details, so sizes of 2, 4 and 8 were compared.
   On five clips of real film they were 0.3 to 0.9 apart, and up to 7 in the mean where a scene slowly
   got darker, as they average over time in another way.
 
@@ -393,8 +397,8 @@ Differences from the originals, on purpose:
   average, and black bars do not make it more careful about that. As in the original, bars do
   count for the mean in HLG, whose black is as bright as that of the screen. The peak is the brightest sample, while ffmpeg's filter leaves out the brightest 0.005 %.
   Which colours a video uses is a setting, and is not read from its metadata. The other
-  mappings, the curve `st2094-40`, which needs the metadata of HDR10+, `contrast_recovery`, Dolby
-  Vision, and going from ordinary video to HDR are missing.
+  mappings, the curve `st2094-40`, which needs the metadata of HDR10+, Dolby Vision, and going from
+  ordinary video to HDR are missing.
 - `tweak` measures contrast from the black of that range, and holds samples to it.
   The original does so for limited range alone, and measures from 0 if `coring` is
   off. `brightness` is in steps of 8-bit video in every format, floats too.

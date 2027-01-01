@@ -24,8 +24,9 @@ use crate::hdr::tone::Task;
 /// How many entries a curve has, from black to the peak. They are closer near black, where some
 /// curves are steep: an entry is for the square of its part of the way in PQ.
 const ENTRIES: usize = 512;
-/// The numbers after them: black, and 1 divided by the range from there to the peak in PQ.
-pub(crate) const NUMBERS: usize = ENTRIES + 2;
+/// The numbers after them: black, 1 divided by the range from there to the peak in PQ, and the peak
+/// afterwards.
+pub(crate) const NUMBERS: usize = ENTRIES + 3;
 
 // The middle of the curve goes with the mean brightness, but keeps so far from both ends.
 const LEAST_MIDDLE: f64 = 0.1;
@@ -106,6 +107,17 @@ impl Curve<'_> {
         let near = place - low as f32;
         self.0[low] * (1.0 - near) + self.0[low + 1] * near
     }
+
+    /// The same, but for a part of `strength` a sample keeps its distance from `surroundings`. The
+    /// shader does the same.
+    pub(crate) fn with_detail(&self, brightness: f32, surroundings: f32, strength: f32) -> f32 {
+        let (even, kept) = (
+            self.at(brightness),
+            self.at(surroundings) + brightness - surroundings,
+        );
+        let black = light::to_pq(light::BLACK) as f32;
+        (even * (1.0 - strength) + kept * strength).clamp(black, self.0[ENTRIES + 2])
+    }
 }
 
 /// The numbers of a curve for a scene in PQ and in HLG, which are the rows of a frame.
@@ -114,10 +126,10 @@ fn both(scene: Scene, curve: HdrToneCurve) -> [Vec<f32>; 2] {
         let task = task(scene, hdr);
         let shape = task.shape(curve);
         let Ends { black, peak } = task.before;
-        let peak = match curve {
+        let (peak, peak_after) = match curve {
             // It needs no peak, and a scene may have brighter places than those before it.
-            HdrToneCurve::Clip => 1.0,
-            _ => peak,
+            HdrToneCurve::Clip => (1.0, light::to_pq(light::WHITE)),
+            _ => (peak, task.after.peak),
         };
         let steps = (ENTRIES - 1) as f64;
         let mut numbers = Vec::with_capacity(NUMBERS);
@@ -125,13 +137,13 @@ fn both(scene: Scene, curve: HdrToneCurve) -> [Vec<f32>; 2] {
             let part = (entry as f64 / steps).powi(2);
             numbers.push(shape(mix(black, peak, part)) as f32);
         }
-        numbers.extend([black as f32, (1.0 / (peak - black)) as f32]);
+        numbers.extend([black, 1.0 / (peak - black), peak_after].map(|number| number as f32));
         numbers
     })
 }
 
-/// WGSL with `curved(brightness)`, which reads the numbers from a source `curve`, in the row
-/// `hdr_curve()`.
+/// WGSL with `curved(brightness)` and `with_detail(brightness, surroundings, strength)`, which read
+/// the numbers from a source `curve`, in the row `hdr_curve()`.
 pub(crate) fn text() -> String {
     format!(
         "
@@ -142,8 +154,13 @@ fn curved(brightness: f32) -> f32 {{
     let low = min(i32(place), {ENTRIES} - 2);
     return mix(number(low), number(low + 1), place - f32(low));
 }}
+fn with_detail(brightness: f32, surroundings: f32, strength: f32) -> f32 {{
+    let kept = curved(surroundings) + brightness - surroundings;
+    return clamp(mix(curved(brightness), kept, strength), {:?}, number({ENTRIES} + 2));
+}}
 ",
-        (ENTRIES - 1) as f32
+        (ENTRIES - 1) as f32,
+        light::to_pq(light::BLACK) as f32
     )
 }
 

@@ -4,6 +4,7 @@ use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::ColourPrimaries;
 use revontulet_api::ContentLight;
+use revontulet_api::FieldOrder;
 use revontulet_api::FrameProperties;
 use revontulet_api::FrameShape;
 use revontulet_api::MasteringDisplay;
@@ -12,6 +13,7 @@ use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 use revontulet_colour::ColourExt;
 use revontulet_colour::HdrBrightness;
+use revontulet_colour::HdrDetail;
 use revontulet_colour::HdrGamut;
 use revontulet_colour::HdrToSdrSettings;
 use revontulet_colour::HdrToneCurve;
@@ -346,6 +348,11 @@ fn wrong_settings_and_clips_are_refused() {
         settings.curve = curve;
         settings
     };
+    let keeping = |detail| {
+        let mut settings = HdrToSdrSettings::default();
+        settings.detail = Some(detail);
+        settings
+    };
     for (name, settings) in [
         ("frames_before", settings(HdrBrightness::measured(121))),
         ("peak", settings(HdrBrightness::fixed(99.0))),
@@ -356,6 +363,8 @@ fn wrong_settings_and_clips_are_refused() {
         ("linear_until", with_curve(HdrToneCurve::mobius(0.0))),
         ("linear_until", with_curve(HdrToneCurve::gamma(1.0))),
         ("exposure", with_curve(HdrToneCurve::linear(f32::NAN))),
+        ("detail.strength", keeping(with_detail(2.1, 3.5))),
+        ("detail.size", keeping(with_detail(0.3, 0.9))),
     ] {
         let error = clip().hdr_to_sdr(&settings).expect_err(name).to_string();
         assert!(error.contains(name), "{error}");
@@ -386,16 +395,127 @@ fn frames_that_are_not_hdr_are_refused() {
     }
 }
 
+/// Waves on squares that get brighter to the right, 96x64, as `SOURCE`.
+const WAVES: &[u8] = include_bytes!("data/hdr_detail.u16");
+/// One picture for each of `DETAILS`, in 8 bits.
+const WAVES_MADE: &[u8] = include_bytes!("data/hdr_detail.u8");
+
+/// The curve, the strength and the size.
+const DETAILS: [(HdrToneCurve, [f32; 2]); 4] = [
+    (HdrToneCurve::spline(0.5), [0.3, 4.0]),
+    (HdrToneCurve::reinhard(0.5), [1.0, 4.0]),
+    (HdrToneCurve::spline(0.5), [1.0, 8.0]),
+    (HdrToneCurve::Bt2446a, [2.0, 2.0]),
+];
+
+fn with_detail(strength: f32, size: f32) -> HdrDetail {
+    let mut detail = HdrDetail::default();
+    detail.strength = strength;
+    detail.size = size;
+    detail
+}
+
+#[test]
+fn details_are_those_of_the_original() {
+    let count = WAVES_MADE.len() / DETAILS.len();
+    for (number, (curve, [strength, size])) in DETAILS.into_iter().enumerate() {
+        let mut settings = settings(HdrBrightness::fixed(10_000.0));
+        settings.curve = curve;
+        settings.gamut = HdrGamut::Bt2020;
+        settings.detail = Some(with_detail(strength, size));
+        let clip = painted([96, 64], 1, stated(TransferFunction::Pq), |at| {
+            let place = 2 * ((at.plane * 64 + at.y) * 96 + at.x);
+            f32::from(u16::from_le_bytes([WAVES[place], WAVES[place + 1]])) / 65535.0
+        });
+        let made = clip.hdr_to_sdr(&settings).expect("valid settings");
+        revontulet_testkit::check_gpu(&made, 0.002);
+        let expected = &WAVES_MADE[number * count..][..count];
+        let (mut sum, mut highest) = (0.0, 0.0_f32);
+        for (at, (made, expected)) in steps(&made, 0).iter().zip(expected).enumerate() {
+            let difference = (made - f32::from(*expected)).abs();
+            sum += difference;
+            // The original mirrors the picture at its edges, and here the last sample repeats.
+            if (20..76).contains(&(at % 96)) && (20..44).contains(&(at / 96 % 64)) {
+                highest = highest.max(difference);
+            }
+        }
+        let mean = sum / count as f32;
+        // Rounding the original to 8 bits alone makes the mean 0.25.
+        assert!(mean < 0.55, "{number}: {mean}");
+        assert!(highest < 1.8, "{number}: {highest}");
+    }
+}
+
+#[test]
+fn details_refuse_interlaced_frames() {
+    let mut settings = HdrToSdrSettings::default();
+    settings.detail = Some(HdrDetail::default());
+    let mut properties = stated(TransferFunction::Pq);
+    properties.field_order = FieldOrder::TopFirst;
+    let clip = painted([16, 16], 1, properties, |_| 0.4);
+    let made = clip.hdr_to_sdr(&settings).expect("valid settings");
+    let error = revontulet_testkit::render_frame(&made, 0);
+    let error = error.expect_err("rows of two moments").to_string();
+    assert!(error.contains("interlaced"), "{error}");
+    revontulet_testkit::check_gpu_refuses(&made, 0, "interlaced");
+}
+
 #[test]
 fn cutting_off_needs_no_peak() {
     // PQ 0.58 is white. The scene gets brighter, and the frames before had lower peaks.
     let clip = lamp(|_| 0.4, &[0.5, 0.5, 0.5, 0.58]);
-    for brightness in [HdrBrightness::measured(24), HdrBrightness::fixed(100.0)] {
+    let measured = HdrBrightness::measured(24);
+    let fixed = HdrBrightness::fixed(100.0);
+    let detail = Some(HdrDetail::default());
+    for (brightness, detail) in [
+        (measured, None),
+        (fixed, None),
+        (measured, detail),
+        (fixed, detail),
+    ] {
         let mut settings = settings(brightness);
         settings.curve = HdrToneCurve::Clip;
+        settings.detail = detail;
         let made = clip.clone().hdr_to_sdr(&settings).expect("valid settings");
         let brightest = steps(&made, 3).into_iter().fold(0.0, f32::max);
-        assert!(brightest > 252.0, "{brightness:?}: {brightest}");
+        assert!(brightest > 252.0, "{brightness:?}, {detail:?}: {brightest}");
         revontulet_testkit::check_gpu(&made, 0.002);
     }
+}
+
+#[test]
+fn even_places_have_no_details() {
+    // With this peak the curve squeezes everything. Each frame has another brightness, so its
+    // surroundings have to be its own.
+    for transfer in [TransferFunction::Pq, TransferFunction::Hlg] {
+        let clip = painted([24, 18], 3, stated(transfer), |at| {
+            0.3 + 0.1 * at.frame as f32
+        });
+        let mut settings = settings(HdrBrightness::fixed(1000.0));
+        let plain = clip.clone().hdr_to_sdr(&settings).expect("valid settings");
+        settings.detail = Some(with_detail(2.0, 3.5));
+        let made = clip.hdr_to_sdr(&settings).expect("valid settings");
+        for n in 0..3 {
+            for (made, plain) in steps(&made, n).iter().zip(steps(&plain, n)) {
+                let is_same = (made - plain).abs() < 0.05;
+                assert!(is_same, "{transfer:?}, {n}: {made}, {plain}");
+            }
+        }
+        revontulet_testkit::check_gpu(&made, 0.002);
+    }
+}
+
+#[test]
+fn dark_spots_beside_light_stop_at_black() {
+    let pq = stated(TransferFunction::Pq);
+    let clip = painted([24, 18], 1, pq, |at| if at.x < 12 { 0.7 } else { 0.05 });
+    let mut settings = settings(HdrBrightness::measured(0));
+    settings.detail = Some(with_detail(2.0, 3.5));
+    let made = clip.hdr_to_sdr(&settings).expect("valid settings");
+    let frame = revontulet_testkit::render_frame(&made, 0).expect("it renders");
+    for row in frame.rows::<f32>(0).expect("floats") {
+        assert!(row[12].abs() < 0.001, "{row:?}");
+        assert!(row.iter().all(|sample| sample.is_finite()), "{row:?}");
+    }
+    revontulet_testkit::check_gpu(&made, 0.002);
 }

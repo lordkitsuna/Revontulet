@@ -5,12 +5,12 @@ use revontulet_api::ClipInfo;
 use revontulet_api::PlaneSize;
 
 use super::filter::RetinexSettings;
-use super::surroundings::Along;
-use super::surroundings::Blur;
 use super::surroundings::Compared;
 use super::surroundings::Halved;
 use super::surroundings::Shrunk;
 use crate::balance::Balanced;
+use crate::blur::Along;
+use crate::blur::Blur;
 use crate::extremes;
 use crate::extremes::Extreme;
 use crate::percentile;

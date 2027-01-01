@@ -10,6 +10,7 @@ use revontulet_api::SampleFormat;
 use revontulet_api::TransferFunction;
 
 use crate::hdr::curve;
+use crate::hdr::detail::HdrDetail;
 use crate::hdr::gamut;
 use crate::hdr::mapped;
 use crate::hdr::measured;
@@ -74,6 +75,8 @@ pub struct HdrToSdrSettings {
     /// How the brightness is fitted into that of ordinary video. `Spline` with a contrast of 0.5 by
     /// default.
     pub curve: HdrToneCurve,
+    /// Keeps contrast in small details. `None` by default.
+    pub detail: Option<HdrDetail>,
 }
 
 impl Default for HdrToSdrSettings {
@@ -82,6 +85,7 @@ impl Default for HdrToSdrSettings {
             brightness: HdrBrightness::measured(24),
             gamut: HdrGamut::DisplayP3,
             curve: HdrToneCurve::spline(0.5),
+            detail: None,
         }
     }
 }
@@ -130,6 +134,14 @@ impl HdrCurve {
     pub(super) fn number(self) -> f32 {
         self.row() as f32
     }
+
+    pub(super) fn from_number(number: f32) -> Self {
+        if number == Self::Pq.number() {
+            Self::Pq
+        } else {
+            Self::Hlg
+        }
+    }
 }
 
 pub(crate) fn hdr_to_sdr(clip: Clip, settings: &HdrToSdrSettings) -> Result<Clip> {
@@ -139,6 +151,9 @@ pub(crate) fn hdr_to_sdr(clip: Clip, settings: &HdrToSdrSettings) -> Result<Clip
         return Err(invalid("clip", reason));
     }
     settings.curve.check()?;
+    if let Some(detail) = settings.detail {
+        detail.check()?;
+    }
     let curves = match settings.brightness {
         HdrBrightness::Measured { frames_before } => {
             if frames_before > MAX_FRAMES {
@@ -156,5 +171,5 @@ pub(crate) fn hdr_to_sdr(clip: Clip, settings: &HdrToSdrSettings) -> Result<Clip
             curve::fixed(peak, settings.curve)?
         }
     };
-    mapped::mapped(clip, curves, gamut::table(settings.gamut)?)
+    mapped::mapped(clip, curves, gamut::table(settings.gamut)?, settings.detail)
 }
