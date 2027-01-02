@@ -112,10 +112,13 @@ def save_onnx(path, tables, steps):
     path.write_bytes(field(1, 10) + field(2, b"test") + field(7, graph))
 
 
-def picture(planes, frame=0):
+def unheld(planes, frame=0):
     plane, y, x = np.mgrid[0:planes, 0:HEIGHT, 0:WIDTH]
-    made = (x * 7 + y * 13 + x * y + plane * 29 + frame * 20) % 64 / 63 * 1.2 - 0.1
-    return np.clip(made, 0, 1)
+    return (x * 7 + y * 13 + x * y + plane * 29 + frame * 20) % 64 / 63 * 1.2 - 0.1
+
+
+def picture(planes, frame=0):
+    return np.clip(unheld(planes, frame), 0, 1)
 
 
 def padded(made, step):
@@ -326,6 +329,9 @@ def main():
         times = round(made.shape[1] / HEIGHT)
         made = np.clip(made[:, : times * HEIGHT, : times * WIDTH], 0, 1)
         print(name, times, f"{np.mean((made > 0) & (made < 1)):.0%} between black and white")
+        if name == "colours":
+            # Y stays as it was, and U and V are around 0.
+            made = np.concatenate([unheld(1), made - 0.5])
         (DATA / f"steps_{name}.f32").write_bytes(made.astype("<f4").tobytes())
     # Two that do not fit: one with a table too many, and one that makes too many planes.
     more = [*ffdnet_shapes([5, 7, 4]), ("other", (2,))]

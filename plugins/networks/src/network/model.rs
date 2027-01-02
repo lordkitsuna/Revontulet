@@ -1100,7 +1100,19 @@ pub(super) fn window(step: &GraphStep, [columns, rows]: [usize; 2]) -> Result<Wi
         && how != "NOTSET"
         && how != "VALID"
     {
-        return Err("its margins follow from the size".to_owned());
+        // So that the result has the size of the picture. With other strides, what is missing
+        // depends on the size.
+        if step.kind != "Conv" || window.stride != [1, 1] {
+            return Err("its margins follow from the size".to_owned());
+        }
+        let less = window.sides.map(|side| (side - 1) / 2);
+        let more = window.sides.map(|side| side / 2);
+        [window.before, window.behind] = match how.as_str() {
+            "SAME_UPPER" => [less, more],
+            "SAME_LOWER" => [more, less],
+            _ => return Err(format!("its margins are {how}")),
+        };
+        return Ok(window);
     }
     if let Some(pads) = wholes(step, "pads")? {
         let &[top, left, bottom, right] = pads else {
@@ -1317,6 +1329,18 @@ mod tests {
             (
                 reason_of("Conv", "pads", Setting::Wholes(vec![-1, 0, 0, 0])),
                 "-1 is no size",
+            ),
+            (
+                reason_of(
+                    "ConvTranspose",
+                    "auto_pad",
+                    Setting::Text("SAME_UPPER".to_owned()),
+                ),
+                "its margins follow from the size",
+            ),
+            (
+                reason_of("Conv", "auto_pad", Setting::Text("SAME".to_owned())),
+                "its margins are SAME",
             ),
             (
                 reason_of("Pad", "mode", Setting::Text("wrap".to_owned())),

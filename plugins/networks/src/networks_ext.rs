@@ -2,6 +2,7 @@
 
 use revontulet_api::Clip;
 use revontulet_api::Error;
+use revontulet_api::PlaneLayout;
 use revontulet_api::Result;
 
 use crate::DpirSettings;
@@ -67,13 +68,16 @@ pub trait NetworksExt: Sealed + Sized {
     /// which enlarge drawn animation. Most networks of convolutions fit. An error names the part of
     /// a network that is not supported.
     ///
-    /// A network for 3 planes takes RGB clips, and one for 1 plane grey ones. Large frames are cut
-    /// into parts that overlap by up to 64 samples. Where a network looks further than that, which
-    /// hardly changes a sample, its results there differ a little from those for a whole frame.
+    /// A network for 3 planes takes RGB clips, and one for 1 plane grey ones. One that makes 2
+    /// planes of 3, such as `ArtCNN_R8F64_Chroma.onnx`, takes YUV 4:4:4. It makes U and V sharper
+    /// by what Y shows, and Y stays. For 4:2:0, convert to 4:4:4 before, and back after it if you
+    /// like. Large frames are cut into parts that overlap by up to 64 samples. Where a network
+    /// looks further than that, which hardly changes a sample, its results there differ a little
+    /// from those for a whole frame.
     ///
     /// # Errors
-    /// If the network is for another number of planes, if the clip is not RGB or grey in floats, if its
-    /// frames are too large, or if `extra_plane` is out of range. When rendering, if a frame is
+    /// If the network is for another number of planes or another layout, if the clip is not in floats,
+    /// if its frames are too large, or if `extra_plane` is out of range. When rendering, if a frame is
     /// interlaced or in linear light.
     fn run_network(self, model: &NetworkModel, settings: &RunNetworkSettings) -> Result<Clip>;
 
@@ -153,14 +157,22 @@ impl NetworksExt for Clip {
             let reason = format!("it is {number}, but must be from 0 to 1");
             return Err(Error::invalid_argument(name, "extra_plane", reason));
         }
+        let makes_colours = self.info().layout == PlaneLayout::Yuv444 && model.makes_colours();
         let task = Task {
             name,
             argument: "model",
             file: model.path(),
-            network: Box::new(move |planes| model.network(planes, filled.is_some())),
+            network: Box::new(move |planes| {
+                if makes_colours && filled.is_none() {
+                    return model.for_result(model.made_planes());
+                }
+                model.network(planes, filled.is_some())
+            }),
             shown: filter::all_made(),
         };
-        filter::filtered(Feed::of_clip(self, filled), task)
+        let mut feed = Feed::of_clip(self, filled);
+        feed.makes_colours = makes_colours;
+        filter::filtered(feed, task)
     }
 
     fn rife(self, model: &NetworkModel, settings: &RifeSettings) -> Result<Clip> {

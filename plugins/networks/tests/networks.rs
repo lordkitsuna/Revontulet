@@ -174,6 +174,50 @@ fn a_number_can_fill_one_more_plane() -> Result<()> {
     Ok(())
 }
 
+/// U and V are around 0 in floats. Otherwise it is the picture that the other networks get.
+fn yuv() -> Clip {
+    let shape = FrameShape::new(SampleFormat::F32, PlaneLayout::Yuv444, WIDTH, HEIGHT);
+    let info = ClipInfo::try_new(shape, 1).expect("a valid clip");
+    revontulet_testkit::painted_clip(info, FrameProperties::default(), |at| {
+        let number = (at.x * 7 + at.y * 13 + at.x * at.y + at.plane * 29) % 64;
+        let offset = if at.plane == 0 { 0.0 } else { 0.5 };
+        number as f32 / 63.0 * 1.2 - 0.1 - offset
+    })
+}
+
+#[test]
+fn networks_can_make_only_the_colours() -> Result<()> {
+    let model = model("steps_colours");
+    assert_eq!((model.planes(), model.made_planes()), (3, 2), "the planes");
+    let plain = RunNetworkSettings::default();
+    let made = yuv().run_network(&model, &plain)?;
+    assert_eq!(made.info().layout, PlaneLayout::Yuv444, "it stays");
+    check(&made, "steps_colours");
+    let source = revontulet_testkit::render_frame(&yuv(), 0)?;
+    let frame = revontulet_testkit::render_frame(&made, 0)?;
+    let is_same = frame.rows::<f32>(0)?.eq(source.rows::<f32>(0)?);
+    assert!(is_same, "Y stays, also beyond black and white");
+    Ok(())
+}
+
+#[test]
+fn only_networks_for_colours_take_yuv() {
+    let plain = RunNetworkSettings::default();
+    let error = message(floats(PlaneLayout::Rgb).run_network(&model("steps_colours"), &plain));
+    assert!(error.contains("U and V of clips in YUV 4:4:4"), "{error}");
+    for (clip, name) in [
+        (yuv(), "steps_unet"),
+        (floats(PlaneLayout::Yuv420), "steps_colours"),
+    ] {
+        let made = clip.run_network(&model(name), &plain);
+        let error = made.expect_err("it has the wrong layout");
+        let is_named = matches!(error, Error::UnsupportedLayout { .. });
+        assert!(is_named, "{name}: {error}");
+    }
+    let made = yuv().run_network(&model("steps_colours"), &filled(0.5));
+    assert!(made.is_err(), "nothing can fill a plane there");
+}
+
 #[test]
 fn networks_of_files_must_fit_the_clip() {
     let plain = RunNetworkSettings::default();

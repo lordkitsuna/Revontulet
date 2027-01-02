@@ -97,7 +97,12 @@ class Network:
         return known[self.steps[-1][2][0]][0]
 
 
-def conv(source, weights, biases=None, strides=(1, 1), pads=(0, 0, 0, 0), **_):
+def conv(source, weights, biases=None, strides=(1, 1), pads=(0, 0, 0, 0), auto_pad="NOTSET", **_):
+    if auto_pad != "NOTSET":
+        # For steps of one sample: the result is as large as the picture.
+        missing = np.array(weights.shape[2:]) - 1
+        less, more = missing // 2, missing - missing // 2
+        pads = (*less, *more) if auto_pad == "SAME_UPPER" else (*more, *less)
     source = np.pad(source, ((0, 0), (0, 0), pads[0::2], pads[1::2]))
     made, _, rows, columns = weights.shape
     height = (source.shape[2] - rows) // strides[0] + 1
@@ -409,6 +414,15 @@ def filled():
     return net
 
 
+def colours():
+    """Makes U and V from all planes of YUV, as the networks of ArtCNN for colour do."""
+    net = Network(3, 27)
+    made = net.step("Relu", net.conv("input", 3, 6, (4, 3), auto_pad="SAME_UPPER"))
+    made = net.conv(made, 6, 2, (2, 3), auto_pad="SAME_LOWER")
+    net.step("Add", net.step("Mul", made, 0.4), 0.5)
+    return net
+
+
 def between():
     """Like RIFE: takes two frames, how far the result is between them, and places. Runs layers on
     both frames at once."""
@@ -597,6 +611,7 @@ NETWORKS = {
     "compact": (compact, 2, None),
     "flow": (flow, 2, None),
     "filled": (filled, 1, 0.25),
+    "colours": (colours, 1, None),
     "between": (between, 2, "halfway"),
     "windows": (windows, 4, None),
     "blocks": (blocks, 8, None),

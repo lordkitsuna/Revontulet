@@ -18,7 +18,10 @@ use crate::tiles::Tiles;
 pub(crate) struct Ends {
     weights: GpuShader,
     pack: GpuShader,
-    /// One for each plane of the clip.
+    /// For planes that the network does not make. They come first.
+    copy: GpuShader,
+    first_made: usize,
+    /// One for each plane that it makes.
     unpack: Vec<GpuShader>,
 }
 
@@ -44,9 +47,10 @@ fn pack(network: &Network, feed: &Feed, tiles: &Tiles) -> GpuShader {
     let whole = tiles.whole();
     let fours = network.program.forms[0].fours();
     let sample = |taken: Taken| match &feed.planes[taken.plane] {
-        Fed::Plane { .. } => {
+        Fed::Plane { plane: source, .. } => {
             let Taken { plane, x, y } = taken;
-            format!("held(plane_{plane}(p + vec2({x}, {y})))")
+            let offset = feed.offset(*source);
+            format!("held(plane_{plane}(p + vec2({x}, {y})) + {offset:?})")
         }
         Fed::Number(_) => format!("number_{}()", taken.plane),
         Fed::Place(place) => place.text(whole),
@@ -82,8 +86,9 @@ fn tile_name(number: usize) -> String {
     format!("tile_{number}")
 }
 
-/// Puts a plane of the frame together from what the network made of each tile.
-fn unpack(network: &Network, tiles: &Tiles, plane: usize) -> GpuShader {
+/// Puts a plane of the frame together from what the network made of each tile. `offset` is what was
+/// added to such a plane before.
+fn unpack(network: &Network, tiles: &Tiles, plane: usize, offset: f32) -> GpuShader {
     let enlarges = network.enlarges();
     let mut text = format!("{HELD}\nfn pixel(at: vec2<i32>) -> f32 {{\n");
     for (number, spans) in tiles.all().enumerate() {
@@ -105,7 +110,7 @@ fn unpack(network: &Network, tiles: &Tiles, plane: usize) -> GpuShader {
         text += &format!(
             "    if at.x < {right} && at.y < {bottom} {{
         let p = at - vec2({left}, {top});
-        return {taken};
+        return {taken} - {offset:?};
     }}
 ",
             right = across.last,
@@ -127,8 +132,18 @@ impl Ends {
         Self {
             weights: GpuShader::new(WEIGHTS).source("numbers"),
             pack: pack(network, feed, tiles),
+            copy: GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return plane(at); }")
+                .source("plane"),
+            first_made: feed.first_made(),
             unpack: (0..network.planes)
-                .map(|plane| unpack(network, tiles, plane))
+                .map(|plane| {
+                    unpack(
+                        network,
+                        tiles,
+                        plane,
+                        feed.offset(feed.first_made() + plane),
+                    )
+                })
                 .collect(),
         }
     }
@@ -162,9 +177,14 @@ impl Ends {
         work.run(pass);
     }
 
-    /// Makes the output frame from what the network made of all tiles.
-    pub(crate) fn unpack(&self, work: &mut GpuWork, made: &[GpuPicture]) {
-        for (plane, shader) in self.unpack.iter().enumerate() {
+    /// Makes the output frame from what the network made of all tiles. `frame` has the planes that
+    /// stay.
+    pub(crate) fn unpack(&self, work: &mut GpuWork, frame: &GpuFrame, made: &[GpuPicture]) {
+        for plane in 0..self.first_made {
+            let pass = GpuPass::new(&self.copy, &GpuWork::output(plane));
+            work.run(pass.read(&frame.plane(plane)));
+        }
+        for (plane, shader) in (self.first_made..).zip(&self.unpack) {
             let pass = GpuPass::new(shader, &GpuWork::output(plane));
             work.run(made.iter().fold(pass, GpuPass::read));
         }

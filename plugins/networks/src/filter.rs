@@ -111,7 +111,12 @@ fn filtered_with(feed: Feed, task: Task<'_>, largest: usize) -> Result<Clip> {
         if other.sample != SampleFormat::F32 {
             return Err(Error::unsupported_sample(name, other.sample));
         }
-        if !matches!(other.layout, PlaneLayout::Rgb | PlaneLayout::Grey) {
+        let is_fine = match other.layout {
+            PlaneLayout::Rgb | PlaneLayout::Grey => true,
+            PlaneLayout::Yuv444 => feed.makes_colours,
+            _ => false,
+        };
+        if !is_fine {
             return Err(Error::unsupported_layout(name, other.layout));
         }
         if [other.width, other.height] != [info.width, info.height] {
@@ -228,7 +233,8 @@ impl Filtered {
                     let rows: Vec<_> = frames[*frame].rows::<f32>(*plane)?.collect();
                     for y in down.start..down.end {
                         let row = rows[y.min(rows.len() - 1)];
-                        samples.extend(network::cut_row(row, across.start..across.end));
+                        let across = across.start..across.end;
+                        samples.extend(network::cut_row(row, across, self.feed.offset(*plane)));
                     }
                 }
                 Fed::Number(number) => samples.extend(iter::repeat_n(number(n), size)),
@@ -277,16 +283,26 @@ impl Filter for Filtered {
         let tiles = tiles.collect::<Result<Vec<_>>>()?;
         let sizes: Vec<_> = self.tiles.all().map(|tile| tile.map(Span::size)).collect();
         let made = self.network.run(&tiles, &sizes, &self.parts, &self.taken);
+        let first = self.feed.first_made();
+        for plane in 0..first {
+            let rows = frames[0].rows::<f32>(plane)?;
+            for (to, from) in output.rows_mut::<f32>(plane)?.zip(rows) {
+                to.copy_from_slice(from);
+            }
+        }
         for ((tile, size), made) in self.tiles.all().zip(sizes).zip(made) {
             let [width, height] = size.map(|side| side * enlarges);
             let [across, down] = tile.map(|span| span.enlarged(enlarges));
-            for (plane, made) in made.chunks_exact(width * height).enumerate() {
+            for (plane, made) in (first..).zip(made.chunks_exact(width * height)) {
+                let offset = self.feed.offset(plane);
                 let made = made.chunks_exact(width).skip(down.first - down.start);
                 let rows = output.rows_mut::<f32>(plane)?.skip(down.first);
                 let count = down.last - down.first;
                 for (row, made) in rows.zip(made).take(count) {
                     let taken = &made[across.first - across.start..across.last - across.start];
-                    row[across.first..across.last].copy_from_slice(taken);
+                    for (sample, made) in row[across.first..across.last].iter_mut().zip(taken) {
+                        *sample = made - offset;
+                    }
                 }
             }
         }
@@ -354,7 +370,7 @@ impl GpuFilter for Filtered {
             .into_iter()
             .map(|mut made| made.swap_remove(program.result))
             .collect();
-        self.ends.unpack(&mut work, &results);
+        self.ends.unpack(&mut work, &frames[0], &results);
         Ok(work)
     }
 }
@@ -490,23 +506,37 @@ mod tests {
             ("windows", PlaneLayout::Rgb, [101, 67], [64, 40]),
             // It looks further than the others.
             ("blocks", PlaneLayout::Grey, [201, 201], [136, 136]),
+            ("colours", PlaneLayout::Yuv444, [101, 67], [56, 36]),
         ] {
             let model = NetworkModel::open(format!("tests/data/steps_{name}.onnx"))?;
             let planes = layout.plane_count();
+            let makes_colours = model.makes_colours();
+            let fed = |clip: Clip| {
+                let mut feed = unfed(clip);
+                feed.makes_colours = makes_colours;
+                feed
+            };
+            let network = || {
+                if makes_colours {
+                    model.for_result(2)
+                } else {
+                    model.network(planes, false)
+                }
+            };
             let task = || Task {
                 name: "test",
                 argument: "model",
                 file: model.path(),
-                network: Box::new(|planes| model.network(planes, false)),
+                network: Box::new(|_| network()),
                 shown: all_made(),
             };
             let clip = clip(layout, width, height);
-            let network = model.network(planes, false).expect("the network fits");
-            let whole = filtered_with(unfed(clip.clone()), task(), LARGEST_PICTURE)?;
+            let network = network().expect("the network fits");
+            let whole = filtered_with(fed(clip.clone()), task(), LARGEST_PICTURE)?;
             let largest = needs(&network, tile).bytes;
             let count = tiles(&network, [width, height], largest).map(|tiles| tiles.all().count());
             assert!(count.is_some_and(|count| count >= 4), "{name}: {count:?}");
-            let cut = filtered_with(unfed(clip), task(), largest)?;
+            let cut = filtered_with(fed(clip), task(), largest)?;
             let whole = revontulet_testkit::render_frame(&whole, 0)?;
             let made = revontulet_testkit::render_frame(&cut, 0)?;
             for plane in 0..planes {

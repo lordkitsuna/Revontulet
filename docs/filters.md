@@ -1355,8 +1355,8 @@ plain second implementation. The author's shaders for video players, run by libp
 half-precision floats, differ from both by 0.11 to 0.13 steps on average.
 
 - Tiles overlap by as much as the network looks around, so they change nothing.
-- The networks for U and V (`Chroma` and `JPEG420` in their names) are refused, as are all others
-  with other steps.
+- Files for U and V (`Chroma` in their names) and for JPEG pictures run with `run_network`. Here they
+  are refused, as are all others with other steps.
 - Interlaced frames and linear light are refused. Samples are held between 0 and 1, before and after.
 - 8K can become 16K. Larger frames are an error when the clip is made.
 
@@ -1374,6 +1374,35 @@ fn twice_as_large(clip: Clip) -> Result<Clip> {
     clip.convert(&floats)?.run_network(&model, &RunNetworkSettings::default())
 }
 ```
+
+A network that makes 2 planes of 3 gets YUV 4:4:4, and makes U and V anew by what Y shows. Y stays as
+it is. The author of ArtCNN offers such files for video in 4:2:0, and says to enlarge U and V with a
+bilinear curve before:
+
+```rust
+fn sharper_colours(clip: Clip) -> Result<Clip> {
+    let model = NetworkModel::open("ArtCNN_R8F64_Chroma.onnx")?;
+    let mut floats = Conversion::default();
+    floats.sample = Some(SampleFormat::F32);
+    floats.layout = Some(PlaneLayout::Yuv444);
+    floats.chroma_kernel = ResizeKernel::Bilinear;
+    clip.convert(&floats)?.run_network(&model, &RunNetworkSettings::default())
+}
+```
+
+The first frame of the ten clips from above, in 960x540 so that their real U and V were as large as
+Y, stored in 8-bit 4:2:0 and then enlarged again. The PSNR of U and V together:
+
+| | Mean | Lowest | Highest |
+|---|---|---|---|
+| `convert` with a bilinear curve | 43.8 | 33.9 | 49.3 |
+| `convert` with its usual curve, bicubic | 44.0 | 33.9 | 49.5 |
+| `convert` with Lanczos | 44.9 | 34.5 | 50.4 |
+| `ArtCNN_R8F64_Chroma` | 45.8 | 36.1 | 53.9 |
+
+In one of the ten, Lanczos was 0.7 better than the network. It makes 1.2 frames of 1080p a second on
+the Arc A750. Its samples differ from those of ONNX Runtime by less than 0.003 steps of 8-bit video.
+So do those of `JPEG420`, which takes RGB, on a small picture.
 
 These were tried, as the vs-mlrt project offers them at
 <https://github.com/AmusementClub/vs-mlrt/releases>. 1080p frames in colour on the Arc A750, with
@@ -1406,7 +1435,8 @@ edges, as they fill frames with a mirror image and not with the last sample. The
 SwinIR x8, takes too much memory. On real 1080p frames in tiles, `swin_unet_art/scale2x` and
 SwinIR's small one still give the same, and SCUNet differs by 0.003 steps on average and by up to 2.5.
 
-- A network for 3 planes takes RGB clips, and one for 1 plane grey ones.
+- A network for 3 planes takes RGB clips, and one for 1 plane grey ones. One that makes 2 planes of 3
+  takes YUV 4:4:4.
 - Those of DPIR take one more plane, with the strength. `extra_plane` fills it: with 5 / 255 for a
   strength of 5.
 - The models of waifu2x called `scale2.0x` that do not enlarge (`enlarges()` is 1) are for a clip

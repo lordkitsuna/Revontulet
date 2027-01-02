@@ -178,9 +178,9 @@ fn add_scaled<'samples>(
     }
 }
 
-/// A row of a tile. Beyond the frame its last samples repeat.
-pub(crate) fn cut_row(row: &[f32], across: Range<usize>) -> impl Iterator<Item = f32> {
-    across.map(|x| held(row[x.min(row.len() - 1)]))
+/// A row of a tile, with `offset` added. Beyond the frame its last samples repeat.
+pub(crate) fn cut_row(row: &[f32], across: Range<usize>, offset: f32) -> impl Iterator<Item = f32> {
+    across.map(move |x| held(row[x.min(row.len() - 1)] + offset))
 }
 
 /// Holds a sample between black and white. What is no number becomes black.

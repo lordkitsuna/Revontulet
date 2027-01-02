@@ -619,7 +619,7 @@ pub(crate) const STEPS: &[StepInfo] = &[
     StepInfo {
         name: "run_network",
         group: "neural networks",
-        about: "Runs a network from a file of ONNX, such as those of waifu2x, Real-ESRGAN and Real-CUGAN, which enlarge drawn animation. Most networks of convolutions fit. An error names the part of a network that is not supported.\nA network for 3 planes takes RGB clips, and one for 1 plane grey ones. Large frames are cut into parts that overlap by up to 64 samples. Where a network looks further than that, which hardly changes a sample, its results there differ a little from those for a whole frame.",
+        about: "Runs a network from a file of ONNX, such as those of waifu2x, Real-ESRGAN and Real-CUGAN, which enlarge drawn animation. Most networks of convolutions fit. An error names the part of a network that is not supported.\nA network for 3 planes takes RGB clips, and one for 1 plane grey ones. One that makes 2 planes of 3, such as `ArtCNN_R8F64_Chroma.onnx`, takes YUV 4:4:4. It makes U and V sharper by what Y shows, and Y stays. For 4:2:0, convert to 4:4:4 before, and back after it if you like. Large frames are cut into parts that overlap by up to 64 samples. Where a network looks further than that, which hardly changes a sample, its results there differ a little from those for a whole frame.",
         describe: describe_run_network,
         apply: Apply::Filter(run_network),
     },

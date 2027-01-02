@@ -79,7 +79,7 @@ impl NetworkModel {
         })
     }
 
-    /// How many planes it takes. 3 are for RGB and 1 is for grey.
+    /// How many planes it takes. 3 are for RGB and 1 is for grey. If it makes 2, the 3 are for YUV.
     #[must_use]
     pub fn planes(&self) -> usize {
         self.program.forms[0].planes()
@@ -172,6 +172,11 @@ impl NetworkModel {
         Ok(network)
     }
 
+    /// Whether it makes U and V from all planes of YUV.
+    pub(crate) fn makes_colours(&self) -> bool {
+        self.planes() == 3 && self.made_planes() == 2 && self.enlarges() == 1
+    }
+
     /// For RIFE, where two frames that differ by more than `limit` are of different scenes.
     pub(crate) fn rife(&self, limit: f32) -> std::result::Result<Network, Reason> {
         let taken = self.planes();
@@ -189,10 +194,15 @@ impl NetworkModel {
     }
 
     /// For a result with that many planes.
-    fn for_result(&self, planes: usize) -> std::result::Result<Network, Reason> {
+    pub(crate) fn for_result(&self, planes: usize) -> std::result::Result<Network, Reason> {
         if self.made_planes() != planes {
+            let hint = if self.makes_colours() {
+                ". It makes U and V of clips in YUV 4:4:4"
+            } else {
+                ""
+            };
             return Err(format!(
-                "its result has {} planes, and the clip has {planes}",
+                "its result has {} planes, and the clip has {planes}{hint}",
                 self.made_planes()
             ));
         }

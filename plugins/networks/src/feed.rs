@@ -18,6 +18,8 @@ pub(crate) struct Feed {
     pub frames: Vec<FedFrame>,
     /// In the order in which the network gets them.
     pub planes: Vec<Fed>,
+    /// Whether the network makes U and V from all planes of YUV. Y stays.
+    pub makes_colours: bool,
 }
 
 /// A frame for each that is made.
@@ -42,6 +44,7 @@ impl Feed {
             info,
             frames: Vec::new(),
             planes: Vec::new(),
+            makes_colours: false,
         }
     }
 
@@ -68,6 +71,21 @@ impl Feed {
             clip,
             number: Box::new(number),
         });
+    }
+
+    /// What to add to a plane of a frame, as networks get numbers from 0 to 1. U and V in floats go
+    /// from -0.5 to 0.5.
+    pub(crate) fn offset(&self, plane: usize) -> f32 {
+        if self.makes_colours && plane > 0 {
+            0.5
+        } else {
+            0.0
+        }
+    }
+
+    /// The first plane of the output that the network makes.
+    pub(crate) fn first_made(&self) -> usize {
+        usize::from(self.makes_colours)
     }
 
     /// Where the samples of each plane come from that the network gets.
