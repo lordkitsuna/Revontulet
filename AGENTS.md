@@ -147,8 +147,8 @@ runs them in Docker.
 - Tests use generated clips or those in `testdata/video`, never your own media.
   `scripts/gen-test-clips.py` makes those clips and their checksums, and
   `scripts/gen-test-networks.py` tiny neural networks. The tests
-  need `ffmpeg` and `ffprobe` 6 or newer. `testdata/streams` holds Foxden's bare
-  streams, for the decoders alone.
+  need `ffmpeg` and `ffprobe` 6 or newer. `testdata/streams` holds bare streams,
+  most of them Foxden's, for the decoders alone.
 - Tests that need a GPU are skipped without one. Set `REVONTULET_REQUIRE_GPU=1`
   on a machine that has one. Run them there after any change to
   `revontulet-vulkan`, or to a GPU filter.

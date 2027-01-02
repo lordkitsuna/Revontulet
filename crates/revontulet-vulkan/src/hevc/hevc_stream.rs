@@ -384,12 +384,41 @@ impl HevcStream {
             return;
         }
         self.dpb.remove_unused();
-        while self.dpb.needs_bumping(sps) {
+        while self.exceeds_limits(sps) || self.is_full(sps) {
             let Some(bumped) = self.dpb.bump(false) else {
                 break;
             };
             self.output(bumped.1);
         }
+    }
+
+    /// Whether more pictures wait for their output than the stream allows, or one waits for
+    /// longer (C.5.2.2 and C.5.2.3). cros-codecs 0.0.6 has this too, but compares with
+    /// `sps_max_latency_increase_plus1` alone, and not with `SpsMaxLatencyPictures` (7-9). So
+    /// it outputs pictures before others that belong before them.
+    fn exceeds_limits(&self, sps: &Sps) -> bool {
+        let highest = usize::from(sps.max_sub_layers_minus1);
+        let most_waiting = usize::from(sps.max_num_reorder_pics[highest]);
+        let most_latency = sps.max_latency_increase_plus1[highest]
+            .checked_sub(1)
+            .map(|increase| i32::from(sps.max_num_reorder_pics[highest]) + i32::from(increase));
+        let mut waiting = 0;
+        for picture in self.dpb.pictures() {
+            if !picture.needed_for_output {
+                continue;
+            }
+            waiting += 1;
+            if most_latency.is_some_and(|most| picture.pic_latency_cnt >= most) {
+                return true;
+            }
+        }
+        waiting > most_waiting
+    }
+
+    /// Whether the DPB has no room for another picture.
+    fn is_full(&self, sps: &Sps) -> bool {
+        let highest = usize::from(sps.max_sub_layers_minus1);
+        self.dpb.len() > usize::from(sps.max_dec_pic_buffering_minus1[highest])
     }
 
     /// The DPB's pictures still marked as references.
@@ -465,7 +494,7 @@ impl HevcStream {
         self.dpb
             .store_picture(Rc::new(RefCell::new(data)), decoded)
             .map_err(DecodeError::InvalidStream)?;
-        while self.dpb.needs_additional_bumping(&sps) {
+        while self.exceeds_limits(&sps) {
             let Some(bumped) = self.dpb.bump(false) else {
                 break;
             };

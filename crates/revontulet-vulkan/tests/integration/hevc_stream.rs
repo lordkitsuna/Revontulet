@@ -153,6 +153,23 @@ fn open_gop_orders_leading_pictures() {
     assert!(cra_count >= 2, "CRA pictures after the first: {cra_count}");
 }
 
+/// The stream states the lowest limit for the latency that fits it, as encoders of discs do. x265
+/// states a higher one.
+#[test]
+fn the_exact_latency_limit_keeps_the_order() {
+    let run = check_order("hevc_latency");
+    let sps = run.decoded[0].sps();
+    let limits = (
+        sps.max_num_reorder_pics[0],
+        sps.max_latency_increase_plus1[0],
+    );
+    assert_eq!(
+        limits,
+        (2, 4),
+        "at most 5 pictures come before one in the stream"
+    );
+}
+
 #[test]
 fn main10_orders() {
     let run = check_order("hevc_main10");

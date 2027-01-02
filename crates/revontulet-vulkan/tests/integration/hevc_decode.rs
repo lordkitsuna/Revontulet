@@ -127,6 +127,7 @@ fn dolby_vision_rpu_units_are_skipped() {
 #[test]
 fn b_pyramid_decodes_bit_exact() {
     check_decode("hevc_main_bframes");
+    check_decode("hevc_latency");
 }
 
 #[test]

@@ -7,6 +7,8 @@ Needs ffmpeg with libx264, libx265, libvpx and libsvtav1. Clips that exist are
 kept; delete one to remake it. NAME.crc has a line per output frame, in order:
 the CRC-32 of its samples, from decoding the whole file with FFmpeg's software
 decoder. NAME.nograin.crc is the same without film grain.
+
+It also makes testdata/streams/hevc_latency.hevc. The other bare streams there are Foxden's.
 """
 import struct
 import subprocess
@@ -182,6 +184,29 @@ def grain_clip(codec, clip, frames=range(48)):
         ffmpeg("-framerate", "24000/1001", "-i", stream, "-c", "copy", *EXACT, clip)
 
 
+def latency_stream(stream):
+    """A bare stream with the lowest limit for the latency that fits 5 B-frames in a row."""
+    with tempfile.TemporaryDirectory() as folder:
+        original, timed = Path(folder) / "clip.hevc", Path(folder) / "clip.mkv"
+        ffmpeg(*source(), "-frames:v", "24", "-pix_fmt", "yuv420p", "-c:v", "libx265", "-x265-params",
+               X265 + ":bframes=5:b-adapt=0", *EXACT, timed)
+        ffmpeg("-i", timed, "-c", "copy", *EXACT, "-f", "hevc", original)
+        times = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "packet=pts", "-of", "csv=p=0", str(timed)],
+                               check=True, capture_output=True, text=True).stdout
+        parts = original.read_bytes().split(b"\0\0\1")
+    for number, part in enumerate(parts):
+        if part and part[0] >> 1 & 63 in (32, 33):  # VPS and SPS
+            bits = "".join(f"{byte:08b}" for byte in part)
+            # 5 pictures, 2 of them out of order. Then 6 as the limit, which becomes 4.
+            limits = "00101" + "011"
+            assert bits.count(limits + "00111") == 1
+            bits = bits.replace(limits + "00111", limits + "00101")
+            parts[number] = int(bits, 2).to_bytes(len(part))
+    stream.write_bytes(b"\0\0\1".join(parts))
+    checksums(stream, stream.with_name(stream.name + ".crc"))
+    stream.with_name(stream.stem + ".pts.txt").write_text(times)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     made = []
@@ -211,6 +236,9 @@ def main():
         ffmpeg(*source(), "-vf", "setpts=N+clip(N-10\\,0\\,10)", "-fps_mode", "passthrough",
                "-pix_fmt", "yuv420p", "-c:v", "libx264", "-x264-params", X264, *EXACT, variable)
         made.append(variable)
+    latency = OUT.parent / "streams/hevc_latency.hevc"
+    if not latency.exists():
+        latency_stream(latency)
     for clip in made:
         count = checksums(clip, clip.name + ".crc")
         if "grain" in clip.name:

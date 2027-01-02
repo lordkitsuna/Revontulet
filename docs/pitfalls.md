@@ -118,5 +118,8 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   output keeps them, and lets Matroska say so.
 - **Left crops in ffprobe.** Without `-flags unaligned` it reports a wider frame
   than ffmpeg writes.
+- **Latency of HEVC in cros-codecs 0.0.6.** `Dpb::needs_bumping` compares with
+  `sps_max_latency_increase_plus1` alone. The limit also has the number of reordered pictures
+  in it (7-9). Streams that state the exact limit, as some discs do, came out in the wrong order.
 - **Visible size in cros-codecs.** `visible_rectangle().max` is the size, not the
   lower right corner. Only clips cropped on the left or top show the difference.
