@@ -96,7 +96,7 @@ The rest of the small functions of VapourSynth that scripts are made of:
 | `Merge`, `MakeDiff`, `MergeDiff`, `Binarize`, `Invert`, `Levels`, `Limiter`, `Lut` | a formula |
 | `ShufflePlanes`, `SplitPlanes` | `plane`, `join_planes` |
 | `SelectEvery`, `Interleave`, `Reverse`, `AssumeFPS` | `select_every`, `interleave`, `reverse`, `set_frame_rate` |
-| `Loop`, `FreezeFrames`, `DuplicateFrames`, `DeleteFrames`, `ReplaceFrames` | `rearrange` |
+| `Loop`, `FreezeFrames`, `DuplicateFrames`, `DeleteFrames`, `ReplaceFrames` | `rearrange`; in workflow files `replace_frames`, `remove_frames` and `freeze_frames` |
 | `FrameEval` | `pick_by` |
 | `StackHorizontal`, `StackVertical`, `AddBorders` | `stack`, `add_borders` |
 | `FlipHorizontal`, `FlipVertical`, `Turn180`, `Transpose` | `turn` |

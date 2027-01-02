@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use revontulet::Borders;
 use revontulet::Clip;
+use revontulet::ClipInfo;
 use revontulet::ColourDescription;
 use revontulet::ColourRange;
 use revontulet::Conversion;
@@ -32,6 +33,7 @@ use crate::setting_info::Choice;
 use crate::setting_info::Input;
 use crate::step_info::Apply;
 use crate::step_info::StepInfo;
+use crate::steps::frame_list;
 
 pub(super) const STEPS: &[StepInfo] = &[
     StepInfo {
@@ -124,7 +126,8 @@ pub(super) const STEPS: &[StepInfo] = &[
         name: "convert",
         group: "basics",
         about: "Changes how samples are stored and what colours they stand for. What is left out \
-                stays as it is.",
+                stays as it is, or becomes what is usual where the clip has none: floats have no \
+                `range`, and only 4:2:0 and 4:2:2 have a `chroma_location`.",
         describe: |list| {
             list.has("bits", "How precise samples are.", &None::<SampleBits>);
             list.has("layout", "The planes.", &None::<PlaneLayout>);
@@ -171,6 +174,9 @@ pub(super) const STEPS: &[StepInfo] = &[
         describe: |list| list.needs::<Vec<Clip>>("next", "The clips, in order."),
         apply: Apply::Filter(join),
     },
+    frame_list::REPLACE,
+    frame_list::REMOVE,
+    frame_list::FREEZE,
     StepInfo {
         name: "overlay",
         group: "ready-made",
@@ -310,7 +316,22 @@ fn convert(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
     conversion.colour = colours(given)?;
     given.set("dither", &mut conversion.dither)?;
     given.set("chroma_kernel", &mut conversion.chroma_kernel)?;
+    fill_in(&mut conversion, clip.info());
     worded(clip.convert(&conversion))
+}
+
+/// States what the clip cannot, because its format has no such thing, as it is in most videos.
+fn fill_in(conversion: &mut Conversion, clip: &ClipInfo) {
+    let sample = conversion.sample.unwrap_or(clip.sample);
+    let layout = conversion.layout.unwrap_or(clip.layout);
+    let usual = assumed_colour::assumed(conversion.colour, layout, clip.height);
+    if clip.sample == SampleFormat::F32 && sample != SampleFormat::F32 {
+        conversion.colour.range = usual.range;
+    }
+    let has_location = |layout| matches!(layout, PlaneLayout::Yuv420 | PlaneLayout::Yuv422);
+    if has_location(layout) && !has_location(clip.layout) {
+        conversion.colour.chroma_location = usual.chroma_location;
+    }
 }
 
 fn set_colour(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {

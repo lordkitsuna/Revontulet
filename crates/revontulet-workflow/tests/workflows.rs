@@ -654,6 +654,16 @@ fn sums(folder: &Folder, steps: &str) -> String {
     String::from_utf8_lossy(&sums.stdout).into_owned()
 }
 
+/// The sum of each frame that the steps make of 6 frames of a clip.
+fn frame_sums(folder: &Folder, steps: &str) -> Vec<String> {
+    let sums = sums(folder, steps);
+    let frames = sums.lines().filter(|line| !line.starts_with('#'));
+    frames
+        .filter_map(|line| line.rsplit(',').next())
+        .map(|sum| sum.trim().to_owned())
+        .collect()
+}
+
 /// Every one of these makes another picture, so no setting is lost on the way.
 fn all_differ(folder: &Folder, all: &[&str]) {
     let mut seen: Vec<(String, &str)> = vec![(sums(folder, ""), "the clip")];
@@ -908,4 +918,89 @@ fn formulas_read_clips_by_their_names() {
     let picture = "open h264_bframes.mkv\ntrim to=1\nas still\nopen h264_bframes.mkv\n\
                    formula \"(clip + still) / 2\"\nsave held.mkv codec=ffv1 audio=none";
     folder.run(picture).expect("one frame stays for all");
+}
+
+#[test]
+fn listed_frames_are_replaced_removed_and_frozen() {
+    let folder = Folder::new("frames");
+    let film = frame_sums(&folder, "");
+    let blurred = "blur across=mean:2 down=mean:2";
+    let soft = frame_sums(&folder, blurred);
+    assert!(
+        film.iter().zip(&soft).all(|(film, soft)| film != soft),
+        "the blur shows in every frame"
+    );
+    let other = format!("as film\n{blurred}\nas soft\nuse film\n");
+    let replaced = frame_sums(&folder, &format!("{other}replace_frames soft 4,0..2,1..3"));
+    let from = |picks: &[(&[String], usize)]| -> Vec<String> {
+        let sums = picks.iter().map(|&(clip, number)| clip[number].clone());
+        sums.collect()
+    };
+    let (film, soft) = (film.as_slice(), soft.as_slice());
+    assert_eq!(
+        replaced,
+        from(&[
+            (soft, 0),
+            (soft, 1),
+            (soft, 2),
+            (film, 3),
+            (soft, 4),
+            (film, 5)
+        ]),
+        "frames 0 to 2 and 4 are the other clip's"
+    );
+    assert_eq!(
+        frame_sums(&folder, "remove_frames 4,0,2"),
+        from(&[(film, 1), (film, 3), (film, 5)]),
+        "the others are left"
+    );
+    assert_eq!(
+        frame_sums(&folder, "freeze_frames 2..4 show=1"),
+        from(&[
+            (film, 0),
+            (film, 1),
+            (film, 1),
+            (film, 1),
+            (film, 4),
+            (film, 5)
+        ]),
+        "frame 1 shows three times"
+    );
+}
+
+#[test]
+fn listed_frames_have_to_be_there() {
+    let folder = Folder::new("not-there");
+    for (steps, told) in [
+        ("remove_frames 6", "no frame 6"),
+        ("remove_frames 0..6", "no frame would be left"),
+        ("freeze_frames 0 show=6", "no frame 6"),
+        (
+            "as film\ntrim to=3\nas short\nuse film\nreplace_frames short 3",
+            "no frame 3: the clip has 3",
+        ),
+    ] {
+        let text = format!("open h264_bframes.mkv\ntrim to=6\n{steps}\nsave a.mkv");
+        let problem = folder.run(&text).expect_err("the frame is not there");
+        let said = problem.to_string();
+        assert!(said.contains(told), "{steps}: {said}");
+    }
+}
+
+/// Floats have no range, and 4:4:4 has no place for its colours to be.
+#[test]
+fn formats_for_further_steps_lead_back() {
+    let folder = Folder::new("back");
+    let stated = "range=limited chroma_location=left";
+    for between in ["bits=float", "bits=float layout=yuv444", "layout=yuv444"] {
+        let steps =
+            format!("set_colour {stated}\nconvert {between}\nconvert bits=10 layout=yuv420");
+        assert_eq!(
+            frame_sums(&folder, &steps),
+            frame_sums(&folder, &format!("{steps} {stated}")),
+            "{between}: what is left out is what is usual"
+        );
+    }
+    let streams = folder.streams("made.mkv", "pix_fmt,color_range");
+    assert_eq!(streams, "yuv420p10le,tv", "the file states the range");
 }

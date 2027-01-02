@@ -26,7 +26,7 @@ use crate::workflow::Workflow;
 const SOUND_TOLERANCE: f64 = 0.1;
 
 /// Steps after which the sound does not fit, even if the clip is as long as before.
-const MOVES_FRAMES: [&str; 3] = ["trim", "join", "reverse"];
+const MOVES_FRAMES: [&str; 4] = ["trim", "join", "reverse", "remove_frames"];
 
 /// How far a file is.
 #[derive(Clone, Copy, Debug)]
@@ -324,6 +324,7 @@ impl Current {
             return Some(match step.as_str() {
                 "trim" => "`trim` cut the clip",
                 "join" => "`join` put other clips after it",
+                "remove_frames" => "`remove_frames` left some frames out",
                 "reverse" => "`reverse` turned the clip around",
                 _ => "a step of a plugin moved its frames",
             });

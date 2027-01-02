@@ -501,6 +501,13 @@ pub(crate) const LIMITS: &[(&str, &[(&str, Limits)])] = &[
         ],
     ),
     (
+        "freeze_frames",
+        &[
+            ("frames", Words("from `0` to the number of the last frame")),
+            ("show", Words("from 0 to the number of the last frame")),
+        ],
+    ),
+    (
         "good_resize",
         &[
             ("height", Between(1.0, 65536.0)),
@@ -709,6 +716,10 @@ pub(crate) const LIMITS: &[(&str, &[(&str, Limits)])] = &[
     ),
     ("remove_grain", &[("modes", Between(0.0, 24.0))]),
     (
+        "remove_frames",
+        &[("frames", Words("from `0` to the number of the last frame"))],
+    ),
+    (
         "remove_mosquito_noise",
         &[
             ("radius", Between(1.0, 2.0)),
@@ -747,6 +758,10 @@ pub(crate) const LIMITS: &[(&str, &[(&str, Limits)])] = &[
             ("qtgmc_smooth_frames", Between(0.0, 3.0)),
             ("qtgmc_thinning", Between(0.0, 1.0)),
         ],
+    ),
+    (
+        "replace_frames",
+        &[("frames", Words("from `0` to the number of the last frame"))],
     ),
     (
         "replace_repeated",

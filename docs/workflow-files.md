@@ -67,6 +67,24 @@ picture can say how much of it shows, white for all: `overlay logo mask=shape`.
 
 A file may have several `save` lines. They run one after another.
 
+## Some frames only
+
+`replace_frames` takes some frames from another clip, such as from a stronger filter for one scene or
+from a better copy. The first frame is 0, and `20..40` leaves frame 40 out, as `trim` does:
+
+```text
+open film.mkv
+as film
+remove_shimmer
+as steady
+use film
+replace_frames steady 120..180,300
+save out.mkv
+```
+
+`remove_shimmer` runs for these 61 frames alone. `remove_frames 57,80..90` leaves frames out, and
+`freeze_frames 57 show=56` shows another one in their place.
+
 ## Formulas
 
 `formula` makes each sample by a formula, from the clip above and from others by their names:
@@ -92,8 +110,8 @@ stays for the whole clip.
 
 ## Sound
 
-`save` copies the sound of the opened file. After `trim`, `join` and `reverse`, or if the clip is
-not as long as the file any more, it no longer fits, and `save` asks for `audio=none` or
+`save` copies the sound of the opened file. After `trim`, `join`,
+`reverse` and `remove_frames`, or if the clip is not as long as the file any more, it no longer fits, and `save` asks for `audio=none` or
 for a file with the right sound.
 
 ## HDR to SDR
@@ -105,7 +123,7 @@ open film-hdr.mkv
 resize 1920 1080
 convert bits=float layout=rgb
 hdr_to_sdr
-convert bits=10 layout=yuv420 matrix=bt709 range=limited chroma_location=left
+convert bits=10 layout=yuv420 matrix=bt709
 save film-sdr.mkv codec=x265
 ```
 
