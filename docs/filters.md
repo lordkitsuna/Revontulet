@@ -299,8 +299,8 @@ about in step with both, as long as the grains are much smaller than the blur.
 ## The edges plugin
 
 `plugins/edges` has `deblock`, after Deblock (GPL-2.0-or-later), `edge_mask` and `canny`, after
-TCanny (GPL-3.0-or-later), and `remove_mosquito_noise`, after MosquitoNR (GPL-2.0-or-later) in
-vszip (MIT).
+TCanny (GPL-3.0-or-later), `remove_mosquito_noise`, after MosquitoNR (GPL-2.0-or-later) in
+vszip (MIT), and `match_edge_lines`, after EdgeFixer (WTFPL).
 
 On 2026-12-29, on a pattern with blocks and noise whose size is no multiple of 4,
 in 8 and 10 bits, compared with the originals' plain C++ code:
@@ -324,6 +324,25 @@ Differences from the originals, on purpose:
 - `strength` and `restore` of `remove_mosquito_noise` go from 0 to 1, not to 32 and 128. There is one
   `radius` and `strength` for all planes. Floats are not held to 0 to 1. A sample that is infinite
   or no number spoils up to 49 around it.
+
+`match_edge_lines` was compared with EdgeFixer's C code on 2027-01-02, on 20 frames of a 1080p film in
+10 bits. For one line, 1 of 37,564 samples is one step off. For several lines, up to 4 % are, as
+EdgeFixer rounds after each line. It also has the limit of `bbmod`, and repairs rows by what is between
+the dirty columns. EdgeFixer and `bbmod` let those spoil the rows.
+
+This is the PSNR of the 64 columns at the left of 30 frames of that film, after two of them were made
+darker and flatter, by the same amount all along or by one that changes:
+
+| `radius` | Even dirt | Dirt that changes |
+|---|---|---|
+| not repaired | 32.3 | 33.1 |
+| `none`, the default | 53.9 | 38.9 |
+| 200 | 51.8 | 42.6 |
+| 64 | 49.7 | 48.0 |
+| 30 | 48.2 | 48.0 |
+| 15 | 47.4 | 47.3 |
+
+With two lines on each side it takes 3 ms of an Arc A750 for a 1080p frame.
 
 `remove_mosquito_noise` does little to a single frame. This is the mean of 10 clips in 1080p,
 compressed with MPEG-2 at 6 Mbit/s, before and after. How much calmer they look when playing was not

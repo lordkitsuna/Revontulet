@@ -582,6 +582,17 @@ pub(crate) const LIMITS: &[(&str, &[(&str, Limits)])] = &[
             ("scene_percent", Between(0.0, 100.0)),
         ],
     ),
+    (
+        "match_edge_lines",
+        &[
+            ("bottom", Between(0.0, 32.0)),
+            ("left", Between(0.0, 32.0)),
+            ("most_change", Between(0.0, 255.0)),
+            ("radius", Between(1.0, 1000.0)),
+            ("right", Between(0.0, 32.0)),
+            ("top", Between(0.0, 32.0)),
+        ],
+    ),
     ("median", &[("radius", Between(1.0, 7.0))]),
     (
         "motion_blur",

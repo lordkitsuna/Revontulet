@@ -48,6 +48,7 @@ use revontulet_edges::DeblockSettings;
 use revontulet_edges::EdgeMaskSettings;
 use revontulet_edges::EdgeOperator;
 use revontulet_edges::EdgesExt;
+use revontulet_edges::MatchEdgesSettings;
 use revontulet_edges::MosquitoNoiseSettings;
 use revontulet_fields::BwdifSettings;
 use revontulet_fields::CombCheck;
@@ -481,6 +482,13 @@ pub(crate) const STEPS: &[StepInfo] = &[
         about: "Removes mosquito noise: the restless dots around edges that strong compression leaves. Each sample is smoothed along the line through it that is most even, so edges stay sharp.",
         describe: describe_remove_mosquito_noise,
         apply: Apply::Filter(remove_mosquito_noise),
+    },
+    StepInfo {
+        name: "match_edge_lines",
+        group: "edges and blocks",
+        about: "Repairs rows and columns at the edges of the picture that are too dark, too bright or faded, as old masters and crops often have. From the inside to the outside, each gets the brightness and the contrast of the line beside it. Known as Continuity in EdgeFixer, and close to `bbmod`. Lines that are black or hold another picture cannot be repaired: crop them.",
+        describe: describe_match_edge_lines,
+        apply: Apply::Filter(match_edge_lines),
     },
     StepInfo {
         name: "edge_mask",
@@ -1897,6 +1905,34 @@ fn remove_mosquito_noise(clip: Clip, given: &mut Given<'_>) -> Result<Clip, Stri
     given.set("radius", &mut settings.radius)?;
     given.set("filters_chroma", &mut settings.filters_chroma)?;
     clip.remove_mosquito_noise(&settings)
+        .map_err(|error| error.to_string())
+}
+
+fn describe_match_edge_lines(list: &mut Description) {
+    let settings = MatchEdgesSettings::default();
+    list.has("left", "How many columns on the left are dirty, up to 32. Where U and V have half as many columns, so do their edges, rounded up. 0 by default, as for the other sides.", &settings.left);
+    list.has("right", "How many columns on the right.", &settings.right);
+    list.has("top", "How many rows at the top.", &settings.top);
+    list.has("bottom", "How many rows at the bottom.", &settings.bottom);
+    list.has("radius", "How many samples on both sides of each one in a line to compare, from 1 to 1000. Few follow dirt that changes along the line, such as 64, but remove more detail. `none`, the default, compares whole lines, which is best for dirt that is even.", &settings.radius);
+    list.has("most_change", "The most that a row or column may change a sample, from 0 to 255, in steps of 8-bit video. Where both cross, it can be twice as much. 255 by default, which is no limit.", &settings.most_change);
+    list.has(
+        "planes",
+        "Which planes to repair. All by default.",
+        &settings.planes,
+    );
+}
+
+fn match_edge_lines(clip: Clip, given: &mut Given<'_>) -> Result<Clip, String> {
+    let mut settings = MatchEdgesSettings::default();
+    given.set("left", &mut settings.left)?;
+    given.set("right", &mut settings.right)?;
+    given.set("top", &mut settings.top)?;
+    given.set("bottom", &mut settings.bottom)?;
+    given.set("radius", &mut settings.radius)?;
+    given.set("most_change", &mut settings.most_change)?;
+    given.set("planes", &mut settings.planes)?;
+    clip.match_edge_lines(&settings)
         .map_err(|error| error.to_string())
 }
 

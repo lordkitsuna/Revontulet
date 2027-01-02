@@ -24,6 +24,7 @@ licence file but without email addresses.
 | ArtCNN | `artcnn` | Copyright (c) 2024 João Chrisóstomo |
 | vs-ffdnet | `ffdnet` | Copyright (c) 2021 HolyWu |
 | kagefunc | `crossfade`, `subtitle_mask`, `fading_subtitle_mask`, `descale_mask`, `dark_edge_mask` | Copyright (c) 2017 kageru |
+| awsmfunc | `match_edge_lines` | Copyright (c) 2023 OpusGang |
 | rekt | `fix_edge_lines` | Copyright (c) 2023 OpusGang |
 | VapourSynth-WNNM | `wnnm` | Copyright (c) 2022 WolframRhodium |
 | checkmate | `remove_dot_crawl` | Copyright (c) 2013 Victor Efimov |

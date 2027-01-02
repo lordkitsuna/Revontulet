@@ -1,5 +1,7 @@
 //! Edge masks and deblocking, seen from outside.
 
+use std::ops::Range;
+
 use revontulet_api::Clip;
 use revontulet_api::ClipInfo;
 use revontulet_api::FieldOrder;
@@ -14,6 +16,7 @@ use revontulet_edges::DeblockSettings;
 use revontulet_edges::EdgeMaskSettings;
 use revontulet_edges::EdgeOperator;
 use revontulet_edges::EdgesExt;
+use revontulet_edges::MatchEdgesSettings;
 use revontulet_testkit::Position;
 
 fn painted(
@@ -394,5 +397,194 @@ fn interlaced_frames_are_refused() {
         let error = revontulet_testkit::render_frame(&made.expect("valid"), 0);
         let error = error.expect_err("the frame must fail").to_string();
         assert!(error.contains("interlaced"), "{error}");
+    }
+}
+
+fn matched(sides: [usize; 4]) -> MatchEdgesSettings {
+    let mut settings = MatchEdgesSettings::default();
+    [settings.left, settings.right, settings.top, settings.bottom] = sides;
+    settings
+}
+
+/// The brightness of a soft picture, by its place.
+fn soft(x: usize, y: usize) -> f32 {
+    let (x, y) = (x as f32, y as f32);
+    (120.0 + 50.0 * (y / 20.0).sin() + 30.0 * (x / 19.0).cos()).round()
+}
+
+/// The soft picture with two dirty columns on the left and one dirty row at the bottom.
+fn dirty() -> Clip {
+    painted(SampleFormat::U8, PlaneLayout::Grey, (64, 48), |at| {
+        let clean = soft(at.x, at.y);
+        let dirty = match at.x {
+            0 => clean * 0.5 + 5.0,
+            1 => clean * 0.8,
+            _ => clean,
+        };
+        let dirty = if at.y == 47 {
+            dirty * 0.7 + 40.0
+        } else {
+            dirty
+        };
+        dirty.round()
+    })
+}
+
+#[test]
+fn dirty_edges_become_like_the_lines_beside_them() {
+    let before = rows(&dirty());
+    let clean = dirty().match_edge_lines(&matched([2, 0, 0, 1]));
+    let after = rows(&clean.expect("valid"));
+    for (y, row) in after.iter().enumerate() {
+        for (x, &sample) in row.iter().enumerate() {
+            let place = format!("column {x}, row {y}");
+            if x >= 2 && y < 47 {
+                assert_eq!(sample, before[y][x], "{place} was clean");
+                continue;
+            }
+            let difference = |sample: u8| (f32::from(sample) - soft(x, y)).abs();
+            // The dirt of the columns disturbs the row where they cross.
+            let is_corner = x < 2 && y == 47;
+            let most = if is_corner {
+                difference(before[y][x]) / 2.0
+            } else {
+                4.0
+            };
+            let left = difference(sample);
+            assert!(left <= most, "{place}: {left} from the picture");
+        }
+    }
+}
+
+#[test]
+fn the_change_of_an_edge_has_a_limit() {
+    let mut settings = matched([2, 0, 0, 1]);
+    settings.most_change = 6.0;
+    let before = rows(&dirty());
+    let after = rows(&dirty().match_edge_lines(&settings).expect("valid"));
+    let changes = |rows: Range<usize>, columns: Range<usize>| {
+        let places = rows.flat_map(|y| columns.clone().map(move |x| (x, y)));
+        places
+            .map(|(x, y)| before[y][x].abs_diff(after[y][x]))
+            .max()
+    };
+    assert_eq!(changes(0..47, 0..64), Some(6), "columns alone");
+    assert_eq!(changes(47..48, 2..64), Some(6), "a row alone");
+    assert_eq!(changes(47..48, 0..2), Some(12), "where both cross");
+}
+
+/// Long lines are compared in parts, and the last one is shorter.
+#[test]
+fn long_lines_match_as_a_whole() {
+    let clip = |sample| {
+        let most = f32::from(SampleFormat::max_value(sample).unwrap_or(1));
+        painted(sample, PlaneLayout::Grey, (150, 9), move |at| {
+            let clean = 40.0 + at.x as f32;
+            let dirty = if at.y == 0 { clean * 0.5 + 10.0 } else { clean };
+            dirty / 255.0 * most
+        })
+    };
+    // Sums round in another order.
+    for (sample, tolerance) in [(SampleFormat::U16, 1.0), (SampleFormat::F32, 1e-5)] {
+        let clean = clip(sample).match_edge_lines(&matched([0, 0, 1, 0]));
+        revontulet_testkit::check_gpu(&clean.expect("valid"), tolerance);
+    }
+    let clean = clip(SampleFormat::U16).match_edge_lines(&matched([0, 0, 1, 0]));
+    let frame = revontulet_testkit::render_frame(&clean.expect("valid"), 0).expect("it renders");
+    let rows: Vec<&[u16]> = frame.rows(0).expect("16 bits").take(2).collect();
+    for (x, (made, beside)) in rows[0].iter().zip(rows[1]).enumerate() {
+        let difference = made.abs_diff(*beside);
+        assert!(difference <= 4, "column {x}: {difference} of 65535 apart");
+    }
+}
+
+/// A flat line has no contrast to bring back, and nothing is divided by 0.
+#[test]
+fn a_black_line_becomes_the_mean_beside_it() {
+    for sample in [SampleFormat::U8, SampleFormat::F32] {
+        let scale = if sample == SampleFormat::F32 {
+            255.0
+        } else {
+            1.0
+        };
+        let clip = painted(sample, PlaneLayout::Grey, (16, 8), move |at| {
+            if at.x == 0 {
+                0.0
+            } else {
+                (50 + at.y * 10) as f32 / scale
+            }
+        });
+        let clean = clip
+            .match_edge_lines(&matched([1, 0, 0, 0]))
+            .expect("valid");
+        revontulet_testkit::check_gpu(&clean, 1e-5);
+        let frame = revontulet_testkit::render_frame(&clean, 0).expect("the frame renders");
+        let first: Vec<f32> = if sample == SampleFormat::U8 {
+            let rows = frame.rows::<u8>(0).expect("8 bits");
+            rows.map(|row| row[0].into()).collect()
+        } else {
+            let rows = frame.rows::<f32>(0).expect("floats");
+            rows.map(|row| row[0] * scale).collect()
+        };
+        for sample in first {
+            assert!((sample - 85.0).abs() < 0.01, "{sample} is not the mean");
+        }
+    }
+}
+
+#[test]
+fn matched_edges_are_the_same_on_the_gpu() {
+    for (radius, most_change) in [(None, 255.0), (Some(5), 255.0), (None, 9.0)] {
+        let mut settings = matched([3, 2, 1, 4]);
+        (settings.radius, settings.most_change) = (radius, most_change);
+        for (sample, layout) in EACH_FORMAT {
+            let clean = blocks(sample, layout).match_edge_lines(&settings);
+            // Sums round in another order.
+            let tolerance = if sample == SampleFormat::F32 {
+                1e-5
+            } else {
+                1.0
+            };
+            revontulet_testkit::check_gpu(&clean.expect("valid"), tolerance);
+        }
+    }
+}
+
+#[test]
+fn edges_match_in_the_chosen_planes_alone() {
+    let mut settings = matched([1, 1, 1, 1]);
+    settings.planes = [false, true, false];
+    let clip = blocks(SampleFormat::U8, PlaneLayout::Yuv420);
+    let before = revontulet_testkit::render_frame(&clip, 0).expect("the frame renders");
+    let clean = clip.match_edge_lines(&settings).expect("valid");
+    let after = revontulet_testkit::render_frame(&clean, 0).expect("the frame renders");
+    for plane in 0..3 {
+        let is_same = before
+            .rows::<u8>(plane)
+            .expect("8 bits")
+            .eq(after.rows::<u8>(plane).expect("8 bits"));
+        assert_eq!(is_same, plane != 1, "plane {plane} stays");
+    }
+}
+
+#[test]
+fn edges_that_cannot_match_are_refused() {
+    let small = || painted(SampleFormat::U8, PlaneLayout::Yuv420, (16, 16), |_| 0.0);
+    let mut no_radius = matched([1, 0, 0, 0]);
+    no_radius.radius = Some(0);
+    let mut too_much = matched([1, 0, 0, 0]);
+    too_much.most_change = f32::NAN;
+    for (settings, argument) in [
+        (matched([33, 0, 0, 0]), "left"),
+        (matched([8, 8, 0, 0]), "left"),
+        (matched([0, 0, 15, 1]), "top"),
+        (no_radius, "radius"),
+        (too_much, "most_change"),
+    ] {
+        let error = small()
+            .match_edge_lines(&settings)
+            .expect_err("it cannot work");
+        let told = error.to_string();
+        assert!(told.contains(argument), "{told} is not about {argument}");
     }
 }
