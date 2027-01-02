@@ -15,6 +15,7 @@ use revontulet_api::PlaneSize;
 
 use crate::blocks::Blocks;
 use crate::complex::Factor;
+use crate::fast_fourier;
 use crate::plan::Plan;
 use crate::plan::ScaledRule;
 
@@ -88,6 +89,72 @@ fn added_up(size: usize, read: &str, at: &str, sign: f32) -> String {
         sum += turned(both, {factor});
     }}"
     )
+}
+
+/// The text that transforms a list of `size` numbers along one side of its blocks.
+///
+/// - `begin` comes first.
+/// - `read` is a number, with `STEP` for its place. The list begins at `origin`.
+/// - `end` is the result at `STEP`, with `SUM` for what was added up.
+struct Transform<'text> {
+    size: usize,
+    sign: f32,
+    /// Whether lists are rows, and not columns.
+    is_across: bool,
+    begin: &'text str,
+    read: &'text str,
+    end: &'text str,
+}
+
+impl Transform<'_> {
+    /// A shader with this text after `functions`, which has to begin with [`COMPLEX`].
+    fn shader(&self, functions: &str) -> GpuShader {
+        let &Self {
+            size,
+            is_across,
+            begin,
+            ..
+        } = self;
+        if !fast_fourier::is_fast(size) {
+            let place = if is_across { "at.x" } else { "at.y" };
+            let before = if is_across {
+                "vec2(place, 0)"
+            } else {
+                "vec2(0, place)"
+            };
+            let sum = added_up(size, &self.read.replace("STEP", "i"), "place", self.sign);
+            let end = self.end.replace("STEP", "place").replace("SUM", "sum");
+            return GpuShader::new(format!(
+                "{functions}
+fn pixel(at: vec2<i32>) -> vec4<f32> {{
+    let place = {place} % {size};
+    let origin = at - {before};
+{begin}{sum}
+    return {end};
+}}
+"
+            ));
+        }
+        let (lines, results) = fast_fourier::transform(size, self.read, self.sign.into());
+        let ends = results.iter().enumerate().map(|(step, sum)| {
+            let end = self.end.replace("STEP", &step.to_string());
+            end.replace("SUM", sum)
+        });
+        let ends = ends.collect::<Vec<_>>().join(", ");
+        let shader = GpuShader::new(format!(
+            "{functions}
+fn pixels(at: vec2<i32>) -> array<vec4<f32>, {size}> {{
+    let origin = at;
+{begin}{lines}    return array({ends});
+}}
+"
+        ));
+        if is_across {
+            shader.block(size, 1)
+        } else {
+            shader.block(1, size)
+        }
+    }
 }
 
 fn as_table(factors: &[Factor]) -> Arc<[f32]> {
@@ -267,20 +334,25 @@ fn samples(x: i32) -> vec4<f32> {{
     }}
     return samples * weights(x);
 }}
-fn pixel(at: vec2<i32>) -> vec4<f32> {{
-    let block = at / SIZE;
-    let place = at % SIZE;
-    for (var i = 0; i < {PER_ROUND}; i++) {{
-        begins[i] = begin(i) + block * APART + vec2(0, place.y);
-    }}{}
-    return sum * weights(place.y) * scale();
-}}
 ",
         mirrored(is_small),
         groups(size, step),
-        added_up(size, "samples(i)", "place.x", 1.0),
     );
-    let shader = GpuShader::new(text).source("plane");
+    let transform = Transform {
+        size,
+        sign: 1.0,
+        is_across: true,
+        begin: &format!(
+            "    let down = at.y % SIZE;
+    for (var i = 0; i < {PER_ROUND}; i++) {{
+        begins[i] = begin(i) + at / SIZE * APART + vec2(0, down);
+    }}
+"
+        ),
+        read: "samples(STEP)",
+        end: "SUM * weights(down) * scale()",
+    };
+    let shader = transform.shader(&text).source("plane");
     placed(shader)
         .number("scale")
         .table("turns")
@@ -294,35 +366,30 @@ fn placed(shader: GpuShader) -> GpuShader {
 
 /// Transforms columns of blocks: forward, or back if `sign` is -1.
 fn columns(size: usize, sign: f32) -> GpuShader {
-    let text = format!(
-        "{COMPLEX}
-fn pixel(at: vec2<i32>) -> vec4<f32> {{
-    let place = at.y % {size};
-    let begin = at.y - place;{}
-    return sum;
-}}
-",
-        added_up(size, "numbers(vec2(at.x, begin + i))", "place", sign)
-    );
-    GpuShader::new(text).vector_source("numbers").table("turns")
+    let transform = Transform {
+        size,
+        sign,
+        is_across: false,
+        begin: "",
+        read: "numbers(origin + vec2(0, STEP))",
+        end: "SUM",
+    };
+    let shader = transform.shader(COMPLEX).vector_source("numbers");
+    shader.table("turns")
 }
 
 /// Transforms rows of blocks back, and weighs samples.
 fn rows_back(size: usize) -> GpuShader {
-    let text = format!(
-        "{COMPLEX}
-fn pixel(at: vec2<i32>) -> vec4<f32> {{
-    let place = at % {size};
-    let begin = at.x - place.x;{}
-    return sum * weights(place.x) * weights(place.y);
-}}
-",
-        added_up(size, "numbers(vec2(begin + i, at.y))", "place.x", -1.0)
-    );
-    GpuShader::new(text)
-        .vector_source("numbers")
-        .table("turns")
-        .table("weights")
+    let transform = Transform {
+        size,
+        sign: -1.0,
+        is_across: true,
+        begin: &format!("    let down = at.y % {size};\n"),
+        read: "numbers(origin + vec2(STEP, 0))",
+        end: "SUM * weights(STEP) * weights(down)",
+    };
+    let shader = transform.shader(COMPLEX).vector_source("numbers");
+    shader.table("turns").table("weights")
 }
 
 /// WGSL for [`ScaledRule::factor`], for two numbers at once.

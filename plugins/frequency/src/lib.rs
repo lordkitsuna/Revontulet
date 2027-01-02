@@ -23,6 +23,7 @@ mod bm3d;
 mod complex;
 mod dct_filter;
 mod dfttest;
+mod fast_fourier;
 mod fourier;
 mod frequency_ext;
 mod interlaced;

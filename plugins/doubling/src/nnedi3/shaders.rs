@@ -170,33 +170,20 @@ pub(crate) fn guess(
     let networks = predictors.len();
     let fours = length / 4;
     let each = |text: &dyn Fn(usize) -> String| -> String { (0..networks).map(text).collect() };
-    // Four neurons at once, as four sums.
-    let four = |what: &dyn Fn(usize) -> String| {
-        let sums: Vec<_> = (0..4).map(what).collect();
-        format!("vec4({})", sums.join(", "))
-    };
+    // Four neurons at once, as four sums: each is a column of a matrix.
     let begin = each(&|number| {
-        let bias = |kind: &'static str| {
-            move |neuron: usize| format!("weights_{number}(vec2(2 * {fours}, i + {neuron})).{kind}")
-        };
-        let (weighing, guessing) = (four(&bias("x")), four(&bias("y")));
         format!(
             "
-        var weighing_{number} = {weighing};
-        var guessing_{number} = {guessing};"
+        let biases_{number} = transpose(weights_{number}(vec2(2 * {fours}, i)));
+        var weighing_{number} = biases_{number}[0];
+        var guessing_{number} = biases_{number}[1];"
         )
     });
     let add = each(&|number| {
-        let product = |start: usize| {
-            move |neuron: usize| {
-                format!("dot(samples, weights_{number}(vec2({start} + j, i + {neuron})))")
-            }
-        };
-        let (weighing, guessing) = (four(&product(0)), four(&product(fours)));
         format!(
             "
-            weighing_{number} += {weighing};
-            guessing_{number} += {guessing};"
+            weighing_{number} += samples * weights_{number}(vec2(j, i));
+            guessing_{number} += samples * weights_{number}(vec2({fours} + j, i));"
         )
     });
     let end = each(&|number| {
@@ -215,7 +202,7 @@ pub(crate) fn guess(
 fn guess() -> f32 {{
     var guesses = vec2<f32>();
     var shares = vec2<f32>();
-    for (var i = 0; i < {neurons}; i += 4) {{{begin}
+    for (var i = 0; i < {neurons} / 4; i++) {{{begin}
         for (var j = 0; j < {fours}; j++) {{
             let samples = near[j];{add}
         }}{end}
@@ -300,7 +287,7 @@ fn guessed(missing: vec2<i32>) -> f32 {{
         shader = shader.vector_source("marked");
     }
     for number in 0..networks {
-        shader = shader.vector_source(&format!("weights_{number}"));
+        shader = shader.matrix_source(&format!("weights_{number}"));
     }
     shader.number("first_row")
 }
@@ -349,11 +336,12 @@ fn made(missing: vec2<i32>) -> f32 {{
     shader.number("first_row")
 }
 
-/// Puts the numbers of a table in fours, as shaders read those much faster.
+/// Puts the numbers of a table in matrices. Each has four numbers of four pairs of neurons.
 pub(crate) fn pack() -> GpuShader {
     let text = "
 fn pixel(at: vec2<i32>) -> vec4<f32> {
-    let start = 4 * (at.y * target_size().x + at.x);
+    let pair = 4 * at.y + at.x % 4;
+    let start = pair * target_size().x + at.x / 4 * 4;
     return vec4(numbers(start), numbers(start + 1), numbers(start + 2), numbers(start + 3));
 }
 ";

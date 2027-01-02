@@ -39,6 +39,8 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   rows than that.
 - llvmpipe compiles large shaders slowly: one with six copies of its code took minutes, and as a
   loop seconds.
+- A `var` array that is read by a number in a loop goes to the GPU's main memory on ANV. Variables of
+  their own stayed in registers, and made the paths of `eedi3` nearly twice as fast.
 - ANV can time every run of a shader: set `INTEL_MEASURE=dispatch,file=times.csv`. With
   `INTEL_DEBUG=cs` it also prints what it made of each shader, such as how often it reads memory.
 - A loader without any driver answers `vkCreateInstance` with

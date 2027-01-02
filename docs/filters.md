@@ -615,7 +615,7 @@ that is 2.3 s per 1080p frame. A much slower GPU could then need so long for one
 the system resets it.
 
 `eedi3` with default settings takes 15 ms for each 1080p frame made from a field on a Radeon
-RX 6800 XT, and 46 ms on an Arc A750. `nnedi3` as its guide, set as for
+RX 6800 XT, and 34 ms on an Arc A750, which took 51 before 2027-01-02. The Radeon was measured before. `nnedi3` as its guide, set as for
 QTGMC, adds its own time: 27 and 106 ms in all.
 
 ## The motion plugin
@@ -1675,9 +1675,9 @@ original. Switch it off for such pictures.
 
 The `guide` of `bilateral` in the smoothing plugin was made for this. It says which samples are alike.
 
-On a real 1080p clip it takes 121 ms per frame on a Radeon RX 6800 XT and 484 ms on an Arc A750, as
-`eedi3` runs four times at twice the size. With an `enlargement` of 1.5 it takes 68 and 302 ms, and
-with 1 it takes 34 and 147 ms.
+On a real 1080p clip it takes 121 ms per frame on a Radeon RX 6800 XT and 323 ms on an Arc A750, as
+`eedi3` runs four times at twice the size. With an `enlargement` of 1.5 it takes 68 and 204 ms, and
+with 1 it takes 34 and 116 ms. The Radeon was measured before `eedi3` got faster on 2027-01-02.
 
 ## Smoothing with a guide
 
@@ -2381,6 +2381,8 @@ of 16 threads, and decodes with `ANV_DEBUG=video-decode`:
 | undoing telecine | 7.0 | 6.3 |
 
 `nnedi3` is faster since 2027-01-01, most of all on the Arc: see [QTGMC](#qtgmc).
+`dfttest` is since 2027-01-02: on that Arc, a real clip went from 34 to 47 frames a second with 1
+frame, and from 11 to 17 with 5.
 
 The Radeon had a slow day: without a filter it takes 3 ms at other times. The last step of
 `canny` is on the CPU, which has fewer threads next to the Arc.

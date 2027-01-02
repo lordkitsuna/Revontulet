@@ -134,69 +134,107 @@ fn pixel(place: vec2<i32>) -> vec4<f32> {{
     shader.number("first_row").number("first")
 }
 
+/// More than any sum of costs.
+const NEVER: i32 = 1_000_000_000;
+
+const WRITING: &str = "text can be written to a string";
+
+/// The costs of four directions at sample `x`. There are none behind the last one.
+fn costs_of(group: usize, x: &str, costs: &Costs) -> String {
+    let (held, count) = (costs.groups_held(), costs.directions());
+    let (picture, below) = (group / held, group % held);
+    let costs = format!("vec4<i32>(costs_{picture}(vec2({x}, at.y + {below} * i32(rows()))))");
+    if 4 * group + 4 <= count {
+        return costs;
+    }
+    let is_real = [0, 1, 2, 3].map(|place| (4 * group + place < count).to_string());
+    format!(
+        "select(vec4({NEVER}), {costs}, vec4({}))",
+        is_real.join(", ")
+    )
+}
+
+/// Takes the sums of all directions from the sample before to `x`, and writes where each came from.
+///
+/// Four directions have a variable. A list would be slow: GPUs keep those in their main memory if
+/// the place to read is not known beforehand.
+fn next_sums(costs: &Costs) -> String {
+    let groups = costs.directions().div_ceil(4);
+    let mut text = String::new();
+    for group in 0..groups {
+        let behind = if group + 1 < groups {
+            format!("sums_{}.x", group + 1)
+        } else {
+            NEVER.to_string()
+        };
+        write!(
+            text,
+            "        own = sums_{group};
+        fewer = vec4(before, own.xyz) + {change};
+        more = vec4(own.yzw, {behind}) + {change};
+        least = min(own, fewer);
+        origin = select(vec4(0u), vec4(1u), fewer < own);
+        origin = select(origin, vec4(2u), more < least);
+        before = own.w;
+        sums_{group} = min(min(least, more), vec4({NEVER})) + {cost};
+        word |= dot(origin, vec4(1u, 4u, 16u, 64u)) << {shift}u;
+",
+            change = costs.change,
+            cost = costs_of(group, "x", costs),
+            shift = 8 * (group % 4),
+        )
+        .expect(WRITING);
+        if group % 4 == 3 || group + 1 == groups {
+            writeln!(
+                text,
+                "        if x > first {{ origins[(x - first - 1) * {row_words} + {place}] = word; }}
+        word = 0u;",
+                row_words = costs.directions().div_ceil(16),
+                place = group / 4,
+            )
+            .expect(WRITING);
+        }
+    }
+    text
+}
+
 /// Finds the path of each block. Writes its first direction, and then how it changes from sample
 /// to sample: 15 digits of 0 to 2 in each float.
 pub(super) fn paths(costs: &Costs) -> GpuShader {
     let count = costs.directions();
-    let mut loads = String::new();
-    for group in 0..count.div_ceil(4) {
-        let (picture, below) = (group / costs.groups_held(), group % costs.groups_held());
-        writeln!(
-            loads,
-            "    costs[{group}] = costs_{picture}(vec2(x, row + {below} * i32(rows())));"
-        )
-        .expect("text can be written to a string");
+    let groups = count.div_ceil(4);
+    let (mut starts, mut ends) = (String::new(), Vec::new());
+    for group in 0..groups {
+        let cost = costs_of(group, "start", costs);
+        writeln!(starts, "    var sums_{group} = {cost};").expect(WRITING);
+        ends.push(format!("sums_{group}"));
     }
     let text = format!(
         "
 const COUNT = {count};
 const BLOCK = {BLOCK};
-var<private> costs: array<vec4<f32>, {groups}>;
-var<private> sums: array<i32, {ends}>;
 // Two bits for each direction: 0 if it stays, 1 if it was one less before, 2 if one more.
 var<private> origins: array<u32, {words}>;
-fn load(x: i32, row: i32) {{
-{loads}}}
-fn cost(number: i32) -> i32 {{ return i32(costs[number / 4][number % 4]); }}
 fn pixel(at: vec2<i32>) -> vec4<f32> {{
     let end = i32(width()) - 1;
     let first = at.x * BLOCK;
     let start = max(first - {MARGIN}, 0);
     let stop = min(first + BLOCK - 1 + {MARGIN}, end);
-    load(start, at.y);
-    sums[0] = 1000000000;
-    sums[COUNT + 1] = 1000000000;
-    for (var i = 0; i < COUNT; i++) {{ sums[i + 1] = cost(i); }}
-    for (var x = start + 1; x <= stop; x++) {{
-        load(x, at.y);
-        var before = sums[0];
+{starts}    for (var x = start + 1; x <= stop; x++) {{
+        var before = {NEVER};
         var word = 0u;
-        for (var i = 0; i < COUNT; i++) {{
-            let own = sums[i + 1];
-            var least = own;
-            var origin = 0u;
-            if before + {change} < least {{
-                least = before + {change};
-                origin = 1u;
-            }}
-            if sums[i + 2] + {change} < least {{
-                least = sums[i + 2] + {change};
-                origin = 2u;
-            }}
-            before = own;
-            sums[i + 1] = least + cost(i);
-            word |= origin << u32(2 * (i % 16));
-            if i % 16 == 15 || i == COUNT - 1 {{
-                if x > first {{ origins[(x - first - 1) * {row_words} + i / 16] = word; }}
-                word = 0u;
-            }}
-        }}
-    }}
+        var own: vec4<i32>;
+        var fewer: vec4<i32>;
+        var more: vec4<i32>;
+        var least: vec4<i32>;
+        var origin: vec4<u32>;
+{next}    }}
     var number = {distance};
     if stop < end {{
+        var ends = array({ends});
         number = 0;
         for (var i = 1; i < COUNT; i++) {{
-            if sums[i + 1] < sums[number + 1] {{ number = i; }}
+            if ends[i / 4][i % 4] < ends[number / 4][number % 4] {{ number = i; }}
         }}
     }}
     var steps = vec3<i32>();
@@ -214,11 +252,10 @@ fn pixel(at: vec2<i32>) -> vec4<f32> {{
     return vec4<f32>(vec4(number - {distance}, steps));
 }}
 ",
-        groups = count.div_ceil(4),
-        ends = count + 2,
+        next = next_sums(costs),
+        ends = ends.join(", "),
         row_words = count.div_ceil(16),
         words = (BLOCK - 1 + MARGIN) * count.div_ceil(16),
-        change = costs.change,
         distance = costs.distance,
         last = BLOCK - 1 + MARGIN,
     );

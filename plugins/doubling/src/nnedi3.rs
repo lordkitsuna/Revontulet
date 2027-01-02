@@ -179,7 +179,7 @@ impl Method for Nnedi3 {
         let first_row = input.field.first_row() as f32;
         if pictures.weights.is_empty() {
             for predictor in &self.predictors {
-                let picture = work.vector_scratch(predictor.pair_length() / 4, predictor.count());
+                let picture = work.vector_scratch(predictor.pair_length(), predictor.count() / 4);
                 work.run(GpuPass::new(&self.pack, &picture).table(predictor.table()));
                 pictures.weights.push(picture);
             }
