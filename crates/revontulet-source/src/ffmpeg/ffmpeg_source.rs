@@ -29,6 +29,7 @@ use crate::frame_index::FrameIndex;
 use crate::frame_index::Frames;
 use crate::frame_index::Start;
 use crate::index_cache;
+use crate::message;
 
 const DECODER: &str = "FFmpeg";
 
@@ -65,7 +66,10 @@ impl FfmpegSource {
         process::run(&mut arguments::version(settings), |_| Ok(()))
             .map_err(|error| process_error("ffmpeg", &description.codec, error))?;
         let version = || indexer::version(settings);
-        let build = || indexer::build(file, settings, &description);
+        let build = || {
+            message::tell_of_listing(&settings.messages, file, &metadata);
+            indexer::build(file, settings, &description)
+        };
         let index = index_cache::load_or_build(file, &metadata, settings, version, build)
             .map_err(|failed| process_error(failed.program, &description.codec, failed.error))?;
 

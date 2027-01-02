@@ -20,6 +20,7 @@ use crate::SourceSettings;
 use crate::frame_index::FrameIndex;
 use crate::frame_index::Start;
 use crate::index_cache;
+use crate::message;
 use crate::packet_format::PacketFormat;
 use crate::video_index;
 use crate::video_index::VideoIndex;
@@ -98,7 +99,10 @@ impl OwnVideo {
             &self.metadata,
             settings,
             || Ok(video_index::VERSION.to_owned()),
-            || VideoIndex::build(&mut self.file, &format).map_err(|error| error.to_string()),
+            || {
+                message::tell_of_listing(&settings.messages, &self.path, &self.metadata);
+                VideoIndex::build(&mut self.file, &format).map_err(|error| error.to_string())
+            },
         )?;
         let frames = index
             .frames()

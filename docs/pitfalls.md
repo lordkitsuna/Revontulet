@@ -106,6 +106,8 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
 - **Truncated or crafted files.** Every element must lie inside its parent, and
   samples must fit in the file. Otherwise a few bytes can claim millions of
   packets, or make the reader visit the same bytes again and again.
+- **Jumps on hard disks.** A disk array read a film at 100 MB/s, but got only 30 MB/s further
+  with a jump over each packet. Which way is faster is tried while the packets are listed.
 - **Durations in Matroska.** FFmpeg 9 rounds the default duration to the file's
   time unit, older versions cut it off. We round.
 - **Colour from the container.** FFmpeg lets it fill in what the video leaves

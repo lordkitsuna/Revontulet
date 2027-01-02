@@ -4,9 +4,12 @@
 use std::io::Read;
 use std::io::Seek;
 use std::io::SeekFrom;
+use std::time::Instant;
 
 use crate::demux_error::DemuxError;
 use crate::matroska::element;
+use crate::matroska::skips::Skips;
+use crate::matroska::skips::Way;
 
 /// The container name in errors.
 pub const MATROSKA: &str = "Matroska";
@@ -16,6 +19,9 @@ pub const MATROSKA: &str = "Matroska";
 /// the attachments (one per font, hundreds at most); an empty child costs
 /// a file two bytes, so a crafted group would otherwise list millions.
 pub const MAX_CHILDREN: usize = 16_384;
+
+/// How much is read at once of what is not needed.
+const READ_ON: usize = 1 << 20;
 
 /// An element's place in the file. `size` is `None` for unknown-size
 /// elements.
@@ -47,6 +53,9 @@ pub struct EbmlReader<'reader, R> {
     /// the file: a system call per element header). `None` until the
     /// first read, and after a failed one.
     position: Option<u64>,
+    skips: Skips,
+    /// Takes what is read and not needed. Empty until then.
+    unneeded: Vec<u8>,
 }
 
 impl<'reader, R: Read + Seek> EbmlReader<'reader, R> {
@@ -55,6 +64,8 @@ impl<'reader, R: Read + Seek> EbmlReader<'reader, R> {
             reader,
             file_size,
             position: None,
+            skips: Skips::default(),
+            unneeded: Vec::new(),
         }
     }
 
@@ -122,15 +133,37 @@ impl<'reader, R: Read + Seek> EbmlReader<'reader, R> {
             Some(current) => current,
             None => self.reader.stream_position()?,
         };
-        match i64::try_from(i128::from(position) - i128::from(current)) {
-            Ok(offset) => self.reader.seek_relative(offset)?,
-            Err(_) => {
+        let skipped = position.checked_sub(current);
+        let skipped = skipped.filter(|_| position <= self.file_size);
+        let way = skipped.and_then(|skipped| Some((skipped, self.skips.way(skipped)?)));
+        let started = Instant::now();
+        match (
+            way,
+            i64::try_from(i128::from(position) - i128::from(current)),
+        ) {
+            (Some((skipped, Way::ReadOn)), _) => self.read_on(skipped)?,
+            (_, Ok(offset)) => self.reader.seek_relative(offset)?,
+            (_, Err(_)) => {
                 self.reader.seek(SeekFrom::Start(position))?;
             }
         }
         self.reader.read_exact(&mut buffer)?;
+        if let Some((skipped, _)) = way {
+            self.skips.took(skipped, started.elapsed());
+        }
         self.position = Some(position + length);
         Ok(buffer)
+    }
+
+    /// Reads this many bytes and forgets them.
+    fn read_on(&mut self, mut count: u64) -> Result<(), DemuxError> {
+        self.unneeded.resize(READ_ON, 0);
+        while count > 0 {
+            let part = usize::try_from(count).map_or(READ_ON, |count| count.min(READ_ON));
+            self.reader.read_exact(&mut self.unneeded[..part])?;
+            count -= part as u64;
+        }
+        Ok(())
     }
 
     /// The headers of the children of `parent`, without their data: the
@@ -165,6 +198,7 @@ mod tests {
     use std::io::SeekFrom;
 
     use super::EbmlReader;
+    use super::Way;
 
     /// A file that counts the reads that reach it.
     struct CountedFile {
@@ -211,6 +245,33 @@ mod tests {
         }
         assert_eq!(count, 100);
         assert_eq!(reader.get_ref().reads, 1, "one read fills the buffer");
+    }
+
+    #[test]
+    fn both_ways_past_the_data_find_the_same() {
+        // 1000 elements of 100,000 bytes, which is enough to try both ways.
+        let mut element = vec![0xEC, 0x10, 0x01, 0x86, 0xA0];
+        element.resize(5 + 100_000, 7);
+        let bytes = element.repeat(1000);
+        let size = bytes.len() as u64;
+        let mut reader = BufReader::new(CountedFile {
+            inner: Cursor::new(bytes),
+            reads: 0,
+        });
+        let mut ebml = EbmlReader::new(&mut reader, size);
+        let mut position = 0;
+        let mut ways = Vec::new();
+        for number in 0..1000 {
+            ways.extend(ebml.skips.way(100_000));
+            let header = ebml.header_at(position, size).expect("it can be read");
+            let header = header.expect("there are 1000");
+            let found = (header.id, header.position, header.size);
+            assert_eq!(found, (0xEC, 100_005 * number, Some(100_000)), "{number}");
+            position = header.end(size);
+        }
+        assert_eq!(position, size, "the end");
+        assert!(ways.contains(&Way::Jump), "jumps");
+        assert!(ways.contains(&Way::ReadOn), "reading on");
     }
 
     #[test]

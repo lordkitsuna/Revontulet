@@ -8,5 +8,6 @@ mod matroska_file;
 mod matroska_track;
 mod packet_walk;
 mod segment_layout;
+mod skips;
 
 pub(crate) use matroska_file::MatroskaFile;
