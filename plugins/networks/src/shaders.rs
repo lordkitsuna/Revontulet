@@ -11,6 +11,7 @@ mod layers;
 mod mean;
 mod normalize;
 mod operations;
+mod products;
 
 pub(crate) use ends::Ends;
 #[cfg(test)]

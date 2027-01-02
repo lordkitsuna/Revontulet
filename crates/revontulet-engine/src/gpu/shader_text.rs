@@ -8,7 +8,8 @@ use revontulet_api::Result;
 use revontulet_api::internals::Declared;
 
 use crate::gpu::failure::wrong;
-use crate::gpu::picture::GROUP_SIDE;
+use crate::gpu::picture::BLOCK_GROUP;
+use crate::gpu::picture::GROUP;
 use crate::gpu::picture::Picture;
 use crate::gpu::picture::SampleKind;
 
@@ -18,7 +19,19 @@ use crate::gpu::picture::SampleKind;
 const PER_PICTURE: usize = 3;
 const PER_TABLE: usize = 2;
 
+/// How many samples of a picture a matrix has, each of them a column.
+pub(crate) const MATRIX_COLUMNS: usize = 4;
+
 const WRITING: &str = "a String takes everything";
+
+/// How many columns and rows one workgroup makes. Those of whole numbers make more columns, but are
+/// counted in words.
+pub(crate) fn group_samples(declared: &Declared) -> [usize; 2] {
+    match declared.block {
+        Some([width, height]) => [BLOCK_GROUP[0] * width, BLOCK_GROUP[1] * height],
+        None => GROUP,
+    }
+}
 
 /// The whole WGSL text. The filter's own comes first, so that line numbers in
 /// errors are right.
@@ -77,6 +90,10 @@ fn target_size() -> vec2<i32> {{
                 format!("return revontulet_source_{name}[row + x];"),
             ),
         };
+        if source.is_matrix {
+            text.push_str(&matrix_source(name, binding));
+            continue;
+        }
         write!(
             text,
             "@group(0) @binding({binding}) var<storage, read> revontulet_source_{name}: array<{}>;
@@ -120,11 +137,37 @@ fn {name}(index: i32) -> f32 {{
         )
         .expect(WRITING);
     }
-    text.push_str(&entry_point(target, first_row_place(sources.len())));
+    text.push_str(&entry_point(
+        declared.block,
+        target,
+        first_row_place(sources.len()),
+    ));
     text
 }
 
-fn entry_point(target: SampleKind, first_row_place: usize) -> String {
+/// The functions for a picture that is read by the matrix. `place` is that of its parameters.
+fn matrix_source(name: &str, binding: usize) -> String {
+    let place = PER_PICTURE * binding;
+    format!(
+        "@group(0) @binding({binding}) var<storage, read> revontulet_source_{name}: array<mat4x4<f32>>;
+fn {name}_size() -> vec2<i32> {{
+    return vec2<i32>(revontulet_integer({place}) / {MATRIX_COLUMNS}, revontulet_integer({}));
+}}
+fn {name}(at: vec2<i32>) -> mat4x4<f32> {{
+    let inside = clamp(at, vec2<i32>(0), {name}_size() - 1);
+    let row = inside.y * (revontulet_integer({}) / {MATRIX_COLUMNS});
+    return revontulet_source_{name}[row + inside.x];
+}}
+",
+        place + 1,
+        place + 2,
+    )
+}
+
+fn entry_point(block: Option<[usize; 2]>, target: SampleKind, first_row_place: usize) -> String {
+    if let Some(block) = block {
+        return block_entry_point(block, target, first_row_place);
+    }
     let store = match target {
         SampleKind::Byte => packed(target.per_invocation(), 8, u16::from(u8::MAX)),
         SampleKind::Short { max } => packed(target.per_invocation(), 16, max),
@@ -134,7 +177,7 @@ fn entry_point(target: SampleKind, first_row_place: usize) -> String {
         SampleKind::Vector => "revontulet_target[place] = pixel(vec2<i32>(at));".to_owned(),
     };
     format!(
-        "@compute @workgroup_size({GROUP_SIDE}, {GROUP_SIDE})
+        "@compute @workgroup_size({}, {})
 fn revontulet_main(@builtin(global_invocation_id) id: vec3<u32>) {{
     let stride = revontulet_parameters[2];
     let at = vec2(id.x, id.y + revontulet_parameters[{first_row_place}]);
@@ -144,8 +187,50 @@ fn revontulet_main(@builtin(global_invocation_id) id: vec3<u32>) {{
     let place = at.y * stride + at.x;
     {store}
 }}
-"
+",
+        GROUP[0], GROUP[1],
     )
+}
+
+/// Every invocation makes a block. Those of floats alone can be told apart from their neighbours
+/// in memory, so the target has no others.
+fn block_entry_point(
+    [width, height]: [usize; 2],
+    target: SampleKind,
+    first_row_place: usize,
+) -> String {
+    let count = width * height;
+    let [across, down] = BLOCK_GROUP;
+    let (kind, store) = match target {
+        SampleKind::Vector => ("vec4<f32>", "sample"),
+        _ => ("f32", "bitcast<u32>(sample)"),
+    };
+    let mut text = format!(
+        "fn revontulet_store(x: u32, y: u32, sample: {kind}) {{
+    let stride = revontulet_parameters[2];
+    if x < stride && y < revontulet_parameters[1] {{
+        revontulet_target[y * stride + x] = {store};
+    }}
+}}
+@compute @workgroup_size({across}, {down})
+fn revontulet_main(@builtin(global_invocation_id) id: vec3<u32>) {{
+    let first_row = revontulet_parameters[{first_row_place}];
+    let at = vec2(id.x * {width}u, id.y * {height}u + first_row);
+    if at.x >= revontulet_parameters[2] || at.y >= revontulet_parameters[1] {{
+        return;
+    }}
+    let made: array<{kind}, {count}> = pixels(vec2<i32>(at));
+"
+    );
+    for number in 0..count {
+        let (x, y) = (number % width, number / width);
+        writeln!(
+            text,
+            "    revontulet_store(at.x + {x}u, at.y + {y}u, made[{number}]);"
+        )
+        .expect(WRITING);
+    }
+    text + "}\n"
 }
 
 /// Makes the samples of one word.

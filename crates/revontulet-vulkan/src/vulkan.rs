@@ -52,6 +52,7 @@ mod vulkan_instance;
 pub use av1_decoder::Av1Decoder;
 pub use compute_queue::ComputeQueue;
 pub use compute_queue::GpuCommand;
+pub use compute_queue::MAX_GROUPS;
 pub use compute_queue::MemoryRange;
 pub use compute_queue::RANGE_ALIGNMENT;
 pub use compute_queue::ShaderRun;

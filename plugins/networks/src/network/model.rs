@@ -219,7 +219,8 @@ impl<'graph> Compiler<'graph> {
     fn store(&mut self, numbers: &[f32]) -> Result<usize, Reason> {
         let start = self.numbers.len() / FOUR;
         self.numbers.extend_from_slice(numbers);
-        let end = self.numbers.len().next_multiple_of(FOUR);
+        // Shaders read weights by the matrix, so each table begins with a new one.
+        let end = self.numbers.len().next_multiple_of(FOUR * FOUR);
         self.numbers.resize(end, 0.0);
         if end / FOUR > MOST_FOURS {
             return Err("it has too many numbers".to_owned());

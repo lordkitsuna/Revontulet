@@ -25,6 +25,7 @@ use crate::gpu::picture;
 use crate::gpu::pictures::Pictures;
 use crate::gpu::scratch::Scratch;
 use crate::gpu::shader_text;
+use crate::gpu::shader_text::MATRIX_COLUMNS;
 use crate::gpu::shaders::Shaders;
 use crate::gpu::transfer;
 use crate::gpu::work;
@@ -169,12 +170,22 @@ fn add_runs(
     let ranges = std::iter::once(&target).chain(&sources);
     let memory: Vec<_> = ranges.map(|picture| picture.range.clone()).collect();
     let row_work = work::of_row(target.width, internals::reads_per_sample(pass));
-    for rows in work::parts(target.height, row_work) {
+    let declared = internals::declared(internals::shader(pass));
+    for (source, declared) in sources.iter().zip(&declared.sources) {
+        if declared.is_matrix && !source.width.is_multiple_of(MATRIX_COLUMNS) {
+            return Err(wrong(format!(
+                "{} is read as matrices, but has {} samples in a row",
+                declared.name, source.width
+            )));
+        }
+    }
+    let group = shader_text::group_samples(declared);
+    for rows in work::parts(target.height, row_work, group[1]) {
         runs.push(GpuCommand::Run(ShaderRun {
             shader: Arc::clone(shader),
             memory: memory.clone(),
             parameters: shader_text::parameters(&target, &sources, numbers, tables, rows.start)?,
-            groups: target.groups(rows.len())?,
+            groups: target.groups(rows.len(), group)?,
             work: row_work.saturating_mul(rows.len()),
         }));
     }

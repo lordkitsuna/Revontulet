@@ -27,7 +27,7 @@ use crate::vulkan::video_device::VideoDevice;
 pub const RANGE_ALIGNMENT: usize = 256;
 
 /// Every device can run this many groups in each direction.
-const MAX_GROUPS: u32 = 65_535;
+pub const MAX_GROUPS: u32 = 65_535;
 
 /// How many bytes are kept for reuse, on the GPU and in main memory.
 const KEPT_ON_GPU: usize = 512 << 20;

@@ -136,12 +136,15 @@ impl GpuFilter for Smear {
 }
 
 /// Runs any plan on the GPU. On the CPU it makes frames of `ON_CPU`.
-struct Planned {
+struct Planned<P> {
     output: ClipInfo,
-    plan: Plan,
+    plan: P,
 }
 
-impl Filter for Planned {
+impl<P> Filter for Planned<P>
+where
+    P: Fn(&GpuInputs<'_>, usize) -> Result<GpuWork> + Send + Sync + 'static,
+{
     fn name(&self) -> &'static str {
         "test.planned"
     }
@@ -167,7 +170,10 @@ impl Filter for Planned {
     }
 }
 
-impl GpuFilter for Planned {
+impl<P> GpuFilter for Planned<P>
+where
+    P: Fn(&GpuInputs<'_>, usize) -> Result<GpuWork> + Send + Sync + 'static,
+{
     fn plan(&self, n: usize, inputs: &GpuInputs<'_>) -> Result<GpuWork> {
         (self.plan)(inputs, n)
     }
@@ -184,7 +190,10 @@ fn painted(sample: SampleFormat, layout: PlaneLayout, width: usize, height: usiz
 }
 
 /// Renders `clip` with `plan` on the GPU. `None` if there is no GPU.
-fn first_planned(plan: Plan, gpu: GpuUse) -> Option<Result<Frame>> {
+fn first_planned<P>(plan: P, gpu: GpuUse) -> Option<Result<Frame>>
+where
+    P: Fn(&GpuInputs<'_>, usize) -> Result<GpuWork> + Send + Sync + 'static,
+{
     let clip = painted(SampleFormat::F32, PlaneLayout::Grey, 5, 3);
     let filter = Planned {
         output: clip.info().clone(),
@@ -399,6 +408,149 @@ fn long_passes_are_whole() {
     let found = samples(&frame.expect("the plan is sound"));
     assert_eq!(found[..5], [0.0; 5], "samples that differ");
     assert_eq!(found[5..], [51.0 * 43.0; 10], "samples that were made");
+}
+
+/// Samples that are made in blocks are those that `pixel` makes one by one, also where blocks reach
+/// beyond the picture, where the pass runs in parts, and where a GPU cannot count all workgroups.
+#[test]
+fn blocks_are_whole() {
+    let cases = [
+        ([51, 43], [1, 1], 1),
+        ([51, 43], [4, 2], 1),
+        ([51, 43], [3, 5], usize::MAX),
+        ([51, 43], [1, 16], 1),
+        ([51, 43], [16, 1], usize::MAX),
+        ([1, 1], [4, 4], 1),
+        ([33, 2], [2, 3], usize::MAX),
+        ([2, 70_001], [1, 1], 1),
+    ];
+    for (size, block, reads) in cases {
+        for is_vector in [false, true] {
+            let plan = move |_: &GpuInputs<'_>, _| Ok(in_blocks(size, block, reads, is_vector));
+            let Some(frame) = first_planned(plan, GpuUse::Required) else {
+                return;
+            };
+            let found = samples(&frame.expect("the plan is sound"));
+            let what = format!("{size:?} in {block:?}, vectors: {is_vector}");
+            assert_eq!(found[..5], [0.0; 5], "samples that differ, {what}");
+            let all = (size[0] * size[1]) as f32;
+            assert_eq!(found[5..], [all; 10], "samples that were made, {what}");
+        }
+    }
+}
+
+/// Makes a picture sample by sample, and again in blocks. Of the output, the first row has how many
+/// samples differ, and the others how many are not 0.
+fn in_blocks(size: [usize; 2], block: [usize; 2], reads: usize, is_vector: bool) -> GpuWork {
+    let mut work = GpuWork::new(FrameProperties::default());
+    let kind = if is_vector { "vec4<f32>" } else { "f32" };
+    let sample = format!(
+        "fn sample(at: vec2<i32>) -> {kind} {{
+            return f32(1 + at.x + at.y * 64) * {kind}({});
+        }}\n",
+        if is_vector {
+            "1.0, 2.0, 3.0, 4.0"
+        } else {
+            "1.0"
+        },
+    );
+    let [width, height] = block;
+    let places = (0..height).flat_map(|y| (0..width).map(move |x| [x, y]));
+    let made: Vec<_> = places
+        .map(|[x, y]| format!("sample(at + vec2({x}, {y}))"))
+        .collect();
+    let one = format!("{sample}fn pixel(at: vec2<i32>) -> {kind} {{ return sample(at); }}");
+    let many = format!(
+        "{sample}fn pixels(at: vec2<i32>) -> array<{kind}, {}> {{
+            // A block begins at a multiple of its size.
+            let is_aligned = f32(all(at % vec2({width}, {height}) == vec2(0)));
+            var made = array({});
+            made[0] *= is_aligned;
+            return made;
+        }}",
+        made.len(),
+        made.join(", "),
+    );
+    let shaders = [
+        GpuShader::new(one),
+        GpuShader::new(many).block(width, height),
+    ];
+    let pictures = shaders.map(|shader| {
+        let [width, height] = size;
+        let picture = if is_vector {
+            work.vector_scratch(width, height)
+        } else {
+            work.scratch(width, height)
+        };
+        work.run(GpuPass::new(&shader, &picture).reads_per_sample(reads));
+        picture
+    });
+    let text = "fn pixel(at: vec2<i32>) -> f32 {
+        var count = 0;
+        for (var y = 0; y < one_size().y; y++) {
+            for (var x = 0; x < one_size().x; x++) {
+                let made = vec4(many(vec2(x, y)));
+                if at.y > 0 {
+                    count += i32(all(made > vec4(0.0)));
+                } else {
+                    count += i32(any(made != vec4(one(vec2(x, y)))));
+                }
+            }
+        }
+        return f32(count);
+    }";
+    // A vector cannot be made of one.
+    let (mut text, mut shader) = (text.to_owned(), None);
+    if is_vector {
+        text = text.replace("vec4(many(vec2(x, y)))", "many(vec2(x, y))");
+        text = text.replace("vec4(one(vec2(x, y)))", "one(vec2(x, y))");
+        let new = GpuShader::new(&*text).vector_source("one");
+        shader = Some(new.vector_source("many"));
+    }
+    let shader = shader.unwrap_or_else(|| GpuShader::new(text).source("one").source("many"));
+    let pass = GpuPass::new(&shader, &GpuWork::output(0));
+    work.run(
+        pictures
+            .iter()
+            .fold(pass, |pass, picture| pass.read(picture)),
+    );
+    work
+}
+
+/// A matrix has four samples next to each other. Beyond the edges the last one repeats.
+#[test]
+fn pictures_can_be_read_by_the_matrix() {
+    let plan: Plan = |_, _| {
+        let mut work = GpuWork::new(FrameProperties::default());
+        let picture = work.vector_scratch(8, 3);
+        let text = "fn pixel(at: vec2<i32>) -> vec4<f32> {
+            return vec4(0.0, 1.0, 2.0, 3.0) + f32(4 * at.x + 100 * at.y);
+        }";
+        work.run(GpuPass::new(&GpuShader::new(text), &picture));
+        let text = "fn pixel(at: vec2<i32>) -> f32 {
+            if at.y == 2 {
+                return f32(numbers_size().x * 10 + numbers_size().y);
+            }
+            // The matrices -1 to 3 of rows 1 and 9.
+            let matrix = numbers(vec2(at.x - 1, 1 + 8 * at.y));
+            return matrix[2][1] + 1000.0 * f32(all(matrix[3] == vectors(vec2(7, 1 + at.y))));
+        }";
+        let shader = GpuShader::new(text).matrix_source("numbers");
+        let shader = shader.vector_source("vectors");
+        let pass = GpuPass::new(&shader, &GpuWork::output(0));
+        work.run(pass.read(&picture).read(&picture));
+        Ok(work)
+    };
+    let Some(frame) = first_planned(plan, GpuUse::Required) else {
+        return;
+    };
+    let found = samples(&frame.expect("the plan is sound"));
+    let expected = [
+        [109.0, 109.0, 1125.0, 1125.0, 1125.0],
+        [209.0, 209.0, 1225.0, 1225.0, 1225.0],
+        [23.0; 5],
+    ];
+    assert_eq!(found, expected.concat());
 }
 
 /// Frames of whole numbers have several samples to a word.
@@ -650,7 +802,7 @@ fn wrong_work_says_what_is_wrong() {
     fn work() -> GpuWork {
         GpuWork::new(FrameProperties::default())
     }
-    let plans: [(Plan, &str); 13] = [
+    let plans: [(Plan, &str); 17] = [
         (
             |inputs, n| {
                 let from = inputs.get(0, n)?.plane(0);
@@ -768,6 +920,37 @@ fn wrong_work_says_what_is_wrong() {
             },
             "a table is empty",
         ),
+        (
+            |_, _| Ok(in_blocks([5, 3], [17, 1], 1, false)),
+            "blocks of 17x1",
+        ),
+        (
+            |_, _| Ok(in_blocks([5, 3], [0, 1], 1, true)),
+            "blocks of 0x1",
+        ),
+        (
+            |_, _| {
+                let mut work = work();
+                // It makes one sample by itself.
+                let shader = GpuShader::new("fn pixel(at: vec2<i32>) -> f32 { return 0.0; }");
+                work.run(GpuPass::new(&shader.block(1, 1), &GpuWork::output(0)));
+                Ok(work)
+            },
+            "pixels",
+        ),
+        (
+            |_, _| {
+                let mut work = work();
+                let picture = work.vector_scratch(6, 2);
+                let text = "fn pixel(at: vec2<i32>) -> vec4<f32> { return vec4(0.0); }";
+                work.run(GpuPass::new(&GpuShader::new(text), &picture));
+                let text = "fn pixel(at: vec2<i32>) -> f32 { return wide(at)[0][0]; }";
+                let shader = GpuShader::new(text).matrix_source("wide");
+                work.run(GpuPass::new(&shader, &GpuWork::output(0)).read(&picture));
+                Ok(work)
+            },
+            "wide is read as matrices, but has 6 samples in a row",
+        ),
     ];
     for (plan, expected) in plans {
         let Some(result) = first_planned(plan, GpuUse::Required) else {
@@ -777,6 +960,30 @@ fn wrong_work_says_what_is_wrong() {
         assert!(error.contains(expected), "{expected}: {error}");
         assert!(error.starts_with("test.planned, frame 1"), "{error}");
     }
+}
+
+/// Several samples of whole numbers share a word, which two invocations must not write.
+#[test]
+fn whole_numbers_are_not_made_in_blocks() {
+    let clip = painted(SampleFormat::U8, PlaneLayout::Grey, 5, 3);
+    let plan = |_: &GpuInputs<'_>, _| {
+        let mut work = GpuWork::new(FrameProperties::default());
+        let text = "fn pixels(at: vec2<i32>) -> array<f32, 1> { return array(0.0); }";
+        let shader = GpuShader::new(text).block(1, 1);
+        work.run(GpuPass::new(&shader, &GpuWork::output(0)));
+        Ok(work)
+    };
+    let output = clip.info().clone();
+    let clip = Clip::from_filter(vec![clip], Planned { output, plan });
+    let mut settings = RenderSettings::default();
+    settings.gpu = GpuUse::Required;
+    let mut output = match Output::start(&clip, vec![1], &settings) {
+        Err(Error::Gpu { .. }) => return,
+        output => output.expect("the graph is valid"),
+    };
+    let error = output.next().expect("a frame was asked for");
+    let error = error.expect_err("it is no picture of floats").to_string();
+    assert!(error.contains("only pictures of floats"), "{error}");
 }
 
 /// The words that the engine adds to a shader do not get in the way.

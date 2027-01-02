@@ -70,6 +70,7 @@ pub use vulkan::GpuMemory;
 pub use vulkan::GpuPicture;
 pub use vulkan::H264Decoder;
 pub use vulkan::HevcDecoder;
+pub use vulkan::MAX_GROUPS;
 pub use vulkan::MemoryRange;
 pub use vulkan::PendingFrame;
 pub use vulkan::RANGE_ALIGNMENT;

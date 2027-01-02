@@ -115,9 +115,8 @@ pub(crate) struct Pictures<'pictures> {
     /// All so far, by their numbers.
     pub made: &'pictures [GpuPicture],
     pub target: &'pictures GpuPicture,
-    /// Samples in a row and rows of the source, and of the result.
+    /// Samples in a row and rows of the result.
     pub size: [usize; 2],
-    pub made_size: [usize; 2],
 }
 
 impl Pictures<'_> {
@@ -163,7 +162,8 @@ impl LayerShaders {
                 let pass = pictures.after(pictures.before(pass, layer), layer);
                 // Four columns of a matrix, and what it is multiplied by.
                 let reads = 5 * direct::taps(layer.kind) * layer.fours_in;
-                work.run(pass.number(layer.weights as f32).reads_per_sample(reads));
+                let pass = pass.read(pictures.weights).number(layer.weights as f32);
+                work.run(pass.reads_per_sample(reads));
             }
         }
     }

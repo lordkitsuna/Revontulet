@@ -171,7 +171,8 @@ impl<'weights> Builder<'weights> {
     fn store(&mut self, numbers: &[f32]) -> usize {
         let start = self.numbers.len() / FOUR;
         self.numbers.extend_from_slice(numbers);
-        let end = self.numbers.len().next_multiple_of(FOUR);
+        // Shaders read weights by the matrix, so each table begins with a new one.
+        let end = self.numbers.len().next_multiple_of(FOUR * FOUR);
         self.numbers.resize(end, 0.0);
         start
     }

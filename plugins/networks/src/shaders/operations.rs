@@ -230,8 +230,7 @@ impl OperationShaders {
                     weights,
                     made,
                     target,
-                    size: sizes[layer.source],
-                    made_size: sizes[number + 1],
+                    size: sizes[number + 1],
                 };
                 shaders.run(work, layer, &pictures);
             }

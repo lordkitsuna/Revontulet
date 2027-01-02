@@ -1269,15 +1269,16 @@ CPU's time is worked out from a frame of 192x160 samples:
 
 | | `ffdnet` | `dpir` |
 |---|---|---|
-| 1080p | 0.21 | 1.9 |
-| 4K | 0.92 | 7.8 |
+| 1080p | 0.14 | 1.1 |
+| 4K | 0.56 | 4.0 |
 | memory for 1080p | 1.2 GB | 1.9 GB |
 | 1080p on one thread of the CPU | about 65 | about 800 |
 
 With the authors' weights, both give what a plain second implementation gives, to 0.0004 steps
 of 8-bit video.
 
-On a Radeon RX 6800 XT, a 1080p frame in colour takes `ffdnet` 0.13 to 0.15 seconds, and `dpir` 1.3.
+On a Radeon RX 6800 XT, a 1080p frame in colour took `ffdnet` 0.13 to 0.15 seconds, and `dpir`
+1.3. That was before decision 0042, which made the Arc faster.
 
 - FFDNet looks 24 or 30 samples far, and tiles overlap by that much, so they change nothing.
   DPIR looks at nearly the whole frame. Its tiles overlap by 64 samples, where vs-dpir takes 8 by
@@ -1361,20 +1362,20 @@ decoding, conversion and a lossless file as the result:
 
 | Network | File | Makes | Frames a second | Memory on the card |
 |---|---|---|---|---|
-| AnimeJaNai, smallest | `animejanaiV3-HD-L1` | 4K | 7.6 | 3.0 GB |
-| waifu2x | `upconv_7_anime_style_art_rgb` | 4K | 1.9 | 3.0 GB |
-| Ani4K | `Ani4Kv2-G6i2-Compact` | 4K | 1.3 | 3.1 GB |
-| Real-ESRGAN | `realesr-animevideov3` | 8K | 1.1 | 4.1 GB |
-| Real-ESRGAN | `RealESRGANv2-animevideo-xsx2` | 4K | 1.1 | 2.2 GB |
-| waifu2x | `cunet` | 4K | 0.7 | 5.7 GB |
-| Real-CUGAN | `up2x-latest` | 4K | 0.7 | 5.9 GB |
-| DPIR | `drunet_color` | 1080p | 0.4 | not measured |
-| waifu2x | `swin_unet_art/scale2x` | 4K | 0.3 | 2.4 GB |
-| SCUNet | `scunet_color_real_psnr` | 1080p | 0.3 | 2.5 GB |
-| SwinIR, small | `002_lightweightSR_..._SwinIR-S_x2` | 4K | 0.2 | 2.1 GB |
-| waifu2x | `swin_unet_art/scale4x` | 8K | 0.2 | 3.8 GB |
+| AnimeJaNai, smallest | `animejanaiV3-HD-L1` | 4K | 10.4 | 3.0 GB |
+| waifu2x | `upconv_7_anime_style_art_rgb` | 4K | 3.4 | 3.0 GB |
+| Ani4K | `Ani4Kv2-G6i2-Compact` | 4K | 2.2 | 3.1 GB |
+| Real-ESRGAN | `realesr-animevideov3` | 8K | 1.6 | 4.1 GB |
+| Real-ESRGAN | `RealESRGANv2-animevideo-xsx2` | 4K | 2.1 | 2.2 GB |
+| waifu2x | `cunet` | 4K | 1.2 | 5.7 GB |
+| Real-CUGAN | `up2x-latest` | 4K | 1.2 | 5.9 GB |
+| DPIR | `drunet_color` | 1080p | 0.8 | not measured |
+| waifu2x | `swin_unet_art/scale2x` | 4K | 0.6 | 2.4 GB |
+| SCUNet | `scunet_color_real_psnr` | 1080p | 0.5 | 2.5 GB |
+| SwinIR, small | `002_lightweightSR_..._SwinIR-S_x2` | 4K | 0.3 | 2.1 GB |
+| waifu2x | `swin_unet_art/scale4x` | 8K | 0.3 | 3.8 GB |
 
-On a Radeon RX 6800 XT, those without attention are faster: AnimeJaNai makes 9.6 frames a second,
+On a Radeon RX 6800 XT, measured before layers made samples in blocks (decision 0042): AnimeJaNai makes 9.6 frames a second,
 `upconv_7` 2.9, Ani4K 1.9, Real-ESRGAN 1.7, `cunet` 1.0, Real-CUGAN 0.9 and DPIR 0.6.
 
 All 71 networks for single frames in that collection give what ONNX Runtime gives, to 0.01 steps of
@@ -1406,8 +1407,8 @@ SwinIR's small one still give the same, and SCUNet differs by 0.003 steps on ave
 - Attention has to be that of Swin: windows with sides of up to 16 samples, where every other step
   may shift them. The file may also normalise the planes of each sample, and use GELU. Attention over
   whole pictures, and that between planes, do not run.
-- Networks with attention are slow. The middle and large ones of SwinIR take about a minute for a
-  1080p frame on that card.
+- Networks with attention are slow. The middle one of SwinIR that doubles the
+  size takes 26 seconds for a 1080p frame on that card.
 - For RIFE there is `rife`.
 - Interlaced frames and linear light are refused. Samples are held between 0 and 1, before and after.
 
@@ -1442,8 +1443,8 @@ near those came to the real frames, in the mean of 16 frames of each:
 | SSIMULACRA2 (more is better) | 2.8 | 2.7 | 6.7 | 5.4 | 10.1 | 0.8 | 5.2 |
 | Butteraugli, 3-norm (less is better) | 13.7 | 13.0 | 12.5 | 12.8 | 12.1 | 13.3 | 12.6 |
 | XPSNR in dB (more is better) | 35.2 | 34.8 | 35.3 | 35.3 | 35.7 | 34.7 | 35.1 |
-| New frames a second, on the Arc A750 | [more than 100](#speed) | 15 | 13 | 8 | 8 | 12 | 9 |
-| The same on the Radeon RX 6800 XT | | 24 | 21 | 11 | | | |
+| New frames a second, on the Arc A750 | [more than 100](#speed) | 18 | 16 | 9 | 10 | 15 | 11 |
+| The same on the Radeon RX 6800 XT, before decision 0042 | | 24 | 21 | 11 | | | |
 
 4.15 came nearest. The newer ones measured are not nearer.
 
@@ -1455,8 +1456,8 @@ RIFE is ahead where blurred things move fast in front (`pedestrian_area`, `rush_
   scenes. In 43,000 frames of a real episode, the default of 0.1 found 519 of 537 cuts. It also saw
   one in 0.7 % of the other frames, such as at flashes and fast movement. There the nearer frame is
   shown again.
-- It looks anywhere in a frame, so frames are not cut into tiles. 4K frames fit, and the Arc makes 1 to 2
-  new ones a second.
+- It looks anywhere in a frame, so frames are not cut into tiles. 4K frames fit, and the Arc makes 2 to 3
+  new ones a second with version 4.6.
 - Only the files in the folder `rife` fit, and not those in `rife_v2` or for ensembles. There is no
   setting for `scale`, which lets old versions follow faster movement in large frames.
 

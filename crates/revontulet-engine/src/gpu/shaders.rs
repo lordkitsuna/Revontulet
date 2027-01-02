@@ -25,6 +25,9 @@ use crate::gpu::shader_text;
 /// for every frame gets here.
 const MAX_SHADERS: usize = 1000;
 
+/// How many samples a shader can make at a time.
+const MOST_BLOCK: usize = 16;
+
 const ANOTHER_FAILED: &str = "the work of another thread panicked";
 
 pub(crate) struct Shaders {
@@ -134,9 +137,21 @@ fn key(shape: FrameShape, scratch: &[ScratchShape], pass: &GpuPass) -> Result<Sh
         }
     }
     let missing = "a pass writes a picture that does not exist";
+    let target = kind(internals::target(pass), missing)?;
+    if let Some([width, height]) = declared.block {
+        let count = width.checked_mul(height);
+        if !count.is_some_and(|count| (1..=MOST_BLOCK).contains(&count)) {
+            return Err(wrong(format!(
+                "a shader makes blocks of {width}x{height}, but they can have 1 to {MOST_BLOCK} samples"
+            )));
+        }
+        if !matches!(target, SampleKind::Float | SampleKind::Vector) {
+            return Err(wrong("only pictures of floats can be made in blocks"));
+        }
+    }
     Ok(ShaderKey {
         shader: shader.clone(),
-        target: kind(internals::target(pass), missing)?,
+        target,
         sources: sources.into_iter().map(SampleKind::as_read).collect(),
     })
 }

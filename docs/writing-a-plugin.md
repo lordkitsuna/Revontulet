@@ -229,6 +229,11 @@ too. `revontulet_web::run_program` is the same for the page in the browser.
   seconds. If a shader reads hundreds of samples or numbers for each sample it
   makes, say so with `GpuPass::reads_per_sample`, and the engine cuts the pass
   into parts. The result stays the same.
+- **Read once what many samples need.** Where neighbours read much of the same,
+  as in a matrix product, `GpuShader::block` lets a shader make several samples at
+  a time, and `GpuShader::matrix_source` reads four vectors at once. With both,
+  neural networks took half the time. Compile times grow with the text, so loops
+  are better than writing out every case.
 - **Errors, not guesses.** A filter that needs to know the range or the colours
   refuses a frame that does not state them. Properties come with each frame, so
   that is found out when rendering. All else is checked when the filter is made.

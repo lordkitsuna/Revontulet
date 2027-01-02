@@ -13,7 +13,11 @@ use revontulet_vulkan::PlaneBytes;
 use crate::gpu::failure::wrong;
 
 /// Workgroups are this many invocations wide and high.
-pub(crate) const GROUP_SIDE: usize = 8;
+pub(crate) const GROUP: [usize; 2] = [8, 8];
+
+/// The same for shaders that make blocks. All of a group are in one row, so what they read by the
+/// row alone is the same for all. GPUs then read it once for many invocations.
+pub(crate) const BLOCK_GROUP: [usize; 2] = [32, 1];
 
 const VECTOR_BYTES: usize = 16;
 
@@ -126,13 +130,14 @@ impl Picture {
             && self.range.offset == other.range.offset
     }
 
-    /// How many workgroups make `rows` rows of the picture.
-    pub(crate) fn groups(&self, rows: usize) -> Result<[u32; 2]> {
-        let count = |invocations: usize| {
-            u32::try_from(invocations.div_ceil(GROUP_SIDE))
-                .map_err(|_| wrong("a picture is too large"))
+    /// How many workgroups make `rows` rows of the picture. Each makes `group_samples` columns and
+    /// rows.
+    pub(crate) fn groups(&self, rows: usize, group_samples: [usize; 2]) -> Result<[u32; 2]> {
+        let count = |samples: usize, side: usize| {
+            u32::try_from(samples.div_ceil(side)).map_err(|_| wrong("a picture is too large"))
         };
-        Ok([count(self.stride)?, count(rows)?])
+        let [across, down] = group_samples;
+        Ok([count(self.stride, across)?, count(rows, down)?])
     }
 }
 

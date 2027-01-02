@@ -35,6 +35,12 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
 - RADV rounds a product and the sum after it once, as `fma` does; ANV and llvmpipe round twice.
   With `x * 1e36 + 1e30` and a remainder after it, results differ completely. Vulkan allows
   both, so tests must not depend on it.
+- Vulkan only promises 65,535 workgroups in each direction. Pictures between passes can have more
+  rows than that.
+- llvmpipe compiles large shaders slowly: one with six copies of its code took minutes, and as a
+  loop seconds.
+- ANV can time every run of a shader: set `INTEL_MEASURE=dispatch,file=times.csv`. With
+  `INTEL_DEBUG=cs` it also prints what it made of each shader, such as how often it reads memory.
 - A loader without any driver answers `vkCreateInstance` with
   `VK_ERROR_INCOMPATIBLE_DRIVER`.
 
