@@ -511,6 +511,10 @@ Differences on purpose:
   settings.
 - `decimate` gives the same frames as FFmpeg's.
 
+On 1600 frames of television, which no test holds, `match_fields` chose other fields than FFmpeg in
+one frame, where the fields of both were almost the same. `decimate` removed another frame in one
+cycle, the first, where the first two frames were almost the same.
+
 Differences from the originals, on purpose:
 
 - The field order works as in `bwdif`, and progressive frames stay as they are.
