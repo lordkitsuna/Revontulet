@@ -113,6 +113,9 @@ from Foxden's `docs/pitfalls.md` (commit b0d540c).
   but the range, VP9 only primaries, transfer and chroma location, and HEVC
   nothing. An explicit "unspecified" in the video counts as said.
   FFmpeg 7.1 takes nothing for AV1; 8.1 does.
+- **Full range in FFV1.** From FFmpeg 7 on, its encoder states that it takes the limited range
+  alone, so FFmpeg squeezes samples of the full range into that. `-color_range pc` for the
+  output keeps them, and lets Matroska say so.
 - **Left crops in ffprobe.** Without `-flags unaligned` it reports a wider frame
   than ffmpeg writes.
 - **Visible size in cros-codecs.** `visible_rectangle().max` is the size, not the

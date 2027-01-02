@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use revontulet::Clip;
 use revontulet::ClipInfo;
+use revontulet::ColourRange;
 use revontulet::FieldOrder;
 use revontulet::FrameProperties;
 use revontulet::HdrMetadata;
@@ -244,6 +245,11 @@ impl Saving {
         let colours = stream_words::colour_words(self.first.colour);
         if !colours.is_empty() {
             all.add(&["-vf", &format!("setparams={}", colours.join(":"))]);
+        }
+        if self.first.colour.range == ColourRange::Full {
+            // Its encoder for FFV1 states that it takes the limited range alone. Without this,
+            // FFmpeg would squeeze the samples into that.
+            all.add(&["-color_range", "pc"]);
         }
         let location = self.first.colour.chroma_location;
         if let Some(location) = stream_words::chroma_location_word(location) {

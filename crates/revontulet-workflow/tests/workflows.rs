@@ -86,6 +86,19 @@ fn a_file_is_made_with_its_colours_and_shape() {
     }
 }
 
+/// The samples are the same in both, and only what they stand for differs.
+#[test]
+fn the_full_range_stays_as_it_is() {
+    let folder = Folder::new("range");
+    for steps in ["", "convert bits=10\n"] {
+        let limited = frame_sums(&folder, &format!("{steps}set_colour range=limited"));
+        let full = frame_sums(&folder, &format!("{steps}set_colour range=full"));
+        assert_eq!(full, limited, "{steps}: no sample changes");
+        let range = folder.streams("made.mkv", "color_range");
+        assert_eq!(range, "pc", "{steps}: the file says so");
+    }
+}
+
 #[test]
 fn the_sound_comes_along_while_it_fits() {
     let folder = Folder::new("sound");
