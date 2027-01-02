@@ -176,7 +176,10 @@ impl Saving {
             _ if !status.success() && messages.contains("matches no streams") => {
                 Err("the file for `audio` has no sound".to_owned())
             }
-            _ if !status.success() => Err(format!("FFmpeg failed: {}", beginning(&messages))),
+            _ if !status.success() => {
+                let reason = child::reason(status, &messages);
+                Err(format!("FFmpeg failed: {reason}"))
+            }
             Err(error) => Err(error.to_string()),
             Ok(()) => Ok(()),
         }
@@ -319,7 +322,8 @@ impl Opened<'_> {
             .arg(name);
         let output = child::output(&mut command, Vec::new())?;
         if !output.status.success() {
-            return Err(format!("ffprobe failed: {}", beginning(&output.stderr)));
+            let reason = child::reason(output.status, &output.stderr);
+            return Err(format!("ffprobe failed: {reason}"));
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
@@ -444,13 +448,6 @@ fn read_messages(mut from: ChildStderr) -> String {
         kept.extend(b" (its messages could not be read)");
     }
     String::from_utf8_lossy(&kept).into_owned()
-}
-
-/// The first lines. What follows is mostly about what the first mistake led to.
-fn beginning(messages: &str) -> String {
-    const LINES: usize = 2;
-    let lines: Vec<&str> = messages.trim().lines().take(LINES).collect();
-    lines.join("\n")
 }
 
 /// The size of a frame in the stream, with the line before it.

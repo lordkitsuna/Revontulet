@@ -124,6 +124,7 @@ fn encode(samples: Vec<u8>, width: usize, height: usize) -> Result<Vec<u8>, Stri
     if output.status.success() {
         Ok(output.stdout)
     } else {
-        Err(format!("FFmpeg failed: {}", output.stderr))
+        let reason = child::reason(output.status, &output.stderr);
+        Err(format!("FFmpeg failed: {reason}"))
     }
 }

@@ -205,7 +205,7 @@ impl Files {
         Err(format!(
             "{} cannot be used here. Playlists and lists of files are refused, and FFmpeg says: {}",
             file.display(),
-            output.stderr
+            child::reason(output.status, &output.stderr)
         ))
     }
 

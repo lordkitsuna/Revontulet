@@ -60,8 +60,47 @@ pub(crate) fn output(command: &mut Command, input: Vec<u8>) -> Result<Output, St
     })
 }
 
+/// Why a program failed: its first lines, as what follows is mostly about what the first mistake
+/// led to. A program that was killed says nothing, so then it is how it ended.
+pub(crate) fn reason(status: ExitStatus, messages: &str) -> String {
+    const LINES: usize = 2;
+    let lines: Vec<&str> = messages.trim().lines().take(LINES).collect();
+    if !lines.is_empty() {
+        lines.join("\n")
+    } else if status.code().is_none() {
+        format!("it crashed or was stopped, perhaps because the memory ran out ({status})")
+    } else {
+        status.to_string()
+    }
+}
+
 fn read(mut from: impl Read) -> io::Result<Vec<u8>> {
     let mut all = Vec::new();
     from.read_to_end(&mut all)?;
     Ok(all)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_that_was_killed_has_a_reason() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "kill -9 $$"]);
+        let output = output(&mut command, Vec::new()).expect("it starts");
+        let reason = reason(output.status, &output.stderr);
+        assert!(reason.contains("memory ran out"), "{reason}");
+        assert!(reason.contains("signal: 9"), "{reason}");
+    }
+
+    #[test]
+    fn the_reason_is_what_it_said_first() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "printf 'one\\ntwo\\nthree\\n' >&2; exit 3"]);
+        let said = output(&mut command, Vec::new()).expect("it starts");
+        assert_eq!(reason(said.status, &said.stderr), "one\ntwo", "two lines");
+        let silent = reason(said.status, " \n");
+        assert!(silent.contains('3'), "its number: {silent}");
+    }
 }
